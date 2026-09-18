@@ -2,14 +2,18 @@
 
 ## WHY
 
-This repository is the backend service for the **Hospital & Patient Management System (HPMS)** — a high-performance, secure healthcare backend designed to power hospital workflows, clinical encounters, and the central digital health booklet (**"Sổ sức khỏe điện tử"**).
+This repository is the backend service for the **Hospital & Patient Management System (HPMS)** — a high-performance, secure healthcare platform (*nền tảng công nghệ y tế hiệu năng cao*).
 
-The service provides RESTful APIs for doctors, nurses, pharmacists, and hospital administrators to manage and access longitudinal patient records (*hồ sơ sức khỏe theo thời gian*).
+> **Core Mission Statement:**  
+> *"HPMS là phần mềm chuyên môn y tế tập trung vào việc số hóa và tự động hóa toàn bộ quy trình quản lý hồ sơ sức khỏe, khám chữa bệnh, theo dõi sinh hiệu thời gian thực và phát cảnh báo y tế khẩn cấp. Bệnh nhân được hỗ trợ qua Web để đặt lịch khám, tra cứu kết quả và quản lý sổ sức khỏe cá nhân."*  
+> *(HPMS focuses on digitizing and automating the complete lifecycle of health records management, medical examinations and treatments, real-time vital signs monitoring, and emergency medical alerting, while empowering patients via a web portal to book appointments, look up results, and manage their personal health booklet).*
 
 ### Core Goals:
-- **Centralized Health Booklet ("Sổ sức khỏe điện tử")**: Reliable persistence, retrieval, and updates for patient medical history, allergies, vital signs, immunization records, clinical consultations, prescriptions, and lab results.
-- **Clinical Data Integrity**: Deterministic business logic, transactional consistency, and strict boundary validation for medical data.
-- **Auditability & Compliance (*Truy vết kiểm toán & Tuân thủ y tế*)**: Full audit logging for every read, write, and modification of sensitive medical records.
+- **Comprehensive Healthcare Digitization (*Số hóa & Tự động hóa toàn diện quy trình y tế*)**: Provide robust, transactional REST APIs automating patient records, clinical encounters, diagnostic evaluations, medical prescriptions, and paraclinical lab orders.
+- **Real-Time Vital Signs & Emergency Alerting Engine (*Theo dõi sinh hiệu thời gian thực & Bộ máy cảnh báo khẩn cấp*)**: Ingest high-frequency physiological vitals and evaluate them against clinical safety thresholds to instantly dispatch emergency medical alerts for critical condition declines (e.g., acute hypoxia, arrhythmia, hypertensive crisis).
+- **Patient Web Services (*Dịch vụ hỗ trợ bệnh nhân qua Web*)**: Expose secure, authenticated web endpoints for outpatient appointment scheduling (*đặt lịch khám*), examination and lab results retrieval (*tra cứu kết quả*), and longitudinal personal health booklet management (**"Sổ sức khỏe cá nhân"**).
+- **Clinical Data Integrity & Defensive Validation**: Ensure deterministic business logic, ACID transactional guarantees, and strict boundary validation preventing physiological impossibilities or drug interaction conflicts.
+- **Auditability & Regulatory Compliance (*Truy vết kiểm toán & Tuân thủ y tế*)**: Comprehensive audit trails capturing actor ID, timestamp, prior state, and action details for every access or modification of sensitive medical records (HIPAA / PHI / PII).
 
 ---
 
@@ -25,16 +29,32 @@ The service provides RESTful APIs for doctors, nurses, pharmacists, and hospital
 
 ## WHAT
 
-AI agents and developers working on this service should focus on:
-1. **Health Booklet APIs ("Sổ sức khỏe điện tử")**:
-   - **Patient Dossier (*Hồ sơ bệnh nhân*)**: Demographics, identification numbers (Mã bệnh nhân), blood type, emergency contacts.
-   - **Vital Signs Records (*Chỉ số sinh tồn*)**: Heart rate, blood pressure (systolic/diastolic), SpO2, body temperature, respiratory rate, BMI.
-   - **Consultations & Encounters (*Lịch sử khám bệnh & chẩn đoán*)**: Doctor diagnosis, ICD-10 coding, clinical notes.
-   - **Allergies & Contraindications (*Dị ứng & Chống chỉ định*)**: Life-critical allergy tracking and drug interaction checks.
-   - **Prescriptions & Pharmacy (*Đơn thuốc & Dược phẩm*)**: Medication dosages, instructions, intake schedules, refill status.
-   - **Laboratory & Paraclinical Reports (*Kết quả xét nghiệm & Cận lâm sàng*)**: Reference ranges, qualitative/quantitative metrics.
-2. **System Health & Ops**:
-   - Actuator endpoints (`/actuator/health`, `/actuator/info`) for container orchestration health checks.
+AI agents and backend developers working on this service should focus on:
+
+### 1. Medical Examination & Clinical Treatment APIs (*Khám chữa bệnh & Quy trình lâm sàng*)
+- **Clinical Consultations & Encounters (*Lịch sử khám bệnh & Chẩn đoán*)**:
+  - Outpatient and inpatient encounter tracking, doctor diagnostic notes, ICD-10 coding, clinical impressions, and treatment plans.
+- **Prescriptions & Pharmacy (*Kê đơn & Dược phẩm*)**:
+  - Medication dosing, intake schedules, refill management, and life-critical drug-allergy / drug-drug interaction cross-checks.
+- **Laboratory & Paraclinical Reports (*Kết quả xét nghiệm & Cận lâm sàng*)**:
+  - Diagnostic test panels, reference ranges, quantitative/qualitative metrics, and abnormal flag determinations.
+
+### 2. Real-Time Vital Signs Ingestion & Emergency Alerting (*Theo dõi sinh hiệu thời gian thực & Cảnh báo khẩn cấp*)
+- **Telemetry Ingestion (*Thu nhận dữ liệu sinh hiệu*)**:
+  - Time-series persistence and streaming for heart rate (nhịp tim), systolic/diastolic blood pressure (huyết áp), SpO2 (độ bão hòa oxy trong máu), body temperature (nhiệt độ cơ thể), and respiratory rate (nhịp thở).
+- **Emergency Medical Alert Engine (*Bộ máy phát cảnh báo y tế khẩn cấp*)**:
+  - Automated threshold breach detection and emergency alert creation for acute medical conditions (e.g., severe bradycardia/tachycardia, hypertensive crisis, acute desaturation).
+
+### 3. Patient Web Portal APIs (*APIs hỗ trợ bệnh nhân qua Web*)
+- **Online Appointment Booking Service (*Dịch vụ đặt lịch khám trực tuyến*)**:
+  - Doctor and department availability scheduling, conflict-free time slot reservations, appointment confirmation, rescheduling, and cancellation workflows.
+- **Results Lookup Service (*Dịch vụ tra cứu kết quả*)**:
+  - Secure patient endpoints for inspecting completed examination summaries, diagnostic imaging, and laboratory test results.
+- **Personal Health Booklet Management (*Quản lý sổ sức khỏe cá nhân*)**:
+  - Patient-accessible digital health booklet views, vaccination history, recorded allergies, and emergency contact profiles with role-appropriate data redaction.
+
+### 4. System Health & Operations
+- Actuator endpoints (`/actuator/health`, `/actuator/info`) for container health probes and system readiness checks.
 
 ---
 
@@ -43,19 +63,25 @@ AI agents and developers working on this service should focus on:
 ### 1. Architectural Guidelines & Source Layout
 Follow standard Spring Boot package organization under `src/main/java/com/hpms/`:
 
-- `config/`: Application beans, CORS policies, security filters, and OpenAPI specifications.
-- `controller/`: REST controllers exposing endpoints (e.g., `HealthBookletController`, `PatientController`).
-- `dto/`: Data Transfer Objects for requests and responses with validation annotations (`@NotNull`, `@Valid`, `@Min`, `@Max`).
-- `entity/`: Database entities mapping to hospital records (`Patient`, `HealthBooklet`, `MedicalRecord`, `Prescription`).
-- `repository/`: Spring Data JPA interfaces for data access.
-- `service/`: Business logic, transactional boundaries (`@Transactional`), and clinical validations.
-- `exception/`: Centralized exception handling via `@RestControllerAdvice` returning standardized error payloads.
-- `util/`: Helper functions, date-time converters, and medical metric calculation utilities.
+- `config/`: Application beans, security filters, CORS configurations, and OpenAPI specifications.
+- `controller/`: REST controllers handling HTTP routing, status codes, and input validation:
+  - Clinical: `ConsultationController`, `VitalSignsController`, `EmergencyAlertController`, `PrescriptionController`.
+  - Patient Web: `AppointmentBookingController`, `ResultsLookupController`, `HealthBookletController`.
+- `dto/`: Data Transfer Objects for requests and responses (prefer Java `record`):
+  - `dto/request/`: Validated input payloads (`@NotNull`, `@Valid`, `@Min`, `@Max`).
+  - `dto/response/`: Immutable output projections.
+- `entity/`: JPA entities mapped to database tables (`Patient`, `HealthBooklet`, `Encounter`, `VitalSign`, `Appointment`, `Prescription`, `MedicalAlert`).
+- `repository/`: Spring Data JPA repositories with optimized queries.
+- `service/`: Business logic, transactional boundaries (`@Transactional`), clinical validation, and alert triggers:
+  - `service/impl/`: Service implementation classes.
+- `exception/`: Centralized exception handling via `@RestControllerAdvice` returning RFC 7807 problem details.
+- `util/`: Helper functions, date-time formatters, and medical metric calculation utilities.
 
 ### 2. Clinical Backend Principles & Defensive Coding
 - **Strict Boundary Validation**: Always validate request payloads before processing using `jakarta.validation`. Reject physiological impossibilities (e.g., negative blood pressure or impossible body temperatures).
-- **Audit Logging (*Ghi nhật ký kiểm toán*)**: Every change to a patient's health booklet or prescription must log who made the change, when, and the prior state. Medical notes must never be silently overwritten.
-- **Safe Error Responses**: Never leak database exceptions, SQL queries, or internal stack traces in API responses. Return standardized error bodies (e.g., RFC 7807 Problem Details).
+- **Audit Logging (*Ghi nhật ký kiểm toán*)**: Every change to a patient's health booklet, appointment, or clinical treatment must log who made the change, when, and the prior state. Medical notes must never be silently overwritten.
+- **Entity Protection**: Never expose JPA Entities directly in controller return signatures (*tuyệt đối không trả entity trực tiếp ra ngoài client*). Doing so causes lazy-loading issues, circular serialization bugs, and leaks internal schema details.
+- **Safe Error Responses**: Never leak database exceptions, SQL queries, or internal stack traces in API responses. Return standardized error bodies.
 - **Zero Real Patient Data**: Never commit, log, or hardcode real Protected Health Information (PHI/PII). Use realistic synthetic data for testing.
 
 ### 3. Git Workflow, Commits, and PRs
@@ -65,20 +91,21 @@ Follow standard Spring Boot package organization under `src/main/java/com/hpms/`
   - `features/<task-id>` or `fixes/<task-id>`: Work branches created from `staging`. (There is NO `dev` branch).
 - **Commit Format (Scope-based)**:
   - Format: `<type>(<scope>): <short description in imperative mood>`
-  - Commits MUST use `<scope>`, not task-id (e.g., `feat(health-booklet): add vital signs endpoint`, `fix(patient): validate citizen ID format`).
+  - Commits MUST use `<scope>`, not task-id (e.g., `feat(alert): add critical hypoxia emergency trigger`, `fix(appointment): prevent double booking on slot`).
 - **Pull Request Convention (Task-ID based)**:
-  - Format: `<type>(<TASK-ID>): <short description>` (e.g., `feat(TASK-105): implement health booklet CRUD API`).
+  - Format: `<type>(<TASK-ID>): <short description>` (e.g., `feat(TASK-105): implement patient appointment booking API`).
   - PRs must target `staging`.
 
 ### 4. Verification & Operational Commands
 
 ```bash
 # Verify code compiles and passes tests
-mvn clean compile
-mvn test
+./mvnw clean compile
+./mvnw test
 
 # Run the Spring Boot server directly
 make up
+# or: ./mvnw spring-boot:run
 
 # Stop the running server
 make down
