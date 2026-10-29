@@ -1,0 +1,11 @@
+# Lightweight production runtime using pre-compiled JAR from CodeBuild
+FROM eclipse-temurin:17-jre-alpine
+
+WORKDIR /app
+
+# Copy the built JAR from target directory
+COPY target/*.jar app.jar
+
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-jar", "app.jar"]

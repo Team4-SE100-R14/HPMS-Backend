@@ -1,0 +1,36 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      java: corretto17
+  pre_build:
+    commands:
+      - echo "Checking build environment..."
+      - java -version
+      - echo "Logging in to Amazon ECR..."
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $REPOSITORY_URI
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - IMAGE_TAG=${COMMIT_HASH:-latest}
+      - echo "Target Image Tag is $IMAGE_TAG"
+  build:
+    commands:
+      - echo "Building Spring Boot application with Maven..."
+      - chmod +x mvnw
+      - ./mvnw clean package -DskipTests
+      - echo "Building Docker image using DinD..."
+      - docker build -f Dockerfile.prod -t $REPOSITORY_URI:latest -t $REPOSITORY_URI:$IMAGE_TAG .
+  post_build:
+    commands:
+      - echo "Pushing Docker images to Amazon ECR..."
+      - docker push $REPOSITORY_URI:latest
+      - docker push $REPOSITORY_URI:$IMAGE_TAG
+      - echo "Writing ECR image metadata for EC2 deployment..."
+      - echo "REPOSITORY_URI=$REPOSITORY_URI" > scripts/env.sh
+      - echo "IMAGE_TAG=$IMAGE_TAG" >> scripts/env.sh
+      - echo "Build and ECR push completed on `date`"
+
+artifacts:
+  files:
+    - 'appspec.yml'
+    - 'scripts/**/*'
