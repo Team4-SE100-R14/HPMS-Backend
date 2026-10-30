@@ -4,6 +4,22 @@ server:
 spring:
   application:
     name: hpms-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/hpms}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+    open-in-view: false
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+    locations: classpath:db/migration
 
 # -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration

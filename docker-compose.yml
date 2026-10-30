@@ -1,4 +1,17 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hpms-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: hpms
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -8,6 +21,12 @@ services:
       - "8080:8080"
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      - DB_URL=jdbc:postgresql://postgres:5432/hpms
     env_file:
       - .env
+    depends_on:
+      - postgres
     restart: unless-stopped
+
+volumes:
+  postgres_data:
