@@ -1,6 +1,4 @@
-package com.hpms.entity.healthrecord;
-
-import com.hpms.entity.identity.Patient;
+package com.hpms.entity.patient;
 
 import jakarta.persistence.*;
 import java.time.Instant;

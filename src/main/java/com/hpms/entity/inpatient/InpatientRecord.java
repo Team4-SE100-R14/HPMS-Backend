@@ -1,10 +1,9 @@
 package com.hpms.entity.inpatient;
 
-import com.hpms.entity.catalog.Department;
-import com.hpms.entity.catalog.Icd10Diagnosis;
-import com.hpms.entity.healthrecord.HealthRecord;
-import com.hpms.entity.identity.MedicalStaff;
-
+import com.hpms.entity.auth.Department;
+import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.entity.patient.HealthRecord;
 import jakarta.persistence.*;
 import java.time.Instant;
 

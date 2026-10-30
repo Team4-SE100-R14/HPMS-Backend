@@ -1,8 +1,6 @@
-package com.hpms.entity.outpatient;
+package com.hpms.entity.paraclinical;
 
-import com.hpms.entity.catalog.ParaclinicalService;
-import com.hpms.entity.identity.MedicalStaff;
-
+import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
 

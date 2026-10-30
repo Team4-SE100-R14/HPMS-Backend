@@ -1,4 +1,4 @@
-package com.hpms.entity.catalog;
+package com.hpms.entity.prescription;
 
 import jakarta.persistence.*;
 import java.time.Instant;

@@ -1,9 +1,8 @@
-package com.hpms.entity.telemetry;
+package com.hpms.entity.monitoring;
 
-import com.hpms.entity.identity.MedicalStaff;
+import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.inpatient.InpatientRecord;
-import com.hpms.entity.outpatient.ClinicalEncounter;
-
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;

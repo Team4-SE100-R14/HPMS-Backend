@@ -1,7 +1,6 @@
 package com.hpms.entity.analytics;
 
-import com.hpms.entity.identity.MedicalStaff;
-
+import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
 

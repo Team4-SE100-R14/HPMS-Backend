@@ -1,7 +1,6 @@
 package com.hpms.entity.inpatient;
 
-import com.hpms.entity.catalog.Department;
-
+import com.hpms.entity.auth.Department;
 import jakarta.persistence.*;
 import java.time.Instant;
 

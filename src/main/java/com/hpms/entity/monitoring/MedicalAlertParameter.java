@@ -1,4 +1,4 @@
-package com.hpms.entity.telemetry;
+package com.hpms.entity.monitoring;
 
 import jakarta.persistence.*;
 import java.time.Instant;

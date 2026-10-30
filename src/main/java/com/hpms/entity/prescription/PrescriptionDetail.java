@@ -1,6 +1,4 @@
-package com.hpms.entity.pharmacy;
-
-import com.hpms.entity.catalog.Medication;
+package com.hpms.entity.prescription;
 
 import jakarta.persistence.*;
 

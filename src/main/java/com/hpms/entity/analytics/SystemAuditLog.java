@@ -1,7 +1,6 @@
 package com.hpms.entity.analytics;
 
-import com.hpms.entity.identity.UserAccount;
-
+import com.hpms.entity.auth.UserAccount;
 import jakarta.persistence.*;
 import java.time.Instant;
 

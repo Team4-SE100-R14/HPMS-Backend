@@ -1,25 +1,20 @@
-package com.hpms.entity.identity;
+package com.hpms.entity.patient;
 
-import com.hpms.entity.catalog.Department;
-
+import com.hpms.entity.auth.UserAccount;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * Hospital medical and administrative personnel profile.
+ * Patient master demographic profile.
  */
 @Entity
-@Table(name = "medical_staff")
-public class MedicalStaff {
+@Table(name = "patient")
+public class Patient {
 
     @Id
-    @Column(name = "staff_id", length = 50)
-    private String staffId;
-
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "account_id")
-    private UserAccount account;
+    @Column(name = "patient_id", length = 50)
+    private String patientId;
 
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;
@@ -39,12 +34,21 @@ public class MedicalStaff {
     @Column(name = "address", nullable = false)
     private String address;
 
-    @Column(name = "role", nullable = false, length = 50)
-    private String role;
+    @Column(name = "health_insurance_number", length = 20, unique = true)
+    private String healthInsuranceNumber;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "department_code")
-    private Department department;
+    @Column(name = "emergency_contact_name", nullable = false, length = 100)
+    private String emergencyContactName;
+
+    @Column(name = "emergency_contact_phone", nullable = false, length = 15)
+    private String emergencyContactPhone;
+
+    @Column(name = "registration_date", nullable = false)
+    private LocalDate registrationDate = LocalDate.now();
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    private UserAccount user;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -52,23 +56,15 @@ public class MedicalStaff {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
-    public MedicalStaff() {
+    public Patient() {
     }
 
-    public String getStaffId() {
-        return this.staffId;
+    public String getPatientId() {
+        return this.patientId;
     }
 
-    public void setStaffId(String staffId) {
-        this.staffId = staffId;
-    }
-
-    public UserAccount getAccount() {
-        return this.account;
-    }
-
-    public void setAccount(UserAccount account) {
-        this.account = account;
+    public void setPatientId(String patientId) {
+        this.patientId = patientId;
     }
 
     public String getFullName() {
@@ -119,20 +115,44 @@ public class MedicalStaff {
         this.address = address;
     }
 
-    public String getRole() {
-        return this.role;
+    public String getHealthInsuranceNumber() {
+        return this.healthInsuranceNumber;
     }
 
-    public void setRole(String role) {
-        this.role = role;
+    public void setHealthInsuranceNumber(String healthInsuranceNumber) {
+        this.healthInsuranceNumber = healthInsuranceNumber;
     }
 
-    public Department getDepartment() {
-        return this.department;
+    public String getEmergencyContactName() {
+        return this.emergencyContactName;
     }
 
-    public void setDepartment(Department department) {
-        this.department = department;
+    public void setEmergencyContactName(String emergencyContactName) {
+        this.emergencyContactName = emergencyContactName;
+    }
+
+    public String getEmergencyContactPhone() {
+        return this.emergencyContactPhone;
+    }
+
+    public void setEmergencyContactPhone(String emergencyContactPhone) {
+        this.emergencyContactPhone = emergencyContactPhone;
+    }
+
+    public LocalDate getRegistrationDate() {
+        return this.registrationDate;
+    }
+
+    public void setRegistrationDate(LocalDate registrationDate) {
+        this.registrationDate = registrationDate;
+    }
+
+    public UserAccount getUser() {
+        return this.user;
+    }
+
+    public void setUser(UserAccount user) {
+        this.user = user;
     }
 
     public Instant getCreatedAt() {

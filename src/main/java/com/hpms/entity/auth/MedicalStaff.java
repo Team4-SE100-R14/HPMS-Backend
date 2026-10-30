@@ -1,19 +1,23 @@
-package com.hpms.entity.identity;
+package com.hpms.entity.auth;
 
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * Patient master demographic profile.
+ * Hospital medical and administrative personnel profile.
  */
 @Entity
-@Table(name = "patient")
-public class Patient {
+@Table(name = "medical_staff")
+public class MedicalStaff {
 
     @Id
-    @Column(name = "patient_id", length = 50)
-    private String patientId;
+    @Column(name = "staff_id", length = 50)
+    private String staffId;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private UserAccount account;
 
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;
@@ -33,21 +37,12 @@ public class Patient {
     @Column(name = "address", nullable = false)
     private String address;
 
-    @Column(name = "health_insurance_number", length = 20, unique = true)
-    private String healthInsuranceNumber;
+    @Column(name = "role", nullable = false, length = 50)
+    private String role;
 
-    @Column(name = "emergency_contact_name", nullable = false, length = 100)
-    private String emergencyContactName;
-
-    @Column(name = "emergency_contact_phone", nullable = false, length = 15)
-    private String emergencyContactPhone;
-
-    @Column(name = "registration_date", nullable = false)
-    private LocalDate registrationDate = LocalDate.now();
-
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
-    private UserAccount user;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_code")
+    private Department department;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -55,15 +50,23 @@ public class Patient {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
-    public Patient() {
+    public MedicalStaff() {
     }
 
-    public String getPatientId() {
-        return this.patientId;
+    public String getStaffId() {
+        return this.staffId;
     }
 
-    public void setPatientId(String patientId) {
-        this.patientId = patientId;
+    public void setStaffId(String staffId) {
+        this.staffId = staffId;
+    }
+
+    public UserAccount getAccount() {
+        return this.account;
+    }
+
+    public void setAccount(UserAccount account) {
+        this.account = account;
     }
 
     public String getFullName() {
@@ -114,44 +117,20 @@ public class Patient {
         this.address = address;
     }
 
-    public String getHealthInsuranceNumber() {
-        return this.healthInsuranceNumber;
+    public String getRole() {
+        return this.role;
     }
 
-    public void setHealthInsuranceNumber(String healthInsuranceNumber) {
-        this.healthInsuranceNumber = healthInsuranceNumber;
+    public void setRole(String role) {
+        this.role = role;
     }
 
-    public String getEmergencyContactName() {
-        return this.emergencyContactName;
+    public Department getDepartment() {
+        return this.department;
     }
 
-    public void setEmergencyContactName(String emergencyContactName) {
-        this.emergencyContactName = emergencyContactName;
-    }
-
-    public String getEmergencyContactPhone() {
-        return this.emergencyContactPhone;
-    }
-
-    public void setEmergencyContactPhone(String emergencyContactPhone) {
-        this.emergencyContactPhone = emergencyContactPhone;
-    }
-
-    public LocalDate getRegistrationDate() {
-        return this.registrationDate;
-    }
-
-    public void setRegistrationDate(LocalDate registrationDate) {
-        this.registrationDate = registrationDate;
-    }
-
-    public UserAccount getUser() {
-        return this.user;
-    }
-
-    public void setUser(UserAccount user) {
-        this.user = user;
+    public void setDepartment(Department department) {
+        this.department = department;
     }
 
     public Instant getCreatedAt() {

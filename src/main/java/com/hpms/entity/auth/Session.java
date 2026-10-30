@@ -1,4 +1,4 @@
-package com.hpms.entity.identity;
+package com.hpms.entity.auth;
 
 import jakarta.persistence.*;
 import java.time.Instant;

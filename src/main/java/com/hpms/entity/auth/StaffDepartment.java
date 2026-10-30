@@ -1,6 +1,4 @@
-package com.hpms.entity.identity;
-
-import com.hpms.entity.catalog.Department;
+package com.hpms.entity.auth;
 
 import jakarta.persistence.*;
 
