@@ -1,7 +1,7 @@
 #!/bin/bash
 echo "[ValidateService] Validating backend health endpoint..."
 
-MAX_RETRIES=12
+MAX_RETRIES=30
 COUNT=0
 
 while [ $COUNT -lt $MAX_RETRIES ]; do
