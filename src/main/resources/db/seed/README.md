@@ -71,3 +71,30 @@ psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/02_s
 2. Open an SQL Editor.
 3. Open and run `01_seed_departments.sql`.
 4. Open and run `02_seed_role_accounts.sql`.
+
+---
+
+### 4. Executing Against AWS RDS (Direct on Backend EC2 Host / Method B)
+
+Because Amazon RDS is deployed in private subnets with restricted security group ingress (`compute_security_group_id`), seeds and migrations can be executed directly from the Backend EC2 instance (`i-0dc9b3344db474312`) using AWS SSM:
+
+```bash
+# 1. Connect to Backend EC2 via AWS Systems Manager (SSM)
+aws ssm start-session --target i-0dc9b3344db474312
+
+# 2. Navigate to the database setup directory
+cd /home/ec2-user/hpms-db
+
+# 3. Execute the automated migration and seed runner
+./run_db_setup.sh
+```
+
+Or trigger remotely via AWS SSM Run Command:
+```bash
+aws ssm send-command \
+  --instance-ids "i-0dc9b3344db474312" \
+  --document-name "AWS-RunShellScript" \
+  --parameters 'commands=["cd /home/ec2-user/hpms-db && ./run_db_setup.sh"]' \
+  --region ap-southeast-2
+```
+
