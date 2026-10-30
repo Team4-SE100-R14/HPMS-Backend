@@ -2,10 +2,9 @@ package com.hpms.entity.prescription;
 
 import lombok.*;
 import jakarta.persistence.*;
-import java.time.Instant;
 
 /**
- * Drug-drug interaction matrix and severity level.
+ * Drug interaction reference matrix (Ma trận tương tác thuốc).
  */
 @Getter
 @Setter
@@ -17,25 +16,18 @@ import java.time.Instant;
 public class DrugInteraction {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "interaction_id")
-    private Long interactionId;
+    @Column(name = "interaction_id", length = 50)
+    private String interactionId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "primary_medication_id", nullable = false)
-    private Medication primaryMedication;
+    @Column(name = "ingredient_a", nullable = false)
+    private String ingredientA;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "interacting_medication_id", nullable = false)
-    private Medication interactingMedication;
+    @Column(name = "ingredient_b", nullable = false)
+    private String ingredientB;
 
-    @Column(name = "severity_level", nullable = false, length = 50)
-    private String severityLevel;
+    @Column(name = "severity", nullable = false, length = 30)
+    private String severity;
 
-    @Column(name = "clinical_effect_description", nullable = false, columnDefinition = "TEXT")
-    private String clinicalEffectDescription;
-
-    @Builder.Default
-    @Column(name = "created_at")
-    private Instant createdAt = Instant.now();
+    @Column(name = "description", columnDefinition = "TEXT")
+    private String description;
 }
