@@ -36,16 +36,16 @@ INSERT INTO medical_staff (
     staff_id, account_id, full_name, date_of_birth, gender, citizen_id, phone_number, address, role, department_code
 )
 VALUES
-    -- Admin Staff Profile
-    ('stf_admin_001', 'usr_admin_001', 'System Administrator', '1985-05-15', 'OTHER', '001085000001', '0901000001', '123 Hospital Administrative HQ, District 1, HCMC', 'ADMIN', 'DEP_ADMIN'),
+    -- Admin Staff Profile (Facility-wide administrative clearance, no single department restriction)
+    ('stf_admin_001', 'usr_admin_001', 'System Administrator', '1985-05-15', 'OTHER', '001085000001', '0901000001', '123 Hospital Administrative HQ, District 1, HCMC', 'ADMIN', NULL),
 
-    -- Doctor Staff Profile
-    ('stf_doctor_001', 'usr_doctor_001', 'Dr. Johnathan Doe, MD', '1982-08-20', 'MALE', '001082000002', '0902000002', '45 Clinical Way, District 5, HCMC', 'DOCTOR', 'DEP_INTERNAL'),
+    -- Doctor Staff Profile (Assigned to Outpatient Clinic)
+    ('stf_doctor_001', 'usr_doctor_001', 'Dr. Johnathan Doe, MD', '1982-08-20', 'MALE', '001082000002', '0902000002', '45 Clinical Way, District 5, HCMC', 'DOCTOR', 'DEP_OUTPATIENT'),
 
-    -- Nurse Staff Profile
+    -- Nurse Staff Profile (Assigned to Emergency Department)
     ('stf_nurse_001', 'usr_nurse_001', 'Mary Smith, BSN RN', '1990-11-12', 'FEMALE', '001090000003', '0903000003', '78 Healthcare Blvd, District 10, HCMC', 'NURSE', 'DEP_EMERGENCY'),
 
-    -- Paraclinical Technician Profile
+    -- Paraclinical Technician Profile (Assigned to Laboratory Department)
     ('stf_tech_001', 'usr_technician_001', 'Alexander Chen, MLS', '1993-03-25', 'MALE', '001093000004', '0904000004', '12 Lab Tech Road, District 3, HCMC', 'PARACLINICAL_TECHNICIAN', 'DEP_LABORATORY');
 
 -- ------------------------------------------------------------------------------
@@ -54,10 +54,9 @@ VALUES
 
 INSERT INTO staff_department (id, department_code, staff_id)
 VALUES
-    ('stf_dept_001', 'DEP_ADMIN',      'stf_admin_001'),
-    ('stf_dept_002', 'DEP_INTERNAL',   'stf_doctor_001'),
-    ('stf_dept_003', 'DEP_EMERGENCY',  'stf_nurse_001'),
-    ('stf_dept_004', 'DEP_LABORATORY', 'stf_tech_001');
+    ('stf_dept_001', 'DEP_OUTPATIENT', 'stf_doctor_001'),
+    ('stf_dept_002', 'DEP_EMERGENCY',  'stf_nurse_001'),
+    ('stf_dept_003', 'DEP_LABORATORY', 'stf_tech_001');
 
 -- ------------------------------------------------------------------------------
 -- 4. Patient Profile & Digital Health Record
@@ -70,8 +69,8 @@ INSERT INTO patient (
 )
 VALUES
     ('pat_001', 'David Miller', '1995-07-04', 'MALE', '079095000005', '0905000005',
-     '24 Riverside Avenue, Binh Thanh District, HCMC', 'DN479095000005', 'Sarah Miller (Spouse)', '0906000006',
-     CURRENT_DATE, 'usr_patient_001');
+    '24 Riverside Avenue, Binh Thanh District, HCMC', 'DN479095000005', 'Sarah Miller (Spouse)', '0906000006',
+    CURRENT_DATE, 'usr_patient_001');
 
 INSERT INTO health_record (record_id, patient_id, created_date, status)
 VALUES

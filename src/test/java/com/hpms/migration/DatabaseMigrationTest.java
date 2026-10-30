@@ -61,6 +61,10 @@ class DatabaseMigrationTest {
             var accountSeed = new String(getClass().getResourceAsStream("/db/seed/02_seed_role_accounts.sql").readAllBytes(), StandardCharsets.UTF_8);
             stmt.execute(accountSeed);
 
+            var rsDept = stmt.executeQuery("SELECT COUNT(*) FROM department");
+            rsDept.next();
+            assertThat(rsDept.getInt(1)).isEqualTo(5);
+
             var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_account");
             rs.next();
             assertThat(rs.getInt(1)).isEqualTo(5);

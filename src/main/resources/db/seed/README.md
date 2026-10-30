@@ -9,10 +9,25 @@ They are intentionally separated from production Flyway schema migrations (`db/m
 
 ```
 src/main/resources/db/seed/
-├── 01_seed_departments.sql     # Baseline hospital clinical & administrative departments
+├── 01_seed_departments.sql     # Baseline hospital departments (5 representative departments from SRS)
 ├── 02_seed_role_accounts.sql   # Pre-configured user accounts & domain profiles for each role
 └── README.md                   # Seed documentation & credentials reference
 ```
+
+---
+
+## Baseline Departments (SRS Specification)
+
+Per the **Hospital & Patient Management System (HPMS) SRS (Page 5)**:
+> *"Operational structure organized around 5 representative departments (Emergency, Outpatient Clinic, General Inpatient Ward, Laboratory, and Radiology)."*
+
+| Department Code | Department Name | Department Type | Purpose / Scope |
+|---|---|---|---|
+| `DEP_EMERGENCY` | Emergency Department (*Khoa Cấp cứu*) | `EMERGENCY` | Triage intake, acute stabilization, urgent queue routing |
+| `DEP_OUTPATIENT` | Outpatient Clinic (*Phòng khám Ngoại trú*) | `OUTPATIENT` | Ambulatory consultations, ICD-10 coding, CPOE e-prescribing |
+| `DEP_INPATIENT` | General Inpatient Ward (*Khoa Nội trú*) | `INPATIENT` | Bed allocation, daily medical rounds, bedside vitals monitoring |
+| `DEP_LABORATORY` | Laboratory Department (*Khoa Xét nghiệm*) | `PARACLINICAL` | Hematology, biochemistry, paraclinical order fulfillment |
+| `DEP_RADIOLOGY` | Radiology Department (*Khoa Chẩn đoán hình ảnh*) | `PARACLINICAL` | X-Ray, CT/MRI key images, diagnostic radiology reports |
 
 ---
 
@@ -23,11 +38,11 @@ All seeded accounts share the default development password: **`Password@123`**
 
 | Role | Username | Full Name | Associated Domain Entity | Assigned Department |
 |---|---|---|---|---|
-| **ADMIN** | `admin` | System Administrator | `medical_staff` (`stf_admin_001`) | `DEP_ADMIN` |
-| **DOCTOR** | `doctor_john` | Dr. Johnathan Doe, MD | `medical_staff` (`stf_doctor_001`) | `DEP_INTERNAL` |
-| **NURSE** | `nurse_mary` | Mary Smith, BSN RN | `medical_staff` (`stf_nurse_001`) | `DEP_EMERGENCY` |
-| **PARACLINICAL_TECHNICIAN** | `tech_alex` | Alexander Chen, MLS | `medical_staff` (`stf_tech_001`) | `DEP_LABORATORY` |
-| **PATIENT** | `patient_david` | David Miller | `patient` (`pat_001`) + `health_record` (`rec_pat_001`) | N/A (Outpatient) |
+| **ADMIN** | `admin` | System Administrator | `medical_staff` (`stf_admin_001`) | Facility-wide (Unrestricted audit/admin clearance) |
+| **DOCTOR** | `doctor_john` | Dr. Johnathan Doe, MD | `medical_staff` (`stf_doctor_001`) | `DEP_OUTPATIENT` (Outpatient Clinic) |
+| **NURSE** | `nurse_mary` | Mary Smith, BSN RN | `medical_staff` (`stf_nurse_001`) | `DEP_EMERGENCY` (Emergency Department) |
+| **PARACLINICAL_TECHNICIAN** | `tech_alex` | Alexander Chen, MLS | `medical_staff` (`stf_tech_001`) | `DEP_LABORATORY` (Laboratory Department) |
+| **PATIENT** | `patient_david` | David Miller | `patient` (`pat_001`) + `health_record` (`rec_pat_001`) | N/A (Outpatient portal user) |
 
 ---
 
@@ -36,7 +51,7 @@ All seeded accounts share the default development password: **`Password@123`**
 ### 1. Using Docker Compose (Local Database Container)
 
 ```bash
-# 1. Seed departments first
+# 1. Seed the 5 baseline departments
 docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/seed/01_seed_departments.sql
 
 # 2. Seed role accounts and staff/patient records
