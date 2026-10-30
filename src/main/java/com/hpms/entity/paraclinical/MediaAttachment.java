@@ -1,5 +1,6 @@
 package com.hpms.entity.paraclinical;
 
+import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -7,6 +8,11 @@ import java.time.Instant;
 /**
  * Paraclinical diagnostic media files (DICOM, X-Ray, Lab scans).
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "media_attachment")
 public class MediaAttachment {
@@ -41,90 +47,7 @@ public class MediaAttachment {
     @JoinColumn(name = "uploaded_by_staff_id")
     private MedicalStaff uploadedByStaff;
 
+    @Builder.Default
     @Column(name = "uploaded_at", nullable = false)
     private Instant uploadedAt = Instant.now();
-
-    public MediaAttachment() {
-    }
-
-    public String getAttachmentId() {
-        return this.attachmentId;
-    }
-
-    public void setAttachmentId(String attachmentId) {
-        this.attachmentId = attachmentId;
-    }
-
-    public ParaclinicalOrderDetail getOrderDetail() {
-        return this.orderDetail;
-    }
-
-    public void setOrderDetail(ParaclinicalOrderDetail orderDetail) {
-        this.orderDetail = orderDetail;
-    }
-
-    public String getOriginalFileName() {
-        return this.originalFileName;
-    }
-
-    public void setOriginalFileName(String originalFileName) {
-        this.originalFileName = originalFileName;
-    }
-
-    public String getStoredFileName() {
-        return this.storedFileName;
-    }
-
-    public void setStoredFileName(String storedFileName) {
-        this.storedFileName = storedFileName;
-    }
-
-    public String getFilePath() {
-        return this.filePath;
-    }
-
-    public void setFilePath(String filePath) {
-        this.filePath = filePath;
-    }
-
-    public String getMimeType() {
-        return this.mimeType;
-    }
-
-    public void setMimeType(String mimeType) {
-        this.mimeType = mimeType;
-    }
-
-    public Long getFileSizeBytes() {
-        return this.fileSizeBytes;
-    }
-
-    public void setFileSizeBytes(Long fileSizeBytes) {
-        this.fileSizeBytes = fileSizeBytes;
-    }
-
-    public String getSha256Hash() {
-        return this.sha256Hash;
-    }
-
-    public void setSha256Hash(String sha256Hash) {
-        this.sha256Hash = sha256Hash;
-    }
-
-    public MedicalStaff getUploadedByStaff() {
-        return this.uploadedByStaff;
-    }
-
-    public void setUploadedByStaff(MedicalStaff uploadedByStaff) {
-        this.uploadedByStaff = uploadedByStaff;
-    }
-
-    public Instant getUploadedAt() {
-        return this.uploadedAt;
-    }
-
-    public void setUploadedAt(Instant uploadedAt) {
-        this.uploadedAt = uploadedAt;
-    }
-
 }

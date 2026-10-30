@@ -1,10 +1,16 @@
 package com.hpms.entity.prescription;
 
+import lombok.*;
 import jakarta.persistence.*;
 
 /**
  * Prescription line item containing medication, dosage, and frequency.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "prescription_detail")
 public class PrescriptionDetail {
@@ -35,72 +41,4 @@ public class PrescriptionDetail {
 
     @Column(name = "duration_days", nullable = false)
     private Integer durationDays;
-
-    public PrescriptionDetail() {
-    }
-
-    public String getDetailId() {
-        return this.detailId;
-    }
-
-    public void setDetailId(String detailId) {
-        this.detailId = detailId;
-    }
-
-    public Prescription getPrescription() {
-        return this.prescription;
-    }
-
-    public void setPrescription(Prescription prescription) {
-        this.prescription = prescription;
-    }
-
-    public Medication getMedication() {
-        return this.medication;
-    }
-
-    public void setMedication(Medication medication) {
-        this.medication = medication;
-    }
-
-    public Integer getQuantity() {
-        return this.quantity;
-    }
-
-    public void setQuantity(Integer quantity) {
-        this.quantity = quantity;
-    }
-
-    public String getDosageInstructions() {
-        return this.dosageInstructions;
-    }
-
-    public void setDosageInstructions(String dosageInstructions) {
-        this.dosageInstructions = dosageInstructions;
-    }
-
-    public String getAdministrationRoute() {
-        return this.administrationRoute;
-    }
-
-    public void setAdministrationRoute(String administrationRoute) {
-        this.administrationRoute = administrationRoute;
-    }
-
-    public String getUsageFrequency() {
-        return this.usageFrequency;
-    }
-
-    public void setUsageFrequency(String usageFrequency) {
-        this.usageFrequency = usageFrequency;
-    }
-
-    public Integer getDurationDays() {
-        return this.durationDays;
-    }
-
-    public void setDurationDays(Integer durationDays) {
-        this.durationDays = durationDays;
-    }
-
 }

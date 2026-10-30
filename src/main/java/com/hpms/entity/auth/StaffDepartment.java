@@ -1,10 +1,16 @@
 package com.hpms.entity.auth;
 
+import lombok.*;
 import jakarta.persistence.*;
 
 /**
  * Cross-reference mapping staff to departments.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "staff_department")
 public class StaffDepartment {
@@ -20,32 +26,4 @@ public class StaffDepartment {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "staff_id", nullable = false)
     private MedicalStaff staff;
-
-    public StaffDepartment() {
-    }
-
-    public String getId() {
-        return this.id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public Department getDepartment() {
-        return this.department;
-    }
-
-    public void setDepartment(Department department) {
-        this.department = department;
-    }
-
-    public MedicalStaff getStaff() {
-        return this.staff;
-    }
-
-    public void setStaff(MedicalStaff staff) {
-        this.staff = staff;
-    }
-
 }

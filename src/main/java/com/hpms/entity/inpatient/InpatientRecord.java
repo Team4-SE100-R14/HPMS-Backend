@@ -1,5 +1,6 @@
 package com.hpms.entity.inpatient;
 
+import lombok.*;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.Icd10Diagnosis;
@@ -10,6 +11,11 @@ import java.time.Instant;
 /**
  * Inpatient admission and hospitalization medical record.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "inpatient_record")
 public class InpatientRecord {
@@ -22,6 +28,7 @@ public class InpatientRecord {
     @JoinColumn(name = "record_id", nullable = false)
     private HealthRecord healthRecord;
 
+    @Builder.Default
     @Column(name = "admission_date_time", nullable = false)
     private Instant admissionDateTime = Instant.now();
 
@@ -35,6 +42,7 @@ public class InpatientRecord {
     @Column(name = "admission_diagnosis", nullable = false)
     private String admissionDiagnosis;
 
+    @Builder.Default
     @Column(name = "status", nullable = false, length = 30)
     private String status = "INITIALIZED";
 
@@ -59,133 +67,11 @@ public class InpatientRecord {
     @JoinColumn(name = "icd10_code")
     private Icd10Diagnosis icd10Diagnosis;
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    public InpatientRecord() {
-    }
-
-    public String getInpatientId() {
-        return this.inpatientId;
-    }
-
-    public void setInpatientId(String inpatientId) {
-        this.inpatientId = inpatientId;
-    }
-
-    public HealthRecord getHealthRecord() {
-        return this.healthRecord;
-    }
-
-    public void setHealthRecord(HealthRecord healthRecord) {
-        this.healthRecord = healthRecord;
-    }
-
-    public Instant getAdmissionDateTime() {
-        return this.admissionDateTime;
-    }
-
-    public void setAdmissionDateTime(Instant admissionDateTime) {
-        this.admissionDateTime = admissionDateTime;
-    }
-
-    public Instant getDischargeDateTime() {
-        return this.dischargeDateTime;
-    }
-
-    public void setDischargeDateTime(Instant dischargeDateTime) {
-        this.dischargeDateTime = dischargeDateTime;
-    }
-
-    public Department getAdmittingDepartment() {
-        return this.admittingDepartment;
-    }
-
-    public void setAdmittingDepartment(Department admittingDepartment) {
-        this.admittingDepartment = admittingDepartment;
-    }
-
-    public String getAdmissionDiagnosis() {
-        return this.admissionDiagnosis;
-    }
-
-    public void setAdmissionDiagnosis(String admissionDiagnosis) {
-        this.admissionDiagnosis = admissionDiagnosis;
-    }
-
-    public String getStatus() {
-        return this.status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public MedicalStaff getAttendingDoctor() {
-        return this.attendingDoctor;
-    }
-
-    public void setAttendingDoctor(MedicalStaff attendingDoctor) {
-        this.attendingDoctor = attendingDoctor;
-    }
-
-    public Bed getCurrentBed() {
-        return this.currentBed;
-    }
-
-    public void setCurrentBed(Bed currentBed) {
-        this.currentBed = currentBed;
-    }
-
-    public String getDischargeConclusion() {
-        return this.dischargeConclusion;
-    }
-
-    public void setDischargeConclusion(String dischargeConclusion) {
-        this.dischargeConclusion = dischargeConclusion;
-    }
-
-    public String getFollowUpInstructions() {
-        return this.followUpInstructions;
-    }
-
-    public void setFollowUpInstructions(String followUpInstructions) {
-        this.followUpInstructions = followUpInstructions;
-    }
-
-    public Instant getLockedAt() {
-        return this.lockedAt;
-    }
-
-    public void setLockedAt(Instant lockedAt) {
-        this.lockedAt = lockedAt;
-    }
-
-    public Icd10Diagnosis getIcd10Diagnosis() {
-        return this.icd10Diagnosis;
-    }
-
-    public void setIcd10Diagnosis(Icd10Diagnosis icd10Diagnosis) {
-        this.icd10Diagnosis = icd10Diagnosis;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return this.updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
 }

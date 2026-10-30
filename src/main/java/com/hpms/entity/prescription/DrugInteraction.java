@@ -1,11 +1,17 @@
 package com.hpms.entity.prescription;
 
+import lombok.*;
 import jakarta.persistence.*;
 import java.time.Instant;
 
 /**
  * Drug-drug interaction matrix and severity level.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "drug_interaction")
 public class DrugInteraction {
@@ -29,58 +35,7 @@ public class DrugInteraction {
     @Column(name = "clinical_effect_description", nullable = false, columnDefinition = "TEXT")
     private String clinicalEffectDescription;
 
+    @Builder.Default
     @Column(name = "created_at")
     private Instant createdAt = Instant.now();
-
-    public DrugInteraction() {
-    }
-
-    public Long getInteractionId() {
-        return this.interactionId;
-    }
-
-    public void setInteractionId(Long interactionId) {
-        this.interactionId = interactionId;
-    }
-
-    public Medication getPrimaryMedication() {
-        return this.primaryMedication;
-    }
-
-    public void setPrimaryMedication(Medication primaryMedication) {
-        this.primaryMedication = primaryMedication;
-    }
-
-    public Medication getInteractingMedication() {
-        return this.interactingMedication;
-    }
-
-    public void setInteractingMedication(Medication interactingMedication) {
-        this.interactingMedication = interactingMedication;
-    }
-
-    public String getSeverityLevel() {
-        return this.severityLevel;
-    }
-
-    public void setSeverityLevel(String severityLevel) {
-        this.severityLevel = severityLevel;
-    }
-
-    public String getClinicalEffectDescription() {
-        return this.clinicalEffectDescription;
-    }
-
-    public void setClinicalEffectDescription(String clinicalEffectDescription) {
-        this.clinicalEffectDescription = clinicalEffectDescription;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
 }

@@ -1,6 +1,7 @@
 package com.hpms.entity.patient;
 
 import jakarta.persistence.*;
+import lombok.*;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -9,6 +10,11 @@ import java.time.LocalDate;
  */
 @Entity
 @Table(name = "health_record")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class HealthRecord {
 
     @Id
@@ -19,67 +25,19 @@ public class HealthRecord {
     @JoinColumn(name = "patient_id", nullable = false, unique = true)
     private Patient patient;
 
+    @Builder.Default
     @Column(name = "created_date", nullable = false)
     private LocalDate createdDate = LocalDate.now();
 
+    @Builder.Default
     @Column(name = "status", nullable = false, length = 30)
     private String status = "ACTIVE";
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    public HealthRecord() {
-    }
-
-    public String getRecordId() {
-        return this.recordId;
-    }
-
-    public void setRecordId(String recordId) {
-        this.recordId = recordId;
-    }
-
-    public Patient getPatient() {
-        return this.patient;
-    }
-
-    public void setPatient(Patient patient) {
-        this.patient = patient;
-    }
-
-    public LocalDate getCreatedDate() {
-        return this.createdDate;
-    }
-
-    public void setCreatedDate(LocalDate createdDate) {
-        this.createdDate = createdDate;
-    }
-
-    public String getStatus() {
-        return this.status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return this.updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
 }

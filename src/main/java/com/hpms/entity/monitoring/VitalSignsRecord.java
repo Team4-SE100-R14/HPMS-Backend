@@ -1,5 +1,6 @@
 package com.hpms.entity.monitoring;
 
+import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.inpatient.InpatientRecord;
@@ -10,6 +11,11 @@ import java.time.Instant;
 /**
  * Vital signs telemetry and triage measurements.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "vital_signs_record")
 public class VitalSignsRecord {
@@ -29,6 +35,7 @@ public class VitalSignsRecord {
     @Column(name = "measurement_context", nullable = false, length = 30)
     private String measurementContext;
 
+    @Builder.Default
     @Column(name = "recorded_date_time", nullable = false)
     private Instant recordedDateTime = Instant.now();
 
@@ -53,6 +60,7 @@ public class VitalSignsRecord {
     @Column(name = "consciousness_level", nullable = false, length = 5)
     private String consciousnessLevel;
 
+    @Builder.Default
     @Column(name = "supplemental_oxygen", nullable = false)
     private Boolean supplementalOxygen = false;
 
@@ -66,146 +74,7 @@ public class VitalSignsRecord {
     @Column(name = "vitals_code", length = 50)
     private String vitalsCode;
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
-
-    public VitalSignsRecord() {
-    }
-
-    public String getVitalsId() {
-        return this.vitalsId;
-    }
-
-    public void setVitalsId(String vitalsId) {
-        this.vitalsId = vitalsId;
-    }
-
-    public InpatientRecord getInpatientRecord() {
-        return this.inpatientRecord;
-    }
-
-    public void setInpatientRecord(InpatientRecord inpatientRecord) {
-        this.inpatientRecord = inpatientRecord;
-    }
-
-    public ClinicalEncounter getEncounter() {
-        return this.encounter;
-    }
-
-    public void setEncounter(ClinicalEncounter encounter) {
-        this.encounter = encounter;
-    }
-
-    public String getMeasurementContext() {
-        return this.measurementContext;
-    }
-
-    public void setMeasurementContext(String measurementContext) {
-        this.measurementContext = measurementContext;
-    }
-
-    public Instant getRecordedDateTime() {
-        return this.recordedDateTime;
-    }
-
-    public void setRecordedDateTime(Instant recordedDateTime) {
-        this.recordedDateTime = recordedDateTime;
-    }
-
-    public Integer getPulseRate() {
-        return this.pulseRate;
-    }
-
-    public void setPulseRate(Integer pulseRate) {
-        this.pulseRate = pulseRate;
-    }
-
-    public BigDecimal getTemperature() {
-        return this.temperature;
-    }
-
-    public void setTemperature(BigDecimal temperature) {
-        this.temperature = temperature;
-    }
-
-    public Integer getSystolicBp() {
-        return this.systolicBp;
-    }
-
-    public void setSystolicBp(Integer systolicBp) {
-        this.systolicBp = systolicBp;
-    }
-
-    public Integer getDiastolicBp() {
-        return this.diastolicBp;
-    }
-
-    public void setDiastolicBp(Integer diastolicBp) {
-        this.diastolicBp = diastolicBp;
-    }
-
-    public Integer getRespiratoryRate() {
-        return this.respiratoryRate;
-    }
-
-    public void setRespiratoryRate(Integer respiratoryRate) {
-        this.respiratoryRate = respiratoryRate;
-    }
-
-    public Integer getSpo2() {
-        return this.spo2;
-    }
-
-    public void setSpo2(Integer spo2) {
-        this.spo2 = spo2;
-    }
-
-    public String getConsciousnessLevel() {
-        return this.consciousnessLevel;
-    }
-
-    public void setConsciousnessLevel(String consciousnessLevel) {
-        this.consciousnessLevel = consciousnessLevel;
-    }
-
-    public Boolean getSupplementalOxygen() {
-        return this.supplementalOxygen;
-    }
-
-    public void setSupplementalOxygen(Boolean supplementalOxygen) {
-        this.supplementalOxygen = supplementalOxygen;
-    }
-
-    public MedicalStaff getRecordedBy() {
-        return this.recordedBy;
-    }
-
-    public void setRecordedBy(MedicalStaff recordedBy) {
-        this.recordedBy = recordedBy;
-    }
-
-    public String getCompletenessStatus() {
-        return this.completenessStatus;
-    }
-
-    public void setCompletenessStatus(String completenessStatus) {
-        this.completenessStatus = completenessStatus;
-    }
-
-    public String getVitalsCode() {
-        return this.vitalsCode;
-    }
-
-    public void setVitalsCode(String vitalsCode) {
-        this.vitalsCode = vitalsCode;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
 }

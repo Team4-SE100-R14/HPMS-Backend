@@ -1,5 +1,6 @@
 package com.hpms.entity.inpatient;
 
+import lombok.*;
 import com.hpms.entity.auth.Department;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -7,6 +8,11 @@ import java.time.Instant;
 /**
  * Hospital physical bed inventory.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "bed")
 public class Bed {
@@ -22,64 +28,15 @@ public class Bed {
     @JoinColumn(name = "department_code", nullable = false)
     private Department department;
 
+    @Builder.Default
     @Column(name = "bed_status", nullable = false, length = 30)
     private String bedStatus = "AVAILABLE";
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    public Bed() {
-    }
-
-    public String getBedId() {
-        return this.bedId;
-    }
-
-    public void setBedId(String bedId) {
-        this.bedId = bedId;
-    }
-
-    public String getRoomNumber() {
-        return this.roomNumber;
-    }
-
-    public void setRoomNumber(String roomNumber) {
-        this.roomNumber = roomNumber;
-    }
-
-    public Department getDepartment() {
-        return this.department;
-    }
-
-    public void setDepartment(Department department) {
-        this.department = department;
-    }
-
-    public String getBedStatus() {
-        return this.bedStatus;
-    }
-
-    public void setBedStatus(String bedStatus) {
-        this.bedStatus = bedStatus;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return this.updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
 }

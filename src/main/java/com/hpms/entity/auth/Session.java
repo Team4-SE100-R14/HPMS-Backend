@@ -1,11 +1,17 @@
 package com.hpms.entity.auth;
 
+import lombok.*;
 import jakarta.persistence.*;
 import java.time.Instant;
 
 /**
  * Active user authentication token session.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "session")
 public class Session {
@@ -24,6 +30,7 @@ public class Session {
     @Column(name = "access_token", columnDefinition = "TEXT")
     private String accessToken;
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -32,64 +39,4 @@ public class Session {
 
     @Column(name = "revoke_at")
     private Instant revokeAt;
-
-    public Session() {
-    }
-
-    public String getId() {
-        return this.id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public UserAccount getUser() {
-        return this.user;
-    }
-
-    public void setUser(UserAccount user) {
-        this.user = user;
-    }
-
-    public String getRefreshToken() {
-        return this.refreshToken;
-    }
-
-    public void setRefreshToken(String refreshToken) {
-        this.refreshToken = refreshToken;
-    }
-
-    public String getAccessToken() {
-        return this.accessToken;
-    }
-
-    public void setAccessToken(String accessToken) {
-        this.accessToken = accessToken;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getExpiredAt() {
-        return this.expiredAt;
-    }
-
-    public void setExpiredAt(Instant expiredAt) {
-        this.expiredAt = expiredAt;
-    }
-
-    public Instant getRevokeAt() {
-        return this.revokeAt;
-    }
-
-    public void setRevokeAt(Instant revokeAt) {
-        this.revokeAt = revokeAt;
-    }
-
 }

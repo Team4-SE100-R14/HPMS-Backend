@@ -1,5 +1,6 @@
 package com.hpms.entity.analytics;
 
+import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -7,6 +8,11 @@ import java.time.Instant;
 /**
  * Export audit log for generated hospital reports.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "report_export_log")
 public class ReportExportLog {
@@ -25,6 +31,7 @@ public class ReportExportLog {
     @JoinColumn(name = "generated_by_user_id")
     private MedicalStaff generatedByUser;
 
+    @Builder.Default
     @Column(name = "generated_at", nullable = false)
     private Instant generatedAt = Instant.now();
 
@@ -37,6 +44,7 @@ public class ReportExportLog {
     @Column(name = "file_name", nullable = false)
     private String fileName;
 
+    @Builder.Default
     @Column(name = "row_count", nullable = false)
     private Long rowCount = 0L;
 
@@ -46,106 +54,7 @@ public class ReportExportLog {
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
+    @Builder.Default
     @Column(name = "duration_ms", nullable = false)
     private Integer durationMs = 0;
-
-    public ReportExportLog() {
-    }
-
-    public String getReportExportId() {
-        return this.reportExportId;
-    }
-
-    public void setReportExportId(String reportExportId) {
-        this.reportExportId = reportExportId;
-    }
-
-    public String getReportCode() {
-        return this.reportCode;
-    }
-
-    public void setReportCode(String reportCode) {
-        this.reportCode = reportCode;
-    }
-
-    public String getReportName() {
-        return this.reportName;
-    }
-
-    public void setReportName(String reportName) {
-        this.reportName = reportName;
-    }
-
-    public MedicalStaff getGeneratedByUser() {
-        return this.generatedByUser;
-    }
-
-    public void setGeneratedByUser(MedicalStaff generatedByUser) {
-        this.generatedByUser = generatedByUser;
-    }
-
-    public Instant getGeneratedAt() {
-        return this.generatedAt;
-    }
-
-    public void setGeneratedAt(Instant generatedAt) {
-        this.generatedAt = generatedAt;
-    }
-
-    public String getFilterCriteriaJson() {
-        return this.filterCriteriaJson;
-    }
-
-    public void setFilterCriteriaJson(String filterCriteriaJson) {
-        this.filterCriteriaJson = filterCriteriaJson;
-    }
-
-    public String getOutputFormat() {
-        return this.outputFormat;
-    }
-
-    public void setOutputFormat(String outputFormat) {
-        this.outputFormat = outputFormat;
-    }
-
-    public String getFileName() {
-        return this.fileName;
-    }
-
-    public void setFileName(String fileName) {
-        this.fileName = fileName;
-    }
-
-    public Long getRowCount() {
-        return this.rowCount;
-    }
-
-    public void setRowCount(Long rowCount) {
-        this.rowCount = rowCount;
-    }
-
-    public String getSha256Hash() {
-        return this.sha256Hash;
-    }
-
-    public void setSha256Hash(String sha256Hash) {
-        this.sha256Hash = sha256Hash;
-    }
-
-    public String getStatus() {
-        return this.status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public Integer getDurationMs() {
-        return this.durationMs;
-    }
-
-    public void setDurationMs(Integer durationMs) {
-        this.durationMs = durationMs;
-    }
-
 }

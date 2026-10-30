@@ -1,10 +1,16 @@
 package com.hpms.entity.auth;
 
+import lombok.*;
 import jakarta.persistence.*;
 
 /**
  * Hospital clinical and administrative department master.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "department")
 public class Department {
@@ -19,42 +25,7 @@ public class Department {
     @Column(name = "department_type", nullable = false, length = 50)
     private String departmentType;
 
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
-
-    public Department() {
-    }
-
-    public String getDepartmentCode() {
-        return this.departmentCode;
-    }
-
-    public void setDepartmentCode(String departmentCode) {
-        this.departmentCode = departmentCode;
-    }
-
-    public String getDepartmentName() {
-        return this.departmentName;
-    }
-
-    public void setDepartmentName(String departmentName) {
-        this.departmentName = departmentName;
-    }
-
-    public String getDepartmentType() {
-        return this.departmentType;
-    }
-
-    public void setDepartmentType(String departmentType) {
-        this.departmentType = departmentType;
-    }
-
-    public Boolean getIsActive() {
-        return this.isActive;
-    }
-
-    public void setIsActive(Boolean isActive) {
-        this.isActive = isActive;
-    }
-
 }

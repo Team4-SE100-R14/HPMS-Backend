@@ -1,5 +1,6 @@
 package com.hpms.entity.analytics;
 
+import lombok.*;
 import com.hpms.entity.auth.UserAccount;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -7,6 +8,11 @@ import java.time.Instant;
 /**
  * Append-only system security and HIPAA/PHI audit trail.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "system_audit_log")
 public class SystemAuditLog {
@@ -19,6 +25,7 @@ public class SystemAuditLog {
     @JoinColumn(name = "actor_id")
     private UserAccount actor;
 
+    @Builder.Default
     @Column(name = "action_timestamp", nullable = false)
     private Instant actionTimestamp = Instant.now();
 
@@ -37,82 +44,7 @@ public class SystemAuditLog {
     @Column(name = "change_diff", columnDefinition = "jsonb")
     private String changeDiff;
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
-
-    public SystemAuditLog() {
-    }
-
-    public String getLogId() {
-        return this.logId;
-    }
-
-    public void setLogId(String logId) {
-        this.logId = logId;
-    }
-
-    public UserAccount getActor() {
-        return this.actor;
-    }
-
-    public void setActor(UserAccount actor) {
-        this.actor = actor;
-    }
-
-    public Instant getActionTimestamp() {
-        return this.actionTimestamp;
-    }
-
-    public void setActionTimestamp(Instant actionTimestamp) {
-        this.actionTimestamp = actionTimestamp;
-    }
-
-    public String getActionType() {
-        return this.actionType;
-    }
-
-    public void setActionType(String actionType) {
-        this.actionType = actionType;
-    }
-
-    public String getDataEntity() {
-        return this.dataEntity;
-    }
-
-    public void setDataEntity(String dataEntity) {
-        this.dataEntity = dataEntity;
-    }
-
-    public String getTargetId() {
-        return this.targetId;
-    }
-
-    public void setTargetId(String targetId) {
-        this.targetId = targetId;
-    }
-
-    public String getOutcome() {
-        return this.outcome;
-    }
-
-    public void setOutcome(String outcome) {
-        this.outcome = outcome;
-    }
-
-    public String getChangeDiff() {
-        return this.changeDiff;
-    }
-
-    public void setChangeDiff(String changeDiff) {
-        this.changeDiff = changeDiff;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
 }

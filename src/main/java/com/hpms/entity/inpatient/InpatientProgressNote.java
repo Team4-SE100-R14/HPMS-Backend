@@ -1,5 +1,6 @@
 package com.hpms.entity.inpatient;
 
+import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -7,6 +8,11 @@ import java.time.Instant;
 /**
  * Daily shift progress note for hospitalized patients.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "inpatient_progress_note")
 public class InpatientProgressNote {
@@ -23,6 +29,7 @@ public class InpatientProgressNote {
     @JoinColumn(name = "doctor_id", nullable = false)
     private MedicalStaff doctor;
 
+    @Builder.Default
     @Column(name = "note_date_time", nullable = false)
     private Instant noteDateTime = Instant.now();
 
@@ -32,77 +39,11 @@ public class InpatientProgressNote {
     @Column(name = "care_instructions", columnDefinition = "TEXT")
     private String careInstructions;
 
+    @Builder.Default
     @Column(name = "is_locked", nullable = false)
     private Boolean isLocked = false;
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
-
-    public InpatientProgressNote() {
-    }
-
-    public String getNoteId() {
-        return this.noteId;
-    }
-
-    public void setNoteId(String noteId) {
-        this.noteId = noteId;
-    }
-
-    public InpatientRecord getInpatientRecord() {
-        return this.inpatientRecord;
-    }
-
-    public void setInpatientRecord(InpatientRecord inpatientRecord) {
-        this.inpatientRecord = inpatientRecord;
-    }
-
-    public MedicalStaff getDoctor() {
-        return this.doctor;
-    }
-
-    public void setDoctor(MedicalStaff doctor) {
-        this.doctor = doctor;
-    }
-
-    public Instant getNoteDateTime() {
-        return this.noteDateTime;
-    }
-
-    public void setNoteDateTime(Instant noteDateTime) {
-        this.noteDateTime = noteDateTime;
-    }
-
-    public String getClinicalNarrative() {
-        return this.clinicalNarrative;
-    }
-
-    public void setClinicalNarrative(String clinicalNarrative) {
-        this.clinicalNarrative = clinicalNarrative;
-    }
-
-    public String getCareInstructions() {
-        return this.careInstructions;
-    }
-
-    public void setCareInstructions(String careInstructions) {
-        this.careInstructions = careInstructions;
-    }
-
-    public Boolean getIsLocked() {
-        return this.isLocked;
-    }
-
-    public void setIsLocked(Boolean isLocked) {
-        this.isLocked = isLocked;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
 }

@@ -1,5 +1,6 @@
 package com.hpms.entity.patient;
 
+import lombok.*;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -7,6 +8,11 @@ import java.time.LocalDate;
 /**
  * Patient past and ongoing medical conditions.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "medical_history")
 public class MedicalHistory {
@@ -31,77 +37,11 @@ public class MedicalHistory {
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    public MedicalHistory() {
-    }
-
-    public String getHistoryId() {
-        return this.historyId;
-    }
-
-    public void setHistoryId(String historyId) {
-        this.historyId = historyId;
-    }
-
-    public HealthRecord getHealthRecord() {
-        return this.healthRecord;
-    }
-
-    public void setHealthRecord(HealthRecord healthRecord) {
-        this.healthRecord = healthRecord;
-    }
-
-    public String getConditionName() {
-        return this.conditionName;
-    }
-
-    public void setConditionName(String conditionName) {
-        this.conditionName = conditionName;
-    }
-
-    public LocalDate getDiagnosisDate() {
-        return this.diagnosisDate;
-    }
-
-    public void setDiagnosisDate(LocalDate diagnosisDate) {
-        this.diagnosisDate = diagnosisDate;
-    }
-
-    public String getDescription() {
-        return this.description;
-    }
-
-    public void setDescription(String description) {
-        this.description = description;
-    }
-
-    public String getStatus() {
-        return this.status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return this.updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
 }

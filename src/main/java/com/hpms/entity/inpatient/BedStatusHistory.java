@@ -1,5 +1,6 @@
 package com.hpms.entity.inpatient;
 
+import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -7,6 +8,11 @@ import java.time.Instant;
 /**
  * Audit history of bed status transitions.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "bed_status_history")
 public class BedStatusHistory {
@@ -25,6 +31,7 @@ public class BedStatusHistory {
     @Column(name = "new_status", nullable = false, length = 30)
     private String newStatus;
 
+    @Builder.Default
     @Column(name = "changed_at", nullable = false)
     private Instant changedAt = Instant.now();
 
@@ -34,64 +41,4 @@ public class BedStatusHistory {
 
     @Column(name = "reason")
     private String reason;
-
-    public BedStatusHistory() {
-    }
-
-    public String getBedStatusHistoryId() {
-        return this.bedStatusHistoryId;
-    }
-
-    public void setBedStatusHistoryId(String bedStatusHistoryId) {
-        this.bedStatusHistoryId = bedStatusHistoryId;
-    }
-
-    public Bed getBed() {
-        return this.bed;
-    }
-
-    public void setBed(Bed bed) {
-        this.bed = bed;
-    }
-
-    public String getOldStatus() {
-        return this.oldStatus;
-    }
-
-    public void setOldStatus(String oldStatus) {
-        this.oldStatus = oldStatus;
-    }
-
-    public String getNewStatus() {
-        return this.newStatus;
-    }
-
-    public void setNewStatus(String newStatus) {
-        this.newStatus = newStatus;
-    }
-
-    public Instant getChangedAt() {
-        return this.changedAt;
-    }
-
-    public void setChangedAt(Instant changedAt) {
-        this.changedAt = changedAt;
-    }
-
-    public MedicalStaff getChangedByUser() {
-        return this.changedByUser;
-    }
-
-    public void setChangedByUser(MedicalStaff changedByUser) {
-        this.changedByUser = changedByUser;
-    }
-
-    public String getReason() {
-        return this.reason;
-    }
-
-    public void setReason(String reason) {
-        this.reason = reason;
-    }
-
 }

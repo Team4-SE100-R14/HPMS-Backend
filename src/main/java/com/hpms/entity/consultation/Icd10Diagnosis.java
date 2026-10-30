@@ -1,10 +1,16 @@
 package com.hpms.entity.consultation;
 
+import lombok.*;
 import jakarta.persistence.*;
 
 /**
  * ICD-10 clinical diagnostic disease catalog.
  */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Entity
 @Table(name = "icd10_diagnosis")
 public class Icd10Diagnosis {
@@ -22,61 +28,11 @@ public class Icd10Diagnosis {
     @Column(name = "specialty_group", length = 100)
     private String specialtyGroup;
 
+    @Builder.Default
     @Column(name = "is_chronic_disease", nullable = false)
     private Boolean isChronicDisease = false;
 
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
-
-    public Icd10Diagnosis() {
-    }
-
-    public String getIcd10Code() {
-        return this.icd10Code;
-    }
-
-    public void setIcd10Code(String icd10Code) {
-        this.icd10Code = icd10Code;
-    }
-
-    public String getDiseaseNameVi() {
-        return this.diseaseNameVi;
-    }
-
-    public void setDiseaseNameVi(String diseaseNameVi) {
-        this.diseaseNameVi = diseaseNameVi;
-    }
-
-    public String getDiseaseNameEn() {
-        return this.diseaseNameEn;
-    }
-
-    public void setDiseaseNameEn(String diseaseNameEn) {
-        this.diseaseNameEn = diseaseNameEn;
-    }
-
-    public String getSpecialtyGroup() {
-        return this.specialtyGroup;
-    }
-
-    public void setSpecialtyGroup(String specialtyGroup) {
-        this.specialtyGroup = specialtyGroup;
-    }
-
-    public Boolean getIsChronicDisease() {
-        return this.isChronicDisease;
-    }
-
-    public void setIsChronicDisease(Boolean isChronicDisease) {
-        this.isChronicDisease = isChronicDisease;
-    }
-
-    public Boolean getIsActive() {
-        return this.isActive;
-    }
-
-    public void setIsActive(Boolean isActive) {
-        this.isActive = isActive;
-    }
-
 }
