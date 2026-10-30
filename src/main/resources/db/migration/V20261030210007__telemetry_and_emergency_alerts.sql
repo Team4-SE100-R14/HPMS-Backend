@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V7: Real-Time Telemetry & Emergency Alert Engine
+-- Migration V20261030210007: Real-Time Telemetry & Emergency Alert Engine
 -- ==============================================================================
 
 -- Vital Signs Telemetry Record (Phiếu theo dõi sinh hiệu thời gian thực)

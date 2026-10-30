@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V1: Administrative Catalogs & System Foundations
+-- Migration V20261030210001: Administrative Catalogs & System Foundations
 -- ==============================================================================
 
 -- Department Master (Khoa phòng)

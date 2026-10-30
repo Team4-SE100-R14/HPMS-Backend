@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V4: Outpatient Examination & Paraclinical Workstation
+-- Migration V20261030210004: Outpatient Examination & Paraclinical Workstation
 -- ==============================================================================
 
 -- Clinical Outpatient Examination Encounter (Phiếu khám lâm sàng ngoại trú)

@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V8: Analytics, AI Insights & Audit Trail
+-- Migration V20261030210008: Analytics, AI Insights & Audit Trail
 -- ==============================================================================
 
 -- Monthly Operational Aggregated Metrics (Chỉ số hoạt động bệnh viện hàng tháng)

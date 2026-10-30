@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V5: Pharmacy, Electronic Prescriptions & Medication Safety
+-- Migration V20261030210005: Pharmacy, Electronic Prescriptions & Medication Safety
 -- ==============================================================================
 
 -- Electronic Prescription Header (Đơn thuốc điện tử)

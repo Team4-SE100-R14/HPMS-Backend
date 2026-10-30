@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V2: Identity, Access Management (IAM) & Personnel
+-- Migration V20261030210002: Identity, Access Management (IAM) & Personnel
 -- ==============================================================================
 
 -- User Authentication Account (Tài khoản người dùng hệ thống)

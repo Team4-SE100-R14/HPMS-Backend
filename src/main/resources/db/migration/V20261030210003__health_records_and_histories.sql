@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V3: Patient Health Booklet & Historical Profiles
+-- Migration V20261030210003: Patient Health Booklet & Historical Profiles
 -- ==============================================================================
 
 -- Longitudinal Digital Health Record (Sổ sức khỏe cá nhân)

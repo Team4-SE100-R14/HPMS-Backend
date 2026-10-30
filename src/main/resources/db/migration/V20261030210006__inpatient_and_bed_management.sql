@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V6: Inpatient Management & Hospital Bed Operations
+-- Migration V20261030210006: Inpatient Management & Hospital Bed Operations
 -- ==============================================================================
 
 -- Hospital Bed Master (Giường bệnh)
