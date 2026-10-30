@@ -109,3 +109,4 @@ EOF
 echo "============================================================"
 echo "All migrations and seeds successfully executed against RDS!"
 echo "============================================================"
+
