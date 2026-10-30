@@ -1,32 +1,45 @@
 #!/bin/bash
 set -e
-echo "[ApplicationStart] Pulling and running container from Amazon ECR..."
+echo "[ApplicationStart] Pre-pulling new backend image while existing container stays online..."
 
 cd /var/www/hpms-backend
 
-# Load ECR image metadata from build stage
+# Load ECR image metadata generated during CodeBuild
 if [ -f scripts/env.sh ]; then
     source scripts/env.sh
 fi
 
-# Fallback AWS Region if not set
 AWS_REGION=${AWS_REGION:-ap-southeast-2}
+IMAGE_TAG=${IMAGE_TAG:-latest}
+TARGET_IMAGE="${REPOSITORY_URI}:${IMAGE_TAG}"
+CONTAINER_NAME="hpms-backend"
 
-# Authenticate Docker against Amazon ECR using the EC2 IAM Instance Profile
-echo "[ApplicationStart] Logging in to Amazon ECR..."
+# 1. Authenticate Docker against Amazon ECR using the EC2 IAM Instance Profile (IMDSv2)
+echo "[ApplicationStart] Logging in to Amazon ECR via EC2 Instance Profile..."
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REPOSITORY_URI"
 
-# Pull the fresh production container directly from Amazon ECR
-echo "[ApplicationStart] Pulling image: $REPOSITORY_URI:latest ..."
-docker pull "$REPOSITORY_URI:latest"
+# 2. Pre-pull the fresh production container BEFORE stopping the running container
+# If pull fails, `set -e` aborts here and the old container continues serving traffic uninterrupted.
+echo "[ApplicationStart] Pre-pulling image: $TARGET_IMAGE ..."
+docker pull "$TARGET_IMAGE"
 
-# Run the container with restart policy and port mapping
-echo "[ApplicationStart] Starting hpms-backend container..."
+# 3. Fast back-to-back container swap
+echo "[ApplicationStart] Image ready on disk. Swapping $CONTAINER_NAME container..."
+if docker ps -q --filter "name=^/${CONTAINER_NAME}$" | grep -q .; then
+    docker stop "$CONTAINER_NAME"
+fi
+if docker ps -aq --filter "name=^/${CONTAINER_NAME}$" | grep -q .; then
+    docker rm "$CONTAINER_NAME"
+fi
+
 docker run -d \
-  --name hpms-backend \
+  --name "$CONTAINER_NAME" \
   --restart unless-stopped \
   -p 8080:8080 \
   -e SPRING_PROFILES_ACTIVE=prod \
-  "$REPOSITORY_URI:latest"
+  "$TARGET_IMAGE"
 
-echo "[ApplicationStart] Container launched successfully from ECR."
+# 4. Clean up dangling images AFTER new container is running (preserves layer cache during pull)
+docker image prune -f || true
+
+echo "[ApplicationStart] Backend container swapped and launched ($TARGET_IMAGE)."
