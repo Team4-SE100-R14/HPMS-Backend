@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -37,6 +39,28 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(ex.getHttpStatus() != null ? ex.getHttpStatus() : HttpStatus.BAD_REQUEST)
                 .body(response);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<BaseResponse<Object>> handleAccessDeniedException(AccessDeniedException ex) {
+        log.warn("Access denied: {}", ex.getMessage());
+        BaseResponse<Object> response = BaseResponse.error(
+                HttpStatus.FORBIDDEN.value(),
+                "Access denied: Insufficient permissions to access this resource",
+                SystemErrorCode.FORBIDDEN.code()
+        );
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<BaseResponse<Object>> handleAuthenticationException(AuthenticationException ex) {
+        log.warn("Authentication required: {}", ex.getMessage());
+        BaseResponse<Object> response = BaseResponse.error(
+                HttpStatus.UNAUTHORIZED.value(),
+                "Unauthorized: Authentication required",
+                SystemErrorCode.UNAUTHORIZED.code()
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
