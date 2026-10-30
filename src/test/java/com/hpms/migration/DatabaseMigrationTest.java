@@ -10,8 +10,8 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 class DatabaseMigrationTest {
 
     @Test
-    @DisplayName("Should successfully apply Flyway V1 migration against PostgreSQL-compatible in-memory database")
-    void shouldApplyV1MigrationSuccessfully() {
+    @DisplayName("Should successfully apply all Flyway migrations against PostgreSQL-compatible in-memory database")
+    void shouldApplyAllMigrationsSuccessfully() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource();
         dataSource.setDriverClassName("org.h2.Driver");
         dataSource.setUrl("jdbc:h2:mem:migrationtest;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE");
@@ -24,6 +24,9 @@ class DatabaseMigrationTest {
                 .cleanDisabled(false)
                 .load();
 
-        assertThatNoException().isThrownBy(flyway::migrate);
+        assertThatNoException().isThrownBy(() -> {
+            var result = flyway.migrate();
+            org.assertj.core.api.Assertions.assertThat(result.migrationsExecuted).isEqualTo(8);
+        });
     }
 }
