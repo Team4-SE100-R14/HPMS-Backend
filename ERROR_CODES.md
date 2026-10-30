@@ -1,0 +1,168 @@
+# Error Codes
+
+## 1. Architecture Overview
+
+HPMS uses a centralized, domain-driven error handling architecture:
+
+```
+                  ┌────────────────────────┐
+                  │     BaseErrorCode      │  (Interface: code, message, httpStatus)
+                  └───────────┬────────────┘
+                              │
+               ┌──────────────┴──────────────┐
+               │                             │
+    ┌──────────▼───────────┐      ┌──────────▼───────────┐
+    │   SystemErrorCode    │      │  Domain Error Codes  │ (PAT, CLI, VIT, ALT, etc.)
+    └──────────────────────┘      └──────────────────────┘
+
+                              ▲
+                              │ wraps
+                  ┌───────────┴────────────┐
+                  │     BaseException      │  (RuntimeException holding code & status)
+                  └───────────┬────────────┘
+                              │
+                  ┌───────────▼────────────┐
+                  │      AppException      │  (General application exception)
+                  └───────────┬────────────┘
+                              │ caught by
+                  ┌───────────▼────────────┐
+                  │ GlobalExceptionHandler │  (@RestControllerAdvice)
+                  └───────────┬────────────┘
+                              │ serializes
+                  ┌───────────▼────────────┐
+                  │     BaseResponse<T>    │  (Uniform success, pagination & error envelope)
+                  └────────────────────────┘
+```
+
+### Standard BaseResponse Format
+
+- **Success (`success: true`)**:
+```json
+{
+  "timestamp": "2026-10-30T11:43:00.123456Z",
+  "status": 200,
+  "success": true,
+  "message": "Success",
+  "data": { ... }
+}
+```
+
+- **Paginated Success (`success: true`)**:
+```json
+{
+  "timestamp": "2026-10-30T11:43:00.123456Z",
+  "status": 200,
+  "success": true,
+  "message": "Success",
+  "data": [ ... ],
+  "pagination": {
+    "page": 0,
+    "size": 20,
+    "totalElements": 100,
+    "totalPages": 5,
+    "hasNext": true,
+    "hasPrevious": false
+  }
+}
+```
+
+- **Failure (`success: false`)**:
+```json
+{
+  "timestamp": "2026-10-30T11:43:00.123456Z",
+  "status": 404,
+  "success": false,
+  "errorCode": "SYS_003",
+  "message": "Resource not found"
+}
+```
+
+---
+
+## System (`SystemErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| INTERNAL_ERROR | SYS_001 | An unexpected internal error occurred |
+| VALIDATION_ERROR | SYS_002 | Validation failed |
+| RESOURCE_NOT_FOUND | SYS_003 | Resource not found |
+| METHOD_NOT_ALLOWED | SYS_004 | HTTP method not supported |
+| DATABASE_ERROR | SYS_005 | Database operation failed |
+| INVALID_PARAMETER | SYS_006 | Invalid parameter provided |
+| RESOURCE_CONFLICT | SYS_007 | Resource conflict or duplicate entry |
+| UNAUTHORIZED | SYS_008 | Authentication required or invalid credentials |
+| FORBIDDEN | SYS_009 | Access denied: Insufficient permissions |
+| RATE_LIMIT_EXCEEDED | SYS_010 | Too many requests. Please slow down. |
+| MALFORMED_REQUEST | SYS_011 | Malformed or unreadable request payload |
+| UNSUPPORTED_MEDIA_TYPE | SYS_012 | Unsupported media type |
+
+## Patient & Health Booklet (`PatientErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| PATIENT_NOT_FOUND | PAT_001 | Patient record not found |
+| CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Citizen ID is already registered |
+| HEALTH_BOOKLET_NOT_FOUND | PAT_003 | Personal health booklet not found |
+| HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Health booklet already initialized for patient |
+| HEALTH_BOOKLET_LOCKED | PAT_005 | Health booklet is archived or locked for editing |
+| INVALID_BLOOD_TYPE | PAT_006 | Invalid blood type provided |
+
+## Clinical Consultation (`ClinicalErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| ENCOUNTER_NOT_FOUND | CLI_001 | Clinical consultation encounter not found |
+| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Clinical encounter has already been completed and locked |
+| INVALID_ICD10_CODE | CLI_003 | Invalid ICD-10 diagnostic code provided |
+| DOCTOR_NOT_ASSIGNED | CLI_004 | Attending physician is not assigned to this encounter |
+| DIAGNOSIS_REQUIRED | CLI_005 | Clinical diagnosis is required before closing encounter |
+
+## Vital Signs Telemetry (`VitalSignErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| VITAL_SIGN_NOT_FOUND | VIT_001 | Vital sign record not found |
+| PHYSIOLOGICAL_VALUE_OUT_OF_BOUNDS | VIT_002 | Physiological value is outside humanly possible limits |
+| DEVICE_NOT_RECOGNIZED | VIT_003 | Telemetry monitor device is not paired or recognized |
+| SPO2_VALUE_INVALID | VIT_004 | SpO2 oxygen saturation percentage must be between 0 and 100 |
+| BLOOD_PRESSURE_INVALID | VIT_005 | Systolic pressure must be greater than diastolic pressure |
+
+## Emergency Alert Engine (`AlertErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| ALERT_NOT_FOUND | ALT_001 | Emergency medical alert not found |
+| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Emergency alert has already been acknowledged |
+| ALERT_ALREADY_RESOLVED | ALT_003 | Emergency alert is already marked resolved |
+| CRITICAL_LEVEL_INVALID | ALT_004 | Invalid emergency triage severity level |
+
+## Appointment Booking (`AppointmentErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| APPOINTMENT_NOT_FOUND | APPT_001 | Appointment booking not found |
+| SLOT_UNAVAILABLE | APPT_002 | Selected appointment time slot is already fully booked |
+| BOOKING_WINDOW_INVALID | APPT_003 | Appointment date is outside permissible scheduling window |
+| APPOINTMENT_ALREADY_CHECKED_IN | APPT_004 | Patient has already checked in for this appointment |
+| CHECK_IN_WINDOW_EXPIRED | APPT_005 | Appointment check-in grace period has expired |
+| CANCELLATION_DEADLINE_PASSED | APPT_006 | Appointment cancellation deadline has passed |
+| PATIENT_DOUBLE_BOOKING | APPT_007 | Patient already has an appointment booked for this time slot |
+
+## Prescription & Pharmacy (`PrescriptionErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| PRESCRIPTION_NOT_FOUND | RX_001 | Medical prescription not found |
+| DRUG_ALLERGY_CONTRAINDICATION | RX_002 | Drug-allergy contraindication detected for patient |
+| DRUG_INTERACTION_CONFLICT | RX_003 | Dangerous drug-drug interaction conflict detected |
+| DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Prescribed medication dosage exceeds safe clinical threshold |
+| PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Prescription has already been dispensed by pharmacy and cannot be altered |
+
+## Laboratory & Paraclinical (`LabErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| LAB_ORDER_NOT_FOUND | LAB_001 | Paraclinical lab order not found |
+| LAB_ORDER_ALREADY_PROCESSED | LAB_002 | Paraclinical test order has already been processed |
+| INVALID_TEST_PANEL | LAB_003 | Unrecognized diagnostic test panel |
+| LAB_RESULT_VALUE_INVALID | LAB_004 | Lab result value format is invalid for metric type |

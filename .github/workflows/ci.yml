@@ -1,0 +1,39 @@
+name: Backend CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Build & Test Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+          cache: "maven"
+
+      - name: Make Maven wrapper executable
+        run: chmod +x ./mvnw
+
+      - name: Compile domain entities and source classes
+        run: ./mvnw clean compile
+
+      - name: Run unit & integration tests
+        run: ./mvnw test
+
+      - name: Verify production JAR packaging
+        run: ./mvnw package -DskipTests
+

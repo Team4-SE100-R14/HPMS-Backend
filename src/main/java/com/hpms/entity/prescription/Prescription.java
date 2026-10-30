@@ -1,0 +1,61 @@
+package com.hpms.entity.prescription;
+
+import lombok.*;
+import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.consultation.ClinicalEncounter;
+import jakarta.persistence.*;
+import java.time.Instant;
+
+/**
+ * Electronic outpatient/inpatient medication prescription header.
+ */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@Entity
+@Table(name = "prescription")
+public class Prescription {
+
+    @Id
+    @Column(name = "prescription_id", length = 50)
+    private String prescriptionId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "encounter_id", nullable = false)
+    private ClinicalEncounter encounter;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "doctor_id", nullable = false)
+    private MedicalStaff doctor;
+
+    @Builder.Default
+    @Column(name = "prescribed_date_time", nullable = false)
+    private Instant prescribedDateTime = Instant.now();
+
+    @Column(name = "doctor_instructions", length = 500)
+    private String doctorInstructions;
+
+    @Builder.Default
+    @Column(name = "status", nullable = false, length = 30)
+    private String status = "DRAFT";
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_prescription_id")
+    private Prescription parentPrescription;
+
+    @Column(name = "replacement_reason", columnDefinition = "TEXT")
+    private String replacementReason;
+
+    @Column(name = "prescription_code", length = 50)
+    private String prescriptionCode;
+
+    @Builder.Default
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt = Instant.now();
+
+    @Builder.Default
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt = Instant.now();
+}

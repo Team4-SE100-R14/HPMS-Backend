@@ -1,0 +1,43 @@
+package com.hpms.entity.patient;
+
+import jakarta.persistence.*;
+import lombok.*;
+import java.time.Instant;
+import java.time.LocalDate;
+
+/**
+ * Longitudinal patient health booklet header.
+ */
+@Entity
+@Table(name = "health_record")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class HealthRecord {
+
+    @Id
+    @Column(name = "record_id", length = 50)
+    private String recordId;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "patient_id", nullable = false, unique = true)
+    private Patient patient;
+
+    @Builder.Default
+    @Column(name = "created_date", nullable = false)
+    private LocalDate createdDate = LocalDate.now();
+
+    @Builder.Default
+    @Column(name = "status", nullable = false, length = 30)
+    private String status = "ACTIVE";
+
+    @Builder.Default
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt = Instant.now();
+
+    @Builder.Default
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt = Instant.now();
+}
