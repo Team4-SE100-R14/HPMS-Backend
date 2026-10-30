@@ -1,14 +1,12 @@
 #!/bin/bash
 set -e
-echo "[BeforeInstall] Preparing host environment..."
-
-# Ensure destination directory exists
-mkdir -p /var/www/hpms-backend
+echo "[BeforeInstall] Preparing host environment for backend container..."
 
 # Ensure Docker service is running
 systemctl is-active --quiet docker || systemctl start docker
 
-# Clean up dangling images to free disk space on t3.micro
-docker image prune -f || true
+# Prepare destination directory without touching the running hpms-backend container
+mkdir -p /var/www/hpms-backend
+rm -rf /var/www/hpms-backend/scripts
 
-echo "[BeforeInstall] Preparation complete."
+echo "[BeforeInstall] Preparation complete (existing container kept alive during pull)."
