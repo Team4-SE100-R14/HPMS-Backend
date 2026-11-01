@@ -30,7 +30,7 @@ class DatabaseMigrationTest {
 
         assertThatNoException().isThrownBy(() -> {
             var result = flyway.migrate();
-            assertThat(result.migrationsExecuted).isEqualTo(8);
+            assertThat(result.migrationsExecuted).isEqualTo(9);
         });
 
         dataSource.destroy();
@@ -67,10 +67,9 @@ class DatabaseMigrationTest {
 
             var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_account");
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(5);
+            assertThat(rs.getInt(1)).isEqualTo(6);
         } finally {
             dataSource.destroy();
         }
     }
 }
-

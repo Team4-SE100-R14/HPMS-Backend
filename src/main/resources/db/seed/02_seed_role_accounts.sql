@@ -28,6 +28,13 @@ VALUES
     -- 5. Outpatient & Portal Patient (Bệnh nhân)
     ('usr_patient_001', 'patient_david', '$2a$10$p/pL5zuIfQxh81CgOjFDqO4rmzMHRZj.gHzWnofFITPvg8tYJ7Zo.', 'PATIENT', TRUE, FALSE, FALSE, 0);
 
+-- 6. Receptionist & Triage Intake (Nhân viên tiếp đón)
+INSERT INTO user_account (
+    user_id, username, password_hash, role, is_active, mfa_enabled, mfa_enrolled, recovery_code_remaining
+)
+SELECT 'usr_receptionist_001', 'receptionist_emma', '$2a$10$p/pL5zuIfQxh81CgOjFDqO4rmzMHRZj.gHzWnofFITPvg8tYJ7Zo.', 'RECEPTIONIST', TRUE, FALSE, FALSE, 0
+WHERE NOT EXISTS (SELECT 1 FROM user_account WHERE user_id = 'usr_receptionist_001');
+
 -- ------------------------------------------------------------------------------
 -- 2. Medical Staff Master Records
 -- ------------------------------------------------------------------------------
@@ -48,6 +55,17 @@ VALUES
     -- Paraclinical Technician Profile (Assigned to Laboratory Department)
     ('stf_tech_001', 'usr_technician_001', 'Alexander Chen, MLS', '1993-03-25', 'MALE', '001093000004', '0904000004', '12 Lab Tech Road, District 3, HCMC', 'PARACLINICAL_TECHNICIAN', 'DEP_LABORATORY');
 
+-- Receptionist Staff Profile (Assigned to Outpatient Admissions / Front Desk)
+INSERT INTO medical_staff (
+    staff_id, account_id, full_name, date_of_birth, gender, citizen_id, phone_number, address, role, department_code
+)
+SELECT 'stf_receptionist_001', 'usr_receptionist_001', 'Emma Watson', '1996-04-15', 'FEMALE', '001096000005', '0907000007', '15 Nguyen Du, District 1, HCMC', 'RECEPTIONIST', 'DEP_OUTPATIENT'
+WHERE NOT EXISTS (SELECT 1 FROM medical_staff WHERE staff_id = 'stf_receptionist_001');
+
+UPDATE medical_staff
+SET department_code = 'DEP_OUTPATIENT'
+WHERE staff_id = 'stf_receptionist_001' AND department_code IS NULL;
+
 -- ------------------------------------------------------------------------------
 -- 3. Staff Department Cross-Assignment
 -- ------------------------------------------------------------------------------
@@ -57,6 +75,10 @@ VALUES
     ('stf_dept_001', 'DEP_OUTPATIENT', 'stf_doctor_001'),
     ('stf_dept_002', 'DEP_EMERGENCY',  'stf_nurse_001'),
     ('stf_dept_003', 'DEP_LABORATORY', 'stf_tech_001');
+
+INSERT INTO staff_department (id, department_code, staff_id)
+SELECT 'stf_dept_004', 'DEP_OUTPATIENT', 'stf_receptionist_001'
+WHERE NOT EXISTS (SELECT 1 FROM staff_department WHERE id = 'stf_dept_004');
 
 -- ------------------------------------------------------------------------------
 -- 4. Patient Profile & Digital Health Record
