@@ -1,6 +1,9 @@
+-include .env
+export
+
 .PHONY: up down
 
-up:
+up: down
 	mvn spring-boot:run
 
 down:
