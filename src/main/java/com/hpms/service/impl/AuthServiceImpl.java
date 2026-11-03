@@ -1,19 +1,16 @@
 package com.hpms.service.impl;
 
 import com.hpms.dto.request.LoginRequest;
-import com.hpms.dto.response.AuthTokenResponse;
 import com.hpms.dto.response.LoginResponse;
 import com.hpms.dto.response.MfaSetupResponse;
 import com.hpms.dto.response.MfaStep;
 import com.hpms.entity.auth.MfaRecoveryCode;
-import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
 import com.hpms.repository.MedicalStaffRepository;
 import com.hpms.repository.MfaRecoveryCodeRepository;
 import com.hpms.repository.PatientRepository;
-import com.hpms.repository.SessionRepository;
 import com.hpms.repository.UserAccountRepository;
 import com.hpms.service.AuthService;
 import com.hpms.service.IssuedTokens;
@@ -23,6 +20,7 @@ import com.hpms.service.security.LoginAttemptTracker;
 import com.hpms.service.security.MfaSessionStore;
 import com.hpms.service.security.MfaSessionStore.PendingMfa;
 import com.hpms.service.security.SecurityNotifier;
+import com.hpms.service.security.SessionTokenIssuer;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.AuthConstants;
 import com.hpms.util.SecretTokenUtil;
@@ -48,7 +46,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserAccountRepository userRepository;
     private final MedicalStaffRepository medicalStaffRepository;
     private final PatientRepository patientRepository;
-    private final SessionRepository sessionRepository;
+    private final SessionTokenIssuer sessionTokenIssuer;
     private final MfaRecoveryCodeRepository recoveryCodeRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptTracker loginAttempts;
@@ -59,26 +57,29 @@ public class AuthServiceImpl implements AuthService {
     private final SecurityNotifier notifier;
     private final Clock clock;
 
-    /** Verified against when the username is unknown, so timing does not reveal account existence. */
+    /**
+     * Verified against when the username is unknown, so timing does not reveal
+     * account existence.
+     */
     private final String dummyPasswordHash;
 
     public AuthServiceImpl(UserAccountRepository userRepository,
-                           MedicalStaffRepository medicalStaffRepository,
-                           PatientRepository patientRepository,
-                           SessionRepository sessionRepository,
-                           MfaRecoveryCodeRepository recoveryCodeRepository,
-                           PasswordEncoder passwordEncoder,
-                           LoginAttemptTracker loginAttempts,
-                           MfaSessionStore mfaSessions,
-                           JwtTokenService jwtTokenService,
-                           AesGcmCipher mfaCipher,
-                           AuthAuditRecorder audit,
-                           SecurityNotifier notifier,
-                           Clock clock) {
+            MedicalStaffRepository medicalStaffRepository,
+            PatientRepository patientRepository,
+            SessionTokenIssuer sessionTokenIssuer,
+            MfaRecoveryCodeRepository recoveryCodeRepository,
+            PasswordEncoder passwordEncoder,
+            LoginAttemptTracker loginAttempts,
+            MfaSessionStore mfaSessions,
+            JwtTokenService jwtTokenService,
+            AesGcmCipher mfaCipher,
+            AuthAuditRecorder audit,
+            SecurityNotifier notifier,
+            Clock clock) {
         this.userRepository = userRepository;
         this.medicalStaffRepository = medicalStaffRepository;
         this.patientRepository = patientRepository;
-        this.sessionRepository = sessionRepository;
+        this.sessionTokenIssuer = sessionTokenIssuer;
         this.recoveryCodeRepository = recoveryCodeRepository;
         this.passwordEncoder = passwordEncoder;
         this.loginAttempts = loginAttempts;
@@ -99,7 +100,8 @@ public class AuthServiceImpl implements AuthService {
         String identifier = request.identifier().trim();
         Optional<UserAccount> found = resolveAccount(identifier);
 
-        // Lockout follows the account, not the identifier typed, so alternating between username,
+        // Lockout follows the account, not the identifier typed, so alternating between
+        // username,
         // staff code and patient code cannot multiply the allowed attempts.
         String attemptKey = found.map(UserAccount::getUserId).orElse("unknown:" + identifier);
         if (loginAttempts.isLocked(attemptKey)) {
@@ -131,7 +133,10 @@ public class AuthServiceImpl implements AuthService {
         return new LoginResponse(nextStep, token, secondsUntil(expiresAt));
     }
 
-    /** Matches the identifier against usernames first, then staff codes, then patient codes. */
+    /**
+     * Matches the identifier against usernames first, then staff codes, then
+     * patient codes.
+     */
     private Optional<UserAccount> resolveAccount(String identifier) {
         Optional<UserAccount> byUsername = userRepository.findByUsername(identifier);
         if (byUsername.isPresent()) {
@@ -199,7 +204,8 @@ public class AuthServiceImpl implements AuthService {
                     AuthAuditRecorder.ENTITY_MFA_ENROLLMENT, AuthErrorCode.MFA_CODE_INVALID);
         }
 
-        // Only now does the secret leave temporary storage and become part of the account.
+        // Only now does the secret leave temporary storage and become part of the
+        // account.
         user.setMfaSecretEncrypted(pending.pendingSecretEncrypted());
         user.setMfaEnrolled(true);
 
@@ -249,8 +255,8 @@ public class AuthServiceImpl implements AuthService {
 
         int attempt = reserveMfaAttempt(sessionId);
         String hash = SecretTokenUtil.sha256Hex(SecretTokenUtil.normalizeRecoveryCode(recoveryCode));
-        Optional<MfaRecoveryCode> match =
-                recoveryCodeRepository.findByUser_UserIdAndCodeHashAndIsUsedFalse(userId, hash);
+        Optional<MfaRecoveryCode> match = recoveryCodeRepository.findByUser_UserIdAndCodeHashAndIsUsedFalse(userId,
+                hash);
         if (match.isEmpty()) {
             throw failedMfaAttempt(userId, sessionId, attempt,
                     AuthAuditRecorder.ENTITY_MFA_RECOVERY, AuthErrorCode.RECOVERY_CODE_INVALID);
@@ -292,8 +298,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * Counts the attempt before the code is checked so parallel guesses cannot exceed the limit.
-     * Rejects outright (and drops the pending session) once the limit is already used up.
+     * Counts the attempt before the code is checked so parallel guesses cannot
+     * exceed the limit.
+     * Rejects outright (and drops the pending session) once the limit is already
+     * used up.
      */
     private int reserveMfaAttempt(String sessionId) {
         int attempt = mfaSessions.incrementAttempts(sessionId);
@@ -305,7 +313,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private AppException failedMfaAttempt(String userId, String sessionId, int attempt,
-                                          String method, AuthErrorCode invalidCode) {
+            String method, AuthErrorCode invalidCode) {
         audit.record(userId, AuthAuditRecorder.ACTION_LOGIN, method, AuthAuditRecorder.OUTCOME_FAILURE);
         if (attempt >= AuthConstants.MAX_MFA_ATTEMPTS) {
             mfaSessions.remove(sessionId);
@@ -314,28 +322,21 @@ public class AuthServiceImpl implements AuthService {
         return new AppException(invalidCode);
     }
 
+    /**
+     * Finishes a login whose second factor has passed: every login starts a new
+     * token family, and the
+     * pending MFA session is consumed so its token cannot be replayed.
+     */
     private IssuedTokens completeLogin(UserAccount user, String sessionId, String method, List<String> recoveryCodes) {
-        Instant now = clock.instant();
-        user.setLastLoginAt(now);
+        user.setLastLoginAt(clock.instant());
         userRepository.save(user);
 
-        String refreshToken = SecretTokenUtil.generateRefreshToken();
-        sessionRepository.save(Session.builder()
-                .id("ses_" + UUID.randomUUID())
-                .user(user)
-                .refreshToken(SecretTokenUtil.sha256Hex(refreshToken))
-                .createdAt(now)
-                .expiredAt(now.plus(AuthConstants.REFRESH_TOKEN_TTL))
-                .build());
-
-        String accessToken = jwtTokenService.issueAccessToken(user.getUserId(), user.getRole());
+        IssuedTokens tokens = sessionTokenIssuer.issue(user, null);
         mfaSessions.remove(sessionId);
         audit.record(user.getUserId(), AuthAuditRecorder.ACTION_LOGIN, method, AuthAuditRecorder.OUTCOME_SUCCESS);
 
         log.info("Login completed for user ID: {} via {}", user.getUserId(), method);
-        AuthTokenResponse body = new AuthTokenResponse(
-                accessToken, "Bearer", AuthConstants.ACCESS_TOKEN_TTL.toSeconds(), user.getRole(), recoveryCodes);
-        return new IssuedTokens(body, refreshToken, AuthConstants.REFRESH_TOKEN_TTL);
+        return recoveryCodes == null ? tokens : tokens.withRecoveryCodes(recoveryCodes);
     }
 
     private long secondsUntil(Instant instant) {

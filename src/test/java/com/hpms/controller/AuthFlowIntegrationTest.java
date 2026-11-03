@@ -1,6 +1,8 @@
 package com.hpms.controller;
 
+import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.auth.StaffDepartment;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
 import com.hpms.repository.MedicalStaffRepository;
@@ -13,6 +15,7 @@ import com.hpms.util.AesGcmCipher;
 import com.hpms.util.SecretTokenUtil;
 import com.hpms.util.TotpUtil;
 import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,9 +24,13 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -54,6 +61,8 @@ class AuthFlowIntegrationTest {
     @Autowired private SessionRepository sessionRepository;
     @Autowired private SystemAuditLogRepository auditLogRepository;
     @Autowired private AesGcmCipher mfaCipher;
+    @Autowired private EntityManager entityManager;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     // ------------------------------------------------------------------
     // Happy paths
@@ -195,6 +204,55 @@ class AuthFlowIntegrationTest {
         login(patientCode, SEED_PASSWORD)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nextStep").value("MFA_SETUP"));
+    }
+
+    @Test
+    @DisplayName("Access token should point at its session and list the staff member's departments")
+    void shouldBindAccessTokenToSessionAndDepartments() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("doctor_departments", "DOCTOR", secret);
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        MedicalStaff staff = medicalStaffRepository.save(MedicalStaff.builder()
+                .staffId("stf_" + suffix).account(user).fullName("Test Doctor")
+                .dateOfBirth(LocalDate.of(1980, 1, 1)).gender("MALE").phoneNumber("0900000000")
+                .address("1 Test Street").role("DOCTOR").build());
+        String emergency = "DEP_E_" + suffix;
+        String outpatient = "DEP_O_" + suffix;
+        assignDepartments(staff, emergency, outpatient);
+
+        String firstPayload = payloadOf(accessTokenAfterTotp(user.getUsername(), secret));
+        String secondPayload = payloadOf(accessTokenAfterTotp(user.getUsername(), secret));
+
+        String sid = JsonPath.read(firstPayload, "$.sid");
+        assertThat(sessionRepository.findById(sid)).hasValueSatisfying(session -> {
+            assertThat(session.getUser().getUserId()).isEqualTo(user.getUserId());
+            assertThat(session.getFamilyId()).isEqualTo(session.getId());
+        });
+        List<String> departments = JsonPath.read(firstPayload, "$.khoaPhongIds");
+        assertThat(departments).containsExactly(emergency, outpatient);
+        String firstJti = JsonPath.read(firstPayload, "$.jti");
+        assertThat(firstJti).isNotBlank();
+
+        // every login is its own session, family and token
+        String secondSid = JsonPath.read(secondPayload, "$.sid");
+        String secondJti = JsonPath.read(secondPayload, "$.jti");
+        assertThat(secondSid).isNotEqualTo(sid);
+        assertThat(secondJti).isNotEqualTo(firstJti);
+        assertThat(sessionRepository.findById(secondSid)).hasValueSatisfying(session ->
+                assertThat(session.getFamilyId()).isEqualTo(secondSid));
+    }
+
+    @Test
+    @DisplayName("Patient access token should carry an empty department list")
+    void shouldGivePatientsNoDepartments() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount patient = createEnrolledUser("patient_departments", "PATIENT", secret);
+
+        String payload = payloadOf(accessTokenAfterTotp(patient.getUsername(), secret));
+
+        assertThat((String) JsonPath.read(payload, "$.role")).isEqualTo("PATIENT");
+        assertThat((String) JsonPath.read(payload, "$.sid")).startsWith("ses_");
+        assertThat((List<?>) JsonPath.read(payload, "$.khoaPhongIds")).isEmpty();
     }
 
     // ------------------------------------------------------------------
@@ -344,6 +402,29 @@ class AuthFlowIntegrationTest {
                         int expectedStatus) throws Exception {
         return mockMvc.perform(request).andExpect(status().is(expectedStatus))
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    /** Logs in with password then a fresh TOTP code and returns the access token. */
+    private String accessTokenAfterTotp(String username, String secret) throws Exception {
+        String mfaToken = read(login(username, SEED_PASSWORD), "$.data.mfaToken");
+        return read(verifyCode(mfaToken, currentCode(secret)).andExpect(status().isOk()), "$.data.accessToken");
+    }
+
+    /** JSON payload of a JWT (the part between the two dots). */
+    private static String payloadOf(String jwt) {
+        return new String(Base64.getUrlDecoder().decode(jwt.split("\\.")[1]), StandardCharsets.UTF_8);
+    }
+
+    private void assignDepartments(MedicalStaff staff, String... departmentCodes) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (String code : departmentCodes) {
+                Department department = Department.builder()
+                        .departmentCode(code).departmentName("Test " + code).departmentType("OUTPATIENT").build();
+                entityManager.persist(department);
+                entityManager.persist(StaffDepartment.builder()
+                        .id("sd_" + UUID.randomUUID()).department(department).staff(staff).build());
+            }
+        });
     }
 
     private static String read(ResultActions result, String path) throws Exception {

@@ -20,6 +20,7 @@ import com.hpms.service.security.JwtTokenService;
 import com.hpms.service.security.LoginAttemptTracker;
 import com.hpms.service.security.MfaSessionStore;
 import com.hpms.service.security.SecurityNotifier;
+import com.hpms.service.security.SessionTokenIssuer;
 import com.hpms.support.MutableClock;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.SecretTokenUtil;
@@ -42,6 +43,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -83,10 +85,13 @@ class AuthServiceImplTest {
         when(passwordEncoder.matches(anyString(), eq("stored-hash"))).thenAnswer(
                 invocation -> "Password@123".equals(invocation.getArgument(0)));
         when(jwtTokenService.issueMfaPendingToken(anyString(), anyString())).thenReturn("mfa-token");
-        when(jwtTokenService.issueAccessToken(anyString(), anyString())).thenReturn("access-token");
+        when(jwtTokenService.issueAccessToken(anyString(), anyString(), anyString(), anyList()))
+                .thenReturn("access-token");
 
+        SessionTokenIssuer sessionTokenIssuer =
+                new SessionTokenIssuer(sessionRepository, medicalStaffRepository, jwtTokenService, clock);
         service = new AuthServiceImpl(userRepository, medicalStaffRepository, patientRepository,
-                sessionRepository, recoveryCodeRepository, passwordEncoder,
+                sessionTokenIssuer, recoveryCodeRepository, passwordEncoder,
                 loginAttempts, mfaSessions, jwtTokenService, cipher, audit, notifier, clock);
 
         user = UserAccount.builder()
@@ -152,7 +157,7 @@ class AuthServiceImplTest {
         assertThat(response.mfaToken()).isEqualTo("mfa-token");
         assertThat(response.expiresInSeconds()).isEqualTo(600);
         verify(sessionRepository, never()).save(any());
-        verify(jwtTokenService, never()).issueAccessToken(anyString(), anyString());
+        verify(jwtTokenService, never()).issueAccessToken(anyString(), anyString(), anyString(), anyList());
     }
 
     @Test
@@ -251,10 +256,44 @@ class AuthServiceImplTest {
         assertThat(tokens.body().accessToken()).isEqualTo("access-token");
         assertThat(tokens.body().expiresInSeconds()).isEqualTo(900);
 
+        // each login starts a new token family named after its first session, and the token points back to it
+        assertThat(session.getValue().getFamilyId()).isEqualTo(session.getValue().getId());
+        assertThat(session.getValue().getRotatedAt()).isNull();
+        verify(jwtTokenService).issueAccessToken(eq(USER_ID), eq("DOCTOR"), eq(session.getValue().getId()), anyList());
+
         // the MFA-pending session is single-use
         assertThatThrownBy(() -> service.confirmMfaSetup(USER_ID, sessionId, code))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.MFA_SESSION_INVALID.code()));
+    }
+
+    @Test
+    @DisplayName("Should put the staff member's departments into the access token")
+    void shouldIncludeDepartmentsForStaff() {
+        enroll(TotpUtil.generateSecret());
+        when(medicalStaffRepository.findDepartmentCodesByAccountId(USER_ID))
+                .thenReturn(List.of("DEP_EMERGENCY", "DEP_OUTPATIENT"));
+        String sessionId = startSession();
+        String secret = cipher.decrypt(user.getMfaSecretEncrypted());
+
+        service.verifyMfa(USER_ID, sessionId, TotpUtil.generateCode(secret, clock.instant().getEpochSecond()));
+
+        verify(jwtTokenService).issueAccessToken(eq(USER_ID), eq("DOCTOR"), anyString(),
+                eq(List.of("DEP_EMERGENCY", "DEP_OUTPATIENT")));
+    }
+
+    @Test
+    @DisplayName("Should give patients an empty department list without querying staff departments")
+    void shouldSkipDepartmentLookupForPatients() {
+        user.setRole("PATIENT");
+        enroll(TotpUtil.generateSecret());
+        String sessionId = startSession();
+        String secret = cipher.decrypt(user.getMfaSecretEncrypted());
+
+        service.verifyMfa(USER_ID, sessionId, TotpUtil.generateCode(secret, clock.instant().getEpochSecond()));
+
+        verify(jwtTokenService).issueAccessToken(eq(USER_ID), eq("PATIENT"), anyString(), eq(List.of()));
+        verify(medicalStaffRepository, never()).findDepartmentCodesByAccountId(anyString());
     }
 
     @Test

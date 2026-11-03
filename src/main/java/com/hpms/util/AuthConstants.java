@@ -36,6 +36,8 @@ public final class AuthConstants {
     public static final String JWT_ISSUER = "hpms-backend";
     public static final String CLAIM_TOKEN_TYPE = "token_type";
     public static final String CLAIM_ROLE = "role";
+    public static final String CLAIM_SESSION_ID = "sid";
+    public static final String CLAIM_DEPARTMENT_IDS = "khoaPhongIds";
     public static final String TOKEN_TYPE_MFA_PENDING = "mfa_pending";
     public static final String TOKEN_TYPE_ACCESS = "access";
 

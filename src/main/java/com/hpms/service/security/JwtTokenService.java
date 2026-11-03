@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Issues the two JWT flavours used by the login flow.
@@ -26,7 +28,10 @@ public class JwtTokenService {
         this.clock = clock;
     }
 
-    /** Proof that the password step passed; carries no role and is only valid for the MFA endpoints. */
+    /**
+     * Proof that the password step passed; carries no role and is only valid for
+     * the MFA endpoints.
+     */
     public String issueMfaPendingToken(String userId, String sessionId) {
         JwtClaimsSet claims = baseClaims(userId, AuthConstants.MFA_SESSION_TTL)
                 .id(sessionId)
@@ -35,11 +40,20 @@ public class JwtTokenService {
         return encode(claims);
     }
 
-    /** Fully authenticated access token carrying the RBAC role. */
-    public String issueAccessToken(String userId, String role) {
+    /**
+     * Fully authenticated access token carrying the RBAC role.
+     *
+     * @param sessionId       id of the {@code session} row this token belongs to
+     *                        ({@code sid}), for revocation by session
+     */
+    
+    public String issueAccessToken(String userId, String role, String sessionId, List<String> departmentCodes) {
         JwtClaimsSet claims = baseClaims(userId, AuthConstants.ACCESS_TOKEN_TTL)
+                .id(UUID.randomUUID().toString())
                 .claim(AuthConstants.CLAIM_TOKEN_TYPE, AuthConstants.TOKEN_TYPE_ACCESS)
                 .claim(AuthConstants.CLAIM_ROLE, role)
+                .claim(AuthConstants.CLAIM_SESSION_ID, sessionId)
+                .claim(AuthConstants.CLAIM_DEPARTMENT_IDS, List.copyOf(departmentCodes))
                 .build();
         return encode(claims);
     }
