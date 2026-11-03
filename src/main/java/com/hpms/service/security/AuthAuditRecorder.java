@@ -29,6 +29,8 @@ public class AuthAuditRecorder {
     public static final String ENTITY_MFA_TOTP = "auth.mfa.totp";
     public static final String ENTITY_MFA_RECOVERY = "auth.mfa.recovery";
     public static final String ENTITY_REFRESH_REUSE = "auth.refresh.reuse";
+    public static final String ENTITY_LOGOUT = "auth.logout";
+    public static final String ENTITY_LOGOUT_ALL = "auth.logout.all";
 
     private final SystemAuditLogRepository auditLogRepository;
     private final UserAccountRepository userAccountRepository;

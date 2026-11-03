@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -194,5 +195,91 @@ class SessionServiceImplTest {
 
         assertThat(current.getRotatedAt()).isNull();
         verify(tokenIssuer, never()).issue(any(), any());
+    }
+
+    // ------------------------------------------------------------------
+    // Logout
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Logout should end the whole token family of the session and block its access tokens")
+    void logoutEndsTheFamilyOfTheSession() {
+        Session rotated = session("ses_1", "ses_1");
+        rotated.setRotatedAt(clock.instant().minusSeconds(60));
+        Session current = session("ses_2", "ses_1");
+        when(sessionRepository.findById("ses_2")).thenReturn(Optional.of(current));
+        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(rotated, current));
+
+        service.logout("usr_1", "ses_2", false);
+
+        assertThat(rotated.getRevokeAt()).isEqualTo(clock.instant());
+        assertThat(current.getRevokeAt()).isEqualTo(clock.instant());
+        Instant accessTokensExpireAt = clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
+        verify(revocationStore).revokeSession("ses_1", accessTokensExpireAt);
+        verify(revocationStore, atLeastOnce()).revokeSession("ses_2", accessTokensExpireAt);
+        verify(sessionRepository, never()).findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter(anyString(), any());
+        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_LOGOUT,
+                AuthAuditRecorder.OUTCOME_SUCCESS);
+    }
+
+    @Test
+    @DisplayName("Logout from all devices should end every active session of the user")
+    void logoutAllDevicesEndsEveryActiveSession() {
+        Session laptop = session("ses_laptop", "ses_laptop");
+        Session phone = session("ses_phone", "ses_phone");
+        when(sessionRepository.findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter("usr_1", clock.instant()))
+                .thenReturn(List.of(laptop, phone));
+
+        service.logout("usr_1", "ses_laptop", true);
+
+        assertThat(laptop.getRevokeAt()).isEqualTo(clock.instant());
+        assertThat(phone.getRevokeAt()).isEqualTo(clock.instant());
+        Instant accessTokensExpireAt = clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
+        verify(revocationStore, atLeastOnce()).revokeSession("ses_laptop", accessTokensExpireAt);
+        verify(revocationStore).revokeSession("ses_phone", accessTokensExpireAt);
+        verify(sessionRepository, never()).findByFamilyId(anyString());
+        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_LOGOUT_ALL,
+                AuthAuditRecorder.OUTCOME_SUCCESS);
+    }
+
+    @Test
+    @DisplayName("Logout should still block the presented token when its session row no longer exists")
+    void logoutIsIdempotentForUnknownSessions() {
+        when(sessionRepository.findById("ses_gone")).thenReturn(Optional.empty());
+
+        service.logout("usr_1", "ses_gone", false);
+
+        verify(revocationStore).revokeSession("ses_gone", clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL));
+        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_LOGOUT,
+                AuthAuditRecorder.OUTCOME_SUCCESS);
+    }
+
+    @Test
+    @DisplayName("Logout should never touch a session that belongs to another user")
+    void logoutIgnoresSessionsOfOtherUsers() {
+        UserAccount other = UserAccount.builder().userId("usr_other").username("other").passwordHash("x")
+                .role("NURSE").isActive(true).build();
+        Session foreign = session("ses_foreign", "ses_foreign");
+        foreign.setUser(other);
+        when(sessionRepository.findById("ses_foreign")).thenReturn(Optional.of(foreign));
+
+        service.logout("usr_1", "ses_foreign", false);
+
+        assertThat(foreign.getRevokeAt()).isNull();
+        verify(sessionRepository, never()).findByFamilyId(anyString());
+    }
+
+    @Test
+    @DisplayName("Logout should keep the original revoke time of sessions that were already revoked")
+    void logoutKeepsEarlierRevokeTime() {
+        Session current = session("ses_1", "ses_1");
+        Instant earlier = clock.instant().minusSeconds(30);
+        current.setRevokeAt(earlier);
+        when(sessionRepository.findById("ses_1")).thenReturn(Optional.of(current));
+        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(current));
+
+        service.logout("usr_1", "ses_1", false);
+
+        assertThat(current.getRevokeAt()).isEqualTo(earlier);
     }
 }

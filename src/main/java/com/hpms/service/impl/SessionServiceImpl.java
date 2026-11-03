@@ -81,31 +81,65 @@ public class SessionServiceImpl implements SessionService {
         return tokenIssuer.issue(user, familyId);
     }
 
+    @Override
+    @Transactional
+    public void logout(String userId, String sessionId, boolean allDevices) {
+        Instant now = clock.instant();
+
+        List<Session> targets;
+        if (allDevices) {
+            targets = sessionRepository.findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter(userId, now);
+        } else {
+            // One device = one token family: every refresh since login created a new row in it.
+            targets = sessionRepository.findById(sessionId)
+                    .filter(session -> session.getUser().getUserId().equals(userId))
+                    .map(this::familyMembers)
+                    .orElseGet(List::of);
+        }
+        revokeSessions(targets, now);
+        // Covers the presented token even when its row is already gone.
+        revocationStore.revokeSession(sessionId, now.plus(AuthConstants.ACCESS_TOKEN_TTL));
+
+        audit.record(userId, AuthAuditRecorder.ACTION_LOGOUT,
+                allDevices ? AuthAuditRecorder.ENTITY_LOGOUT_ALL : AuthAuditRecorder.ENTITY_LOGOUT,
+                AuthAuditRecorder.OUTCOME_SUCCESS);
+        log.info("Logout for user ID: {}, ended {} session(s), all devices: {}", userId, targets.size(), allDevices);
+    }
+
     /**
      * Reuse of a rotated refresh token: either the thief or the legitimate client holds a dead
      * token, and there is no way to tell which, so every session of the family is ended.
      */
     private void revokeFamily(Session reused, Instant now) {
-        String familyId = familyOf(reused);
-        List<Session> family = new ArrayList<>(sessionRepository.findByFamilyId(familyId));
-        if (family.stream().noneMatch(s -> s.getId().equals(reused.getId()))) {
-            family.add(reused);
-        }
-
-        Instant accessTokensExpireAt = now.plus(AuthConstants.ACCESS_TOKEN_TTL);
-        for (Session member : family) {
-            if (member.getRevokeAt() == null) {
-                member.setRevokeAt(now);
-            }
-            revocationStore.revokeSession(member.getId(), accessTokensExpireAt);
-        }
-        sessionRepository.saveAll(family);
+        List<Session> family = familyMembers(reused);
+        revokeSessions(family, now);
 
         String userId = reused.getUser().getUserId();
         audit.record(userId, AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_REFRESH_REUSE,
                 AuthAuditRecorder.OUTCOME_FAILURE);
         log.warn("Refresh token reuse detected, revoked {} session(s) of the family for user ID: {}",
                 family.size(), userId);
+    }
+
+    /** The session plus every other row of its family (legacy rows without a family stand alone). */
+    private List<Session> familyMembers(Session session) {
+        List<Session> family = new ArrayList<>(sessionRepository.findByFamilyId(familyOf(session)));
+        if (family.stream().noneMatch(member -> member.getId().equals(session.getId()))) {
+            family.add(session);
+        }
+        return family;
+    }
+
+    /** Ends the refresh tokens in the database and blocks the access tokens that point at them. */
+    private void revokeSessions(List<Session> sessions, Instant now) {
+        Instant accessTokensExpireAt = now.plus(AuthConstants.ACCESS_TOKEN_TTL);
+        for (Session session : sessions) {
+            if (session.getRevokeAt() == null) {
+                session.setRevokeAt(now);
+            }
+            revocationStore.revokeSession(session.getId(), accessTokensExpireAt);
+        }
+        sessionRepository.saveAll(sessions);
     }
 
     private static String familyOf(Session session) {

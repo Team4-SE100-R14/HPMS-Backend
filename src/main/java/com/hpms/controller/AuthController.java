@@ -2,6 +2,7 @@ package com.hpms.controller;
 
 import com.hpms.config.AuthProperties;
 import com.hpms.dto.request.LoginRequest;
+import com.hpms.dto.request.LogoutRequest;
 import com.hpms.dto.request.MfaCodeRequest;
 import com.hpms.dto.request.RecoveryCodeRequest;
 import com.hpms.dto.response.AuthTokenResponse;
@@ -13,6 +14,7 @@ import com.hpms.service.IssuedTokens;
 import com.hpms.service.SessionService;
 import com.hpms.util.AuthConstants;
 import jakarta.validation.Valid;
+import java.time.Duration;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -87,21 +89,42 @@ public class AuthController {
         return tokenResponse(sessionService.refresh(refreshToken), "Làm mới phiên đăng nhập thành công");
     }
 
+    /**
+     * Ends the caller's session, or every session of the user with {@code {"allDevices": true}}.
+     * Needs a full access token, so a revoked or expired token gets 401 instead of a second logout.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<BaseResponse<Void>> logout(
+            @AuthenticationPrincipal Jwt jwt, @RequestBody(required = false) LogoutRequest request) {
+        boolean allDevices = request != null && request.endAllDevices();
+        sessionService.logout(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), allDevices);
+
+        ResponseCookie expiredCookie = refreshCookie("").maxAge(Duration.ZERO).build();
+        return noStore()
+                .header(HttpHeaders.SET_COOKIE, expiredCookie.toString())
+                .body(BaseResponse.ok(allDevices
+                        ? "Đã đăng xuất khỏi tất cả thiết bị"
+                        : "Đăng xuất thành công"));
+    }
+
     private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens) {
         return tokenResponse(tokens, "Đăng nhập thành công");
     }
 
     private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens, String message) {
-        ResponseCookie refreshCookie = ResponseCookie.from(AuthConstants.REFRESH_COOKIE_NAME, tokens.refreshToken())
-                .httpOnly(true)
-                .secure(authProperties.cookieSecure())
-                .sameSite("Strict")
-                .path(AuthConstants.REFRESH_COOKIE_PATH)
-                .maxAge(tokens.refreshTtl())
-                .build();
+        ResponseCookie refreshCookie = refreshCookie(tokens.refreshToken()).maxAge(tokens.refreshTtl()).build();
         return noStore()
                 .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
                 .body(BaseResponse.ok(message, tokens.body()));
+    }
+
+    /** Refresh cookie with the attributes shared by issuing and clearing it. */
+    private ResponseCookie.ResponseCookieBuilder refreshCookie(String value) {
+        return ResponseCookie.from(AuthConstants.REFRESH_COOKIE_NAME, value)
+                .httpOnly(true)
+                .secure(authProperties.cookieSecure())
+                .sameSite("Strict")
+                .path(AuthConstants.REFRESH_COOKIE_PATH);
     }
 
     private static ResponseEntity.BodyBuilder noStore() {

@@ -483,6 +483,126 @@ class AuthFlowIntegrationTest {
     }
 
     // ------------------------------------------------------------------
+    // Logout
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Logout should end the session: cookie cleared, access token and refresh token both rejected")
+    void shouldLogoutCurrentSession() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("doctor_logout", "DOCTOR", secret);
+        Tokens tokens = loginTokens(user.getUsername(), secret);
+        assertThat(statusWithToken(tokens.access())).isNotEqualTo(401);
+
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + tokens.access()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(cookie().maxAge("refresh_token", 0))
+                .andExpect(cookie().path("refresh_token", "/api/v1/auth"))
+                .andExpect(cookie().httpOnly("refresh_token", true));
+
+        assertThat(statusWithToken(tokens.access())).isEqualTo(401);
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", tokens.refresh())))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+        assertThat(sessionOf(tokens.refresh()).getRevokeAt()).isNotNull();
+        assertThat(auditLogRepository.findAll()).anySatisfy(entry -> {
+            assertThat(entry.getActionType()).isEqualTo("LOGOUT");
+            assertThat(entry.getOutcome()).isEqualTo("SUCCESS");
+            assertThat(entry.getDataEntity()).isEqualTo("auth.logout");
+            assertThat(entry.getTargetId()).isEqualTo(user.getUserId());
+        });
+    }
+
+    @Test
+    @DisplayName("Logout after a refresh should also end the tokens issued before the refresh")
+    void shouldLogoutWholeFamilyAfterRefresh() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("nurse_logout_rotated", "NURSE", secret);
+        Tokens first = loginTokens(user.getUsername(), secret);
+
+        MvcResult refreshed = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("refresh_token", first.refresh())))
+                .andExpect(status().isOk()).andReturn();
+        String secondAccess = JsonPath.read(refreshed.getResponse().getContentAsString(), "$.data.accessToken");
+
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + secondAccess))
+                .andExpect(status().isOk());
+
+        assertThat(statusWithToken(first.access())).isEqualTo(401);
+        assertThat(statusWithToken(secondAccess)).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("Logging out one device should leave the user's other devices signed in")
+    void shouldKeepOtherDevicesSignedIn() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("tech_two_devices", "PARACLINICAL_TECHNICIAN", secret);
+        Tokens laptop = loginTokens(user.getUsername(), secret);
+        Tokens phone = loginTokens(user.getUsername(), secret);
+
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + laptop.access()))
+                .andExpect(status().isOk());
+
+        assertThat(statusWithToken(laptop.access())).isEqualTo(401);
+        assertThat(statusWithToken(phone.access())).isNotEqualTo(401);
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", phone.refresh())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Logout with allDevices should end every session of the user but nobody else's")
+    void shouldLogoutAllDevices() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("doctor_all_devices", "DOCTOR", secret);
+        Tokens laptop = loginTokens(user.getUsername(), secret);
+        Tokens phone = loginTokens(user.getUsername(), secret);
+        String otherSecret = TotpUtil.generateSecret();
+        UserAccount other = createEnrolledUser("doctor_bystander", "DOCTOR", otherSecret);
+        Tokens bystander = loginTokens(other.getUsername(), otherSecret);
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header("Authorization", "Bearer " + laptop.access())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allDevices\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Đã đăng xuất khỏi tất cả thiết bị"))
+                .andExpect(cookie().maxAge("refresh_token", 0));
+
+        assertThat(statusWithToken(laptop.access())).isEqualTo(401);
+        assertThat(statusWithToken(phone.access())).isEqualTo(401);
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", phone.refresh())))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+        assertThat(statusWithToken(bystander.access())).isNotEqualTo(401);
+        assertThat(auditLogRepository.findAll()).anySatisfy(entry -> {
+            assertThat(entry.getActionType()).isEqualTo("LOGOUT");
+            assertThat(entry.getDataEntity()).isEqualTo("auth.logout.all");
+        });
+    }
+
+    @Test
+    @DisplayName("Logout should require a full access token and cannot be repeated with the same one")
+    void shouldRejectLogoutWithoutValidAccessToken() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout")).andExpect(status().isUnauthorized());
+
+        // An mfa_pending token proves only the password step, so it must not reach logout.
+        UserAccount pending = createEnrolledUser("nurse_pending_logout", "NURSE", TotpUtil.generateSecret());
+        String mfaToken = read(login(pending.getUsername(), SEED_PASSWORD), "$.data.mfaToken");
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + mfaToken))
+                .andExpect(status().isForbidden());
+
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("doctor_double_logout", "DOCTOR", secret);
+        Tokens tokens = loginTokens(user.getUsername(), secret);
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + tokens.access()))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + tokens.access()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -511,11 +631,21 @@ class AuthFlowIntegrationTest {
         return read(verifyCode(mfaToken, currentCode(secret)).andExpect(status().isOk()), "$.data.accessToken");
     }
 
-    /** Full login (password + TOTP) returning the raw refresh token delivered in the cookie. */
-    private String loginWithTotp(String username, String secret) throws Exception {
+    /** Access token from the response body plus the raw refresh token from the cookie. */
+    private record Tokens(String access, String refresh) {
+    }
+
+    /** Full login (password + TOTP) returning both tokens. */
+    private Tokens loginTokens(String username, String secret) throws Exception {
         String mfaToken = read(login(username, SEED_PASSWORD), "$.data.mfaToken");
         MvcResult result = verifyCode(mfaToken, currentCode(secret)).andExpect(status().isOk()).andReturn();
-        return result.getResponse().getCookie("refresh_token").getValue();
+        String access = JsonPath.read(result.getResponse().getContentAsString(), "$.data.accessToken");
+        return new Tokens(access, result.getResponse().getCookie("refresh_token").getValue());
+    }
+
+    /** Full login (password + TOTP) returning the raw refresh token delivered in the cookie. */
+    private String loginWithTotp(String username, String secret) throws Exception {
+        return loginTokens(username, secret).refresh();
     }
 
     /** Session holding this raw refresh token; a plain scan, since the locking repository lookup needs a transaction. */

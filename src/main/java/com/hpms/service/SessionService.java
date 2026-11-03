@@ -13,4 +13,14 @@ public interface SessionService {
      * @param refreshToken the raw token from the {@code refresh_token} cookie; may be {@code null}
      */
     IssuedTokens refresh(String refreshToken);
+
+    /**
+     * Ends the caller's session: its refresh tokens are revoked and its access tokens stop working
+     * immediately. Idempotent for sessions that are already gone.
+     *
+     * @param userId     the authenticated user (JWT {@code sub})
+     * @param sessionId  the session the presented access token belongs to (JWT {@code sid})
+     * @param allDevices {@code true} to end every active session of the user, not only this one
+     */
+    void logout(String userId, String sessionId, boolean allDevices);
 }

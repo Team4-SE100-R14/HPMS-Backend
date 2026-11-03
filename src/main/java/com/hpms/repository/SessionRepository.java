@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,4 +19,7 @@ public interface SessionRepository extends JpaRepository<Session, String> {
     Optional<Session> findByRefreshToken(String refreshTokenHash);
 
     List<Session> findByFamilyId(String familyId);
+
+    /** Sessions of the user that have not been revoked and whose refresh token has not yet expired. */
+    List<Session> findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter(String userId, Instant now);
 }
