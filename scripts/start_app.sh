@@ -23,7 +23,17 @@ aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS 
 echo "[ApplicationStart] Pre-pulling image: $TARGET_IMAGE ..."
 docker pull "$TARGET_IMAGE"
 
-# 3. Retrieve database credentials and environment coordinates from AWS SSM Parameter Store
+# 3. Load host-level environment configuration if present
+ENV_FILE_FLAG=""
+if [ -f /var/www/hpms-backend/.env ]; then
+    echo "[ApplicationStart] Detected /var/www/hpms-backend/.env. Sourcing and mounting variables..."
+    set -a
+    source /var/www/hpms-backend/.env 2>/dev/null || true
+    set +a
+    ENV_FILE_FLAG="--env-file /var/www/hpms-backend/.env"
+fi
+
+# 4. Retrieve database credentials and environment coordinates from AWS SSM Parameter Store
 echo "[ApplicationStart] Fetching database coordinates and credentials from AWS SSM..."
 DB_HOST="${RDS_HOST:-hpms-prod-postgres.clucys0s28fk.ap-southeast-2.rds.amazonaws.com}"
 DB_PORT="${RDS_PORT:-5432}"
@@ -34,7 +44,7 @@ DB_URL="jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require"
 DB_PASSWORD=$(aws ssm get-parameter --name "/hpms/prod/db/password" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION")
 JWT_SECRET=$(aws ssm get-parameter --name "/hpms/prod/jwt/secret" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
 
-# 4. Fast back-to-back container swap
+# 5. Fast back-to-back container swap
 echo "[ApplicationStart] Image ready on disk. Swapping $CONTAINER_NAME container..."
 if docker ps -q --filter "name=^/${CONTAINER_NAME}$" | grep -q .; then
     docker stop "$CONTAINER_NAME"
@@ -47,6 +57,7 @@ docker run -d \
   --name "$CONTAINER_NAME" \
   --restart unless-stopped \
   -p 8080:8080 \
+  $ENV_FILE_FLAG \
   -e SPRING_PROFILES_ACTIVE=prod \
   -e DB_URL="$DB_URL" \
   -e DB_USERNAME="$DB_USER" \
@@ -54,7 +65,7 @@ docker run -d \
   -e JWT_SECRET="$JWT_SECRET" \
   "$TARGET_IMAGE"
 
-# 5. Clean up dangling images AFTER new container is running (preserves layer cache during pull)
+# 6. Clean up dangling images AFTER new container is running (preserves layer cache during pull)
 docker image prune -f || true
 
 echo "[ApplicationStart] Backend container swapped and launched ($TARGET_IMAGE)."
