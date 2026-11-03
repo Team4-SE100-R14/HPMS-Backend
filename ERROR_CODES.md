@@ -116,11 +116,14 @@ HPMS uses a centralized, domain-driven error handling architecture:
 
 | Enum Name | Code | Message |
 |---|---|---|
-| PATIENT_NOT_FOUND | PAT_001 | Patient record not found |
+| PATIENT_NOT_FOUND | PAT_001 | Patient record not found (HTTP 404) |
 | CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Citizen ID is already registered |
 | HEALTH_BOOKLET_NOT_FOUND | PAT_003 | Personal health booklet not found |
 | HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Health booklet already initialized for patient |
 | HEALTH_BOOKLET_LOCKED | PAT_005 | Health booklet is archived or locked for editing |
+| PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; every refusal is audited) |
+| PII_VALUE_NOT_SET | PAT_007 | The patient has no value for the requested attribute (HTTP 404) |
+| PII_DECRYPTION_FAILED | PAT_008 | The stored value could not be decrypted; deliberately generic, the cause is only in the server log and the audit trail (HTTP 500) |
 | INVALID_BLOOD_TYPE | PAT_006 | Invalid blood type provided |
 
 ## Clinical Consultation (`ClinicalErrorCode`)

@@ -25,4 +25,8 @@ public interface MedicalStaffRepository extends JpaRepository<MedicalStaff, Stri
     @Query("select sd.department.departmentCode from StaffDepartment sd "
             + "where sd.staff.account.userId = :userId order by sd.department.departmentCode")
     List<String> findDepartmentCodesByAccountId(@Param("userId") String userId);
+
+    /** Staff code of the person who owns the login account; empty for accounts without a staff profile. */
+    @Query("select s.staffId from MedicalStaff s where s.account.userId = :userId")
+    Optional<String> findStaffIdByAccountId(@Param("userId") String userId);
 }

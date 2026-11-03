@@ -46,6 +46,8 @@ app:
     pii:
       encryption-key: ${PII_ENCRYPTION_KEY:}
       blind-index-key: ${PII_BLIND_INDEX_KEY:}
+      # Encrypt PII rows that predate protection (seed data) at startup; one run is enough, repeats are no-ops.
+      backfill-on-startup: ${PII_BACKFILL_ON_STARTUP:false}
 
 # -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration
