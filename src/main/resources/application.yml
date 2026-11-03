@@ -29,6 +29,10 @@ app:
     jwt-secret: ${JWT_SECRET:}
     mfa-encryption-key: ${MFA_ENCRYPTION_KEY:}
     cookie-secure: ${COOKIE_SECURE:true}
+    # PII at rest: AES-256-GCM key and HMAC blind-index key, both required (no built-in defaults).
+    pii:
+      encryption-key: ${PII_ENCRYPTION_KEY:}
+      blind-index-key: ${PII_BLIND_INDEX_KEY:}
 
 # -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration
