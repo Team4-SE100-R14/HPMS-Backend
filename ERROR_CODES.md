@@ -96,6 +96,21 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | MALFORMED_REQUEST | SYS_011 | Malformed or unreadable request payload |
 | UNSUPPORTED_MEDIA_TYPE | SYS_012 | Unsupported media type |
 
+## Authentication & MFA (`AuthErrorCode`)
+
+| Enum Name | Code | HTTP | Message |
+|---|---|---|---|
+| INVALID_CREDENTIALS | AUTH_001 | 401 | Thông tin đăng nhập không hợp lệ (same for wrong password and unknown username) |
+| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (5 wrong passwords, 15 minutes) |
+| ACCOUNT_DISABLED | AUTH_003 | 403 | Tài khoản đã bị vô hiệu hóa |
+| MFA_SESSION_INVALID | AUTH_004 | 401 | MFA-pending session is missing, expired (10 min) or was cancelled |
+| MFA_CODE_INVALID | AUTH_005 | 401 | Mã xác thực không hợp lệ hoặc đã hết hạn |
+| MFA_ATTEMPTS_EXCEEDED | AUTH_006 | 401 | Nhập sai mã xác thực quá 3 lần; the MFA-pending session is cancelled |
+| MFA_ALREADY_ENROLLED | AUTH_007 | 409 | Account has already completed MFA setup |
+| MFA_NOT_ENROLLED | AUTH_008 | 409 | Account has not completed MFA setup |
+| MFA_SETUP_NOT_STARTED | AUTH_009 | 400 | `/mfa/setup` was not called, or the temporary secret expired |
+| RECOVERY_CODE_INVALID | AUTH_010 | 401 | Mã khôi phục không hợp lệ hoặc đã dùng hết |
+
 ## Patient & Health Booklet (`PatientErrorCode`)
 
 | Enum Name | Code | Message |

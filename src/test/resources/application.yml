@@ -11,3 +11,9 @@ spring:
   flyway:
     enabled: false
 
+app:
+  security:
+    jwt-secret: test-only-jwt-secret-change-me-0123456789
+    mfa-encryption-key: ZGV2LW9ubHktbWZhLWtleS0zMi1ieXRlcy1sb25nISE=
+    cookie-secure: true
+

@@ -1,0 +1,16 @@
+package com.hpms.repository;
+
+import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.auth.UserAccount;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
+
+public interface MedicalStaffRepository extends JpaRepository<MedicalStaff, String> {
+
+    /** Login account linked to a staff code; empty when the code is unknown or has no account. */
+    @Query("select s.account from MedicalStaff s where s.staffId = :staffId")
+    Optional<UserAccount> findAccountByStaffId(@Param("staffId") String staffId);
+}

@@ -3,6 +3,8 @@ package com.hpms.entity.analytics;
 import lombok.*;
 import com.hpms.entity.auth.UserAccount;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 /**
@@ -41,6 +43,7 @@ public class SystemAuditLog {
     @Column(name = "outcome", nullable = false, length = 20)
     private String outcome;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "change_diff", columnDefinition = "jsonb")
     private String changeDiff;
 
