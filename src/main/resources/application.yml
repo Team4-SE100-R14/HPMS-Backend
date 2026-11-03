@@ -23,12 +23,11 @@ spring:
 
 # -------------------------------------------------------------------
 # Authentication / MFA secrets
-# Defaults are for local development only; the prod profile refuses to start with them.
 # -------------------------------------------------------------------
 app:
   security:
-    jwt-secret: ${JWT_SECRET:dev-only-jwt-secret-change-me-0123456789}
-    mfa-encryption-key: ${MFA_ENCRYPTION_KEY:ZGV2LW9ubHktbWZhLWtleS0zMi1ieXRlcy1sb25nISE=}
+    jwt-secret: ${JWT_SECRET:}
+    mfa-encryption-key: ${MFA_ENCRYPTION_KEY:}
     cookie-secure: ${COOKIE_SECURE:true}
 
 # -------------------------------------------------------------------
