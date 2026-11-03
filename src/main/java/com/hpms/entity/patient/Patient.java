@@ -31,22 +31,22 @@ public class Patient {
     @Column(name = "gender", nullable = false, length = 10)
     private String gender;
 
-    @Column(name = "citizen_id", length = 12, unique = true)
+    @Column(name = "citizen_id", length = 500, unique = true)
     private String citizenId;
 
-    @Column(name = "phone_number", nullable = false, length = 15)
+    @Column(name = "phone_number", nullable = false, length = 500)
     private String phoneNumber;
 
     @Column(name = "address", nullable = false)
     private String address;
 
-    @Column(name = "health_insurance_number", length = 20, unique = true)
+    @Column(name = "health_insurance_number", length = 500, unique = true)
     private String healthInsuranceNumber;
 
     @Column(name = "emergency_contact_name", nullable = false, length = 100)
     private String emergencyContactName;
 
-    @Column(name = "emergency_contact_phone", nullable = false, length = 15)
+    @Column(name = "emergency_contact_phone", nullable = false, length = 500)
     private String emergencyContactPhone;
 
     @Builder.Default
