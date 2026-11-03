@@ -30,7 +30,7 @@ class DatabaseMigrationTest {
 
         assertThatNoException().isThrownBy(() -> {
             var result = flyway.migrate();
-            assertThat(result.migrationsExecuted).isEqualTo(10);
+            assertThat(result.migrationsExecuted).isEqualTo(11);
         });
 
         dataSource.destroy();
