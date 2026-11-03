@@ -16,6 +16,17 @@ spring:
       hibernate:
         format_sql: true
     open-in-view: false
+  # Redis holds the revoked-session list (token revocation). Short timeouts matter: the lookup runs on
+  # every authenticated request, so an unreachable Redis must fail fast instead of hanging the API.
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      timeout: 500ms
+      connect-timeout: 500ms
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: true
@@ -29,6 +40,8 @@ app:
     jwt-secret: ${JWT_SECRET:}
     mfa-encryption-key: ${MFA_ENCRYPTION_KEY:}
     cookie-secure: ${COOKIE_SECURE:true}
+    # Where revoked sessions are remembered: redis (shared by all nodes) or memory (single node only).
+    token-revocation-store: ${TOKEN_REVOCATION_STORE:redis}
     # PII at rest: AES-256-GCM key and HMAC blind-index key, both required (no built-in defaults).
     pii:
       encryption-key: ${PII_ENCRYPTION_KEY:}

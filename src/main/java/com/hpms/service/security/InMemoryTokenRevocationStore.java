@@ -1,5 +1,6 @@
 package com.hpms.service.security;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -7,10 +8,12 @@ import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Single-node {@link TokenRevocationStore}. Entries disappear once the tokens they cover have
- * expired and are lost on restart; swap in a shared store (e.g. Redis) before running several nodes.
+ * Single-node {@link TokenRevocationStore}, selected with {@code app.security.token-revocation-store=memory}
+ * (tests, or a deployment without Redis). Entries disappear once the tokens they cover have expired
+ * and are lost on restart; it must not be used when several nodes serve the same users.
  */
 @Component
+@ConditionalOnProperty(name = "app.security.token-revocation-store", havingValue = "memory")
 public class InMemoryTokenRevocationStore implements TokenRevocationStore {
 
     private static final int PURGE_THRESHOLD = 10_000;
