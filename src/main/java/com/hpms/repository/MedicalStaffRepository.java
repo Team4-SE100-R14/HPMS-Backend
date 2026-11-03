@@ -6,11 +6,23 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface MedicalStaffRepository extends JpaRepository<MedicalStaff, String> {
 
-    /** Login account linked to a staff code; empty when the code is unknown or has no account. */
+    /**
+     * Login account linked to a staff code; empty when the code is unknown or has
+     * no account.
+     */
     @Query("select s.account from MedicalStaff s where s.staffId = :staffId")
     Optional<UserAccount> findAccountByStaffId(@Param("staffId") String staffId);
+
+    /**
+     * Department codes (from {@code staff_department}) assigned to the staff member
+     * who owns the account.
+     */
+    @Query("select sd.department.departmentCode from StaffDepartment sd "
+            + "where sd.staff.account.userId = :userId order by sd.department.departmentCode")
+    List<String> findDepartmentCodesByAccountId(@Param("userId") String userId);
 }
