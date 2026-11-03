@@ -10,6 +10,7 @@ import com.hpms.dto.response.LoginResponse;
 import com.hpms.dto.response.MfaSetupResponse;
 import com.hpms.service.AuthService;
 import com.hpms.service.IssuedTokens;
+import com.hpms.service.SessionService;
 import com.hpms.util.AuthConstants;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
@@ -18,13 +19,14 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Login (password step) and multi-factor authentication endpoints.
+ * Login (password step), multi-factor authentication and token refresh endpoints.
  * The {@code /mfa/**} endpoints accept only the short-lived {@code mfa_pending}
  * bearer token.
  */
@@ -33,10 +35,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final SessionService sessionService;
     private final AuthProperties authProperties;
 
-    public AuthController(AuthService authService, AuthProperties authProperties) {
+    public AuthController(AuthService authService, SessionService sessionService, AuthProperties authProperties) {
         this.authService = authService;
+        this.sessionService = sessionService;
         this.authProperties = authProperties;
     }
 
@@ -73,7 +77,21 @@ public class AuthController {
         return tokenResponse(tokens);
     }
 
+    /**
+     * Public route: the access token has usually expired by now, so the caller proves itself with
+     * the HttpOnly refresh cookie alone.
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<BaseResponse<AuthTokenResponse>> refresh(
+            @CookieValue(name = AuthConstants.REFRESH_COOKIE_NAME, required = false) String refreshToken) {
+        return tokenResponse(sessionService.refresh(refreshToken), "Làm mới phiên đăng nhập thành công");
+    }
+
     private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens) {
+        return tokenResponse(tokens, "Đăng nhập thành công");
+    }
+
+    private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens, String message) {
         ResponseCookie refreshCookie = ResponseCookie.from(AuthConstants.REFRESH_COOKIE_NAME, tokens.refreshToken())
                 .httpOnly(true)
                 .secure(authProperties.cookieSecure())
@@ -83,7 +101,7 @@ public class AuthController {
                 .build();
         return noStore()
                 .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
-                .body(BaseResponse.ok("Đăng nhập thành công", tokens.body()));
+                .body(BaseResponse.ok(message, tokens.body()));
     }
 
     private static ResponseEntity.BodyBuilder noStore() {

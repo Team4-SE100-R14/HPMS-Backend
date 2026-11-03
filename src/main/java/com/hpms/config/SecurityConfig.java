@@ -54,6 +54,7 @@ public class SecurityConfig {
                         // 1. Public endpoints
                         .requestMatchers(
                                 "/api/v1/auth/login",
+                                "/api/v1/auth/refresh",
                                 "/api/v1/public/**",
                                 "/actuator/**",
                                 "/v3/api-docs/**",

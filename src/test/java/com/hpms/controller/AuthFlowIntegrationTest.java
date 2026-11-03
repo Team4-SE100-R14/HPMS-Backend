@@ -2,6 +2,7 @@ package com.hpms.controller;
 
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.StaffDepartment;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
@@ -16,6 +17,7 @@ import com.hpms.util.SecretTokenUtil;
 import com.hpms.util.TotpUtil;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,6 +38,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -382,6 +386,103 @@ class AuthFlowIntegrationTest {
     }
 
     // ------------------------------------------------------------------
+    // Refresh
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Refresh should rotate the refresh token and keep the new session in the same family")
+    void shouldRotateRefreshToken() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("doctor_refresh", "DOCTOR", secret);
+        String firstCookie = loginWithTotp(user.getUsername(), secret);
+
+        MvcResult refreshed = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("refresh_token", firstCookie)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.role").value("DOCTOR"))
+                .andExpect(jsonPath("$.data.recoveryCodes").doesNotExist())
+                .andExpect(cookie().httpOnly("refresh_token", true))
+                .andExpect(cookie().path("refresh_token", "/api/v1/auth"))
+                .andReturn();
+
+        String secondCookie = refreshed.getResponse().getCookie("refresh_token").getValue();
+        assertThat(secondCookie).isNotEqualTo(firstCookie);
+
+        Session oldSession = sessionOf(firstCookie);
+        Session newSession = sessionOf(secondCookie);
+        assertThat(oldSession.getRotatedAt()).isNotNull();
+        assertThat(oldSession.getRevokeAt()).isNull();
+        assertThat(newSession.getRotatedAt()).isNull();
+        assertThat(newSession.getFamilyId()).isEqualTo(oldSession.getFamilyId());
+
+        String newAccessToken = JsonPath.read(refreshed.getResponse().getContentAsString(), "$.data.accessToken");
+        assertThat(payloadOf(newAccessToken)).contains("\"sid\":\"" + newSession.getId() + "\"");
+        assertThat(statusWithToken(newAccessToken)).isNotEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("Reusing a rotated refresh token should revoke the family, its access tokens and be audited")
+    void shouldRevokeFamilyOnRefreshTokenReuse() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("nurse_reuse", "NURSE", secret);
+        String stolenCookie = loginWithTotp(user.getUsername(), secret);
+
+        MvcResult legitimate = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("refresh_token", stolenCookie)))
+                .andExpect(status().isOk()).andReturn();
+        String currentCookie = legitimate.getResponse().getCookie("refresh_token").getValue();
+        String currentAccess = JsonPath.read(legitimate.getResponse().getContentAsString(), "$.data.accessToken");
+        assertThat(statusWithToken(currentAccess)).isNotEqualTo(401);
+
+        // The attacker replays the token that was already rotated.
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", stolenCookie)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+
+        // The legitimate holder's newest token and access token are dead too.
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", currentCookie)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+        assertThat(statusWithToken(currentAccess)).isEqualTo(401);
+
+        assertThat(sessionOf(currentCookie).getRevokeAt()).isNotNull();
+        assertThat(auditLogRepository.findAll()).anySatisfy(entry -> {
+            assertThat(entry.getActionType()).isEqualTo("LOGOUT");
+            assertThat(entry.getOutcome()).isEqualTo("FAILURE");
+            assertThat(entry.getDataEntity()).isEqualTo("auth.refresh.reuse");
+            assertThat(entry.getTargetId()).isEqualTo(user.getUserId());
+        });
+    }
+
+    @Test
+    @DisplayName("Refresh without a cookie or with an unknown token should answer 401 AUTH_011")
+    void shouldRejectMissingOrUnknownRefreshToken() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/refresh"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", "not-a-real-token")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+    }
+
+    @Test
+    @DisplayName("Refresh should be refused once the account has been disabled")
+    void shouldRefuseRefreshForDisabledAccount() throws Exception {
+        String secret = TotpUtil.generateSecret();
+        UserAccount user = createEnrolledUser("tech_disabled_refresh", "PARACLINICAL_TECHNICIAN", secret);
+        String cookie = loginWithTotp(user.getUsername(), secret);
+        user.setIsActive(false);
+        userRepository.save(user);
+
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refresh_token", cookie)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_003"));
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -408,6 +509,27 @@ class AuthFlowIntegrationTest {
     private String accessTokenAfterTotp(String username, String secret) throws Exception {
         String mfaToken = read(login(username, SEED_PASSWORD), "$.data.mfaToken");
         return read(verifyCode(mfaToken, currentCode(secret)).andExpect(status().isOk()), "$.data.accessToken");
+    }
+
+    /** Full login (password + TOTP) returning the raw refresh token delivered in the cookie. */
+    private String loginWithTotp(String username, String secret) throws Exception {
+        String mfaToken = read(login(username, SEED_PASSWORD), "$.data.mfaToken");
+        MvcResult result = verifyCode(mfaToken, currentCode(secret)).andExpect(status().isOk()).andReturn();
+        return result.getResponse().getCookie("refresh_token").getValue();
+    }
+
+    /** Session holding this raw refresh token; a plain scan, since the locking repository lookup needs a transaction. */
+    private Session sessionOf(String rawRefreshToken) {
+        String hash = SecretTokenUtil.sha256Hex(rawRefreshToken);
+        return sessionRepository.findAll().stream()
+                .filter(session -> session.getRefreshToken().equals(hash))
+                .findFirst().orElseThrow();
+    }
+
+    /** Status of an arbitrary protected route: 401 means the token was rejected, anything else means accepted. */
+    private int statusWithToken(String accessToken) throws Exception {
+        return mockMvc.perform(get("/api/v1/some-protected-resource")
+                .header("Authorization", "Bearer " + accessToken)).andReturn().getResponse().getStatus();
     }
 
     /** JSON payload of a JWT (the part between the two dots). */

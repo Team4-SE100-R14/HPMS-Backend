@@ -110,6 +110,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | MFA_NOT_ENROLLED | AUTH_008 | 409 | Account has not completed MFA setup |
 | MFA_SETUP_NOT_STARTED | AUTH_009 | 400 | `/mfa/setup` was not called, or the temporary secret expired |
 | RECOVERY_CODE_INVALID | AUTH_010 | 401 | Mã khôi phục không hợp lệ hoặc đã dùng hết |
+| REFRESH_TOKEN_INVALID | AUTH_011 | 401 | Refresh token missing, unknown, expired, revoked or already rotated (reuse revokes the whole token family); the reason is never disclosed |
 
 ## Patient & Health Booklet (`PatientErrorCode`)
 

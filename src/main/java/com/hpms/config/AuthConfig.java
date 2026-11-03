@@ -1,5 +1,7 @@
 package com.hpms.config;
 
+import com.hpms.service.security.RevokedSessionValidator;
+import com.hpms.service.security.TokenRevocationStore;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.AuthConstants;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -8,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -69,11 +72,13 @@ public class AuthConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(SecretKey jwtSigningKey) {
+    public JwtDecoder jwtDecoder(SecretKey jwtSigningKey, TokenRevocationStore revocationStore) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSigningKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(AuthConstants.JWT_ISSUER));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(AuthConstants.JWT_ISSUER),
+                new RevokedSessionValidator(revocationStore)));
         return decoder;
     }
 
