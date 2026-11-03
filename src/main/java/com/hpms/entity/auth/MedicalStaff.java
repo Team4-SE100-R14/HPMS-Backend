@@ -34,10 +34,10 @@ public class MedicalStaff {
     @Column(name = "gender", nullable = false, length = 10)
     private String gender;
 
-    @Column(name = "citizen_id", length = 12, unique = true)
+    @Column(name = "citizen_id", length = 500, unique = true)
     private String citizenId;
 
-    @Column(name = "phone_number", nullable = false, length = 15)
+    @Column(name = "phone_number", nullable = false, length = 500)
     private String phoneNumber;
 
     @Column(name = "address", nullable = false)
