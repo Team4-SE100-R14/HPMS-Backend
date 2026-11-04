@@ -34,11 +34,24 @@ public class MedicalStaff {
     @Column(name = "gender", nullable = false, length = 10)
     private String gender;
 
-    @Column(name = "citizen_id", length = 500, unique = true)
+    // PII columns hold ciphertext; *_hash are HMAC blind indexes, *_masked are display values.
+    @Column(name = "citizen_id", length = 500)
     private String citizenId;
+
+    @Column(name = "citizen_id_hash", length = 64)
+    private String citizenIdHash;
+
+    @Column(name = "citizen_id_masked", length = 20)
+    private String citizenIdMasked;
 
     @Column(name = "phone_number", nullable = false, length = 500)
     private String phoneNumber;
+
+    @Column(name = "phone_number_hash", length = 64)
+    private String phoneNumberHash;
+
+    @Column(name = "phone_number_masked", length = 20)
+    private String phoneNumberMasked;
 
     @Column(name = "address", nullable = false)
     private String address;

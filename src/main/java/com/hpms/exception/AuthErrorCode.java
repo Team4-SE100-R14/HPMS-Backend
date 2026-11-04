@@ -24,7 +24,11 @@ public enum AuthErrorCode implements BaseErrorCode {
             "Chưa khởi tạo thiết lập xác thực 2 bước hoặc phiên thiết lập đã hết hạn", HttpStatus.BAD_REQUEST),
     RECOVERY_CODE_INVALID("AUTH_010",
             "Mã khôi phục không hợp lệ hoặc đã dùng hết. Vui lòng liên hệ Quản trị viên để xác minh danh tính và đặt lại MFA.",
-            HttpStatus.UNAUTHORIZED);
+            HttpStatus.UNAUTHORIZED),
+    REFRESH_TOKEN_INVALID("AUTH_011",
+            "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.", HttpStatus.UNAUTHORIZED),
+    CURRENT_PASSWORD_INCORRECT("AUTH_012", "Mật khẩu hiện tại không đúng", HttpStatus.BAD_REQUEST),
+    NEW_PASSWORD_UNCHANGED("AUTH_013", "Mật khẩu mới phải khác mật khẩu hiện tại", HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String message;

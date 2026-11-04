@@ -51,6 +51,11 @@ public class UserAccount {
     @Column(name = "recovery_code_remaining", nullable = false)
     private Integer recoveryCodeRemaining = 0;
 
+    /** True while the user holds a password an administrator chose; everything but changing it is refused. */
+    @Builder.Default
+    @Column(name = "must_change_password", nullable = false)
+    private Boolean mustChangePassword = false;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

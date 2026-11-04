@@ -13,7 +13,14 @@ spring:
 
 app:
   security:
-    jwt-secret: test-only-jwt-secret-change-me-0123456789
-    mfa-encryption-key: ZGV2LW9ubHktbWZhLWtleS0zMi1ieXRlcy1sb25nISE=
+    # jwt-secret, mfa-encryption-key and the pii keys are generated per test run by
+    # com.hpms.support.TestSecretsInitializer (see META-INF/spring.factories): no keys in the repository.
     cookie-secure: true
+    # Tests run without a Redis server.
+    token-revocation-store: memory
+    rate-limit-store: memory
 
+management:
+  health:
+    redis:
+      enabled: false

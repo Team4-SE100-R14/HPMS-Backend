@@ -12,6 +12,14 @@ services:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    container_name: hpms-redis
+    # Loopback only: the server has no password, so it must not be reachable from the network.
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -22,10 +30,12 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=dev
       - DB_URL=jdbc:postgresql://postgres:5432/hpms
+      - REDIS_HOST=redis
     env_file:
       - .env
     depends_on:
       - postgres
+      - redis
     restart: unless-stopped
 
 volumes:

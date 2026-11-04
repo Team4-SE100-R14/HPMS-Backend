@@ -20,6 +20,7 @@ public class AuthAuditRecorder {
 
     public static final String ACTION_LOGIN = "LOGIN";
     public static final String ACTION_AUTO_LOCK = "AUTO_LOCK";
+    public static final String ACTION_LOGOUT = "LOGOUT";
     public static final String OUTCOME_SUCCESS = "SUCCESS";
     public static final String OUTCOME_FAILURE = "FAILURE";
 
@@ -27,6 +28,9 @@ public class AuthAuditRecorder {
     public static final String ENTITY_MFA_ENROLLMENT = "auth.mfa.enrollment";
     public static final String ENTITY_MFA_TOTP = "auth.mfa.totp";
     public static final String ENTITY_MFA_RECOVERY = "auth.mfa.recovery";
+    public static final String ENTITY_REFRESH_REUSE = "auth.refresh.reuse";
+    public static final String ENTITY_LOGOUT = "auth.logout";
+    public static final String ENTITY_LOGOUT_ALL = "auth.logout.all";
 
     private final SystemAuditLogRepository auditLogRepository;
     private final UserAccountRepository userAccountRepository;
