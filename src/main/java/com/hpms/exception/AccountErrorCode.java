@@ -20,7 +20,13 @@ public enum AccountErrorCode implements BaseErrorCode {
     ACCOUNT_NOT_LOCKED("ACC_008", "Tài khoản không ở trạng thái bị khoá", HttpStatus.CONFLICT),
     STAFF_HAS_NO_ACCOUNT("ACC_009", "Nhân viên chưa có tài khoản đăng nhập", HttpStatus.CONFLICT),
     NOTHING_TO_UPDATE("ACC_010", "Không có thông tin nào cần cập nhật", HttpStatus.BAD_REQUEST),
-    REASON_TOO_SHORT("ACC_011", "Lý do giải trình phải có độ dài tối thiểu 10 ký tự", HttpStatus.BAD_REQUEST);
+    REASON_TOO_SHORT("ACC_011", "Lý do giải trình phải có độ dài tối thiểu 10 ký tự", HttpStatus.BAD_REQUEST),
+    REGISTRATION_REJECTED("ACC_012",
+            "Thông tin không khớp với hồ sơ bệnh nhân hoặc hồ sơ đã có tài khoản. "
+                    + "Vui lòng kiểm tra lại hoặc liên hệ quầy tiếp đón.", HttpStatus.UNPROCESSABLE_ENTITY),
+    TOO_MANY_ATTEMPTS("ACC_013", "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.", HttpStatus.TOO_MANY_REQUESTS),
+    RATE_LIMITER_UNAVAILABLE("ACC_014",
+            "Hệ thống tạm thời không thể xử lý yêu cầu này. Vui lòng thử lại sau.", HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String code;
     private final String message;

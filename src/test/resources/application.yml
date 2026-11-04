@@ -18,6 +18,7 @@ app:
     cookie-secure: true
     # Tests run without a Redis server.
     token-revocation-store: memory
+    rate-limit-store: memory
 
 management:
   health:
