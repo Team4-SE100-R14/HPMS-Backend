@@ -1,6 +1,7 @@
 package com.hpms.controller;
 
 import com.hpms.config.AuthProperties;
+import com.hpms.dto.request.ChangePasswordRequest;
 import com.hpms.dto.request.LoginRequest;
 import com.hpms.dto.request.LogoutRequest;
 import com.hpms.dto.request.MfaCodeRequest;
@@ -11,6 +12,7 @@ import com.hpms.dto.response.LoginResponse;
 import com.hpms.dto.response.MfaSetupResponse;
 import com.hpms.service.AuthService;
 import com.hpms.service.IssuedTokens;
+import com.hpms.service.PasswordService;
 import com.hpms.service.SessionService;
 import com.hpms.util.AuthConstants;
 import jakarta.validation.Valid;
@@ -38,11 +40,14 @@ public class AuthController {
 
     private final AuthService authService;
     private final SessionService sessionService;
+    private final PasswordService passwordService;
     private final AuthProperties authProperties;
 
-    public AuthController(AuthService authService, SessionService sessionService, AuthProperties authProperties) {
+    public AuthController(AuthService authService, SessionService sessionService, PasswordService passwordService,
+                          AuthProperties authProperties) {
         this.authService = authService;
         this.sessionService = sessionService;
+        this.passwordService = passwordService;
         this.authProperties = authProperties;
     }
 
@@ -105,6 +110,22 @@ public class AuthController {
                 .body(BaseResponse.ok(allDevices
                         ? "Đã đăng xuất khỏi tất cả thiết bị"
                         : "Đăng xuất thành công"));
+    }
+
+    /**
+     * Replaces the caller's password. Also the only thing, besides logging out, that a user holding a
+     * temporary password is allowed to do. Every session ends, so the user signs in again with the new
+     * password.
+     */
+    @PostMapping("/change-password")
+    public ResponseEntity<BaseResponse<Void>> changePassword(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ChangePasswordRequest request) {
+        passwordService.changePassword(jwt.getSubject(), request.currentPassword(), request.newPassword());
+
+        ResponseCookie expiredCookie = refreshCookie("").maxAge(Duration.ZERO).build();
+        return noStore()
+                .header(HttpHeaders.SET_COOKIE, expiredCookie.toString())
+                .body(BaseResponse.ok("Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới"));
     }
 
     private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens) {

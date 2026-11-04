@@ -48,14 +48,29 @@ public class JwtTokenService {
      */
     
     public String issueAccessToken(String userId, String role, String sessionId, List<String> departmentCodes) {
-        JwtClaimsSet claims = baseClaims(userId, AuthConstants.ACCESS_TOKEN_TTL)
+        return encode(accessClaims(userId, role, sessionId, departmentCodes).build());
+    }
+
+    /**
+     * Access token for a user who still holds a temporary password. It looks like a normal one but carries
+     * {@code pwd_change_required}, which {@code SecurityConfig} turns into permission to change the password
+     * or log out and nothing else.
+     */
+    public String issuePasswordChangeToken(String userId, String role, String sessionId,
+                                           List<String> departmentCodes) {
+        return encode(accessClaims(userId, role, sessionId, departmentCodes)
+                .claim(AuthConstants.CLAIM_PASSWORD_CHANGE_REQUIRED, true)
+                .build());
+    }
+
+    private JwtClaimsSet.Builder accessClaims(String userId, String role, String sessionId,
+                                              List<String> departmentCodes) {
+        return baseClaims(userId, AuthConstants.ACCESS_TOKEN_TTL)
                 .id(UUID.randomUUID().toString())
                 .claim(AuthConstants.CLAIM_TOKEN_TYPE, AuthConstants.TOKEN_TYPE_ACCESS)
                 .claim(AuthConstants.CLAIM_ROLE, role)
                 .claim(AuthConstants.CLAIM_SESSION_ID, sessionId)
-                .claim(AuthConstants.CLAIM_DEPARTMENT_IDS, List.copyOf(departmentCodes))
-                .build();
-        return encode(claims);
+                .claim(AuthConstants.CLAIM_DEPARTMENT_IDS, List.copyOf(departmentCodes));
     }
 
     private JwtClaimsSet.Builder baseClaims(String userId, Duration ttl) {

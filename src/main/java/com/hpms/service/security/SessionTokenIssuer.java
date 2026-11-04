@@ -70,11 +70,15 @@ public class SessionTokenIssuer {
                 .familyId(familyId != null ? familyId : sessionId)
                 .build());
 
-        String accessToken = jwtTokenService.issueAccessToken(
-                user.getUserId(), user.getRole(), sessionId, departmentCodesOf(user));
+        List<String> departmentCodes = departmentCodesOf(user);
+        boolean mustChangePassword = Boolean.TRUE.equals(user.getMustChangePassword());
+        String accessToken = mustChangePassword
+                ? jwtTokenService.issuePasswordChangeToken(user.getUserId(), user.getRole(), sessionId, departmentCodes)
+                : jwtTokenService.issueAccessToken(user.getUserId(), user.getRole(), sessionId, departmentCodes);
 
         AuthTokenResponse body = new AuthTokenResponse(
-                accessToken, "Bearer", AuthConstants.ACCESS_TOKEN_TTL.toSeconds(), user.getRole(), null);
+                accessToken, "Bearer", AuthConstants.ACCESS_TOKEN_TTL.toSeconds(), user.getRole(), null,
+                mustChangePassword);
         return new IssuedTokens(body, refreshToken, AuthConstants.REFRESH_TOKEN_TTL);
     }
 

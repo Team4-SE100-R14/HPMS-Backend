@@ -19,7 +19,8 @@ public record IssuedTokens(AuthTokenResponse body, String refreshToken, Duration
     public IssuedTokens withRecoveryCodes(List<String> recoveryCodes) {
         AuthTokenResponse b = body;
         return new IssuedTokens(
-                new AuthTokenResponse(b.accessToken(), b.tokenType(), b.expiresInSeconds(), b.role(), recoveryCodes),
+                new AuthTokenResponse(b.accessToken(), b.tokenType(), b.expiresInSeconds(), b.role(), recoveryCodes,
+                        b.mustChangePassword()),
                 refreshToken, refreshTtl);
     }
 

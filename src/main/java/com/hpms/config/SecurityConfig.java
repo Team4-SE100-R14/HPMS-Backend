@@ -61,7 +61,10 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
                         ).permitAll()
-                        // 2. MFA step: only the short-lived mfa_pending token is accepted
+                        // 2. A user on a temporary password may change it or log out, nothing else
+                        .requestMatchers("/api/v1/auth/change-password", "/api/v1/auth/logout")
+                        .hasAnyAuthority(AuthConstants.AUTHORITY_ACCESS, AuthConstants.AUTHORITY_PASSWORD_CHANGE)
+                        // 2b. MFA step: only the short-lived mfa_pending token is accepted
                         .requestMatchers("/api/v1/auth/mfa/**").hasAuthority(AuthConstants.AUTHORITY_MFA_PENDING)
                         // 3. Clinical encounters and vital telemetry (Doctor & Nurse roles)
                         .requestMatchers("/api/v1/clinical/**").hasAnyRole("DOCTOR", "NURSE")
@@ -103,6 +106,10 @@ public class SecurityConfig {
             return List.of(new SimpleGrantedAuthority(AuthConstants.AUTHORITY_MFA_PENDING));
         }
         if (AuthConstants.TOKEN_TYPE_ACCESS.equals(type)) {
+            if (Boolean.TRUE.equals(jwt.getClaim(AuthConstants.CLAIM_PASSWORD_CHANGE_REQUIRED))) {
+                // No role and no general access until the temporary password has been replaced
+                return List.of(new SimpleGrantedAuthority(AuthConstants.AUTHORITY_PASSWORD_CHANGE));
+            }
             String role = jwt.getClaimAsString(AuthConstants.CLAIM_ROLE);
             return List.of(
                     new SimpleGrantedAuthority(AuthConstants.AUTHORITY_ACCESS),

@@ -111,6 +111,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | MFA_SETUP_NOT_STARTED | AUTH_009 | 400 | `/mfa/setup` was not called, or the temporary secret expired |
 | RECOVERY_CODE_INVALID | AUTH_010 | 401 | Mã khôi phục không hợp lệ hoặc đã dùng hết |
 | REFRESH_TOKEN_INVALID | AUTH_011 | 401 | Refresh token missing, unknown, expired, revoked or already rotated (reuse revokes the whole token family); the reason is never disclosed |
+| CURRENT_PASSWORD_INCORRECT | AUTH_012 | 400 | The current password given to change-password is wrong (repeated failures lock the account like failed logins, AUTH_002) |
+| NEW_PASSWORD_UNCHANGED | AUTH_013 | 400 | The new password equals the current one |
 
 ## Account Management (`AccountErrorCode`)
 
