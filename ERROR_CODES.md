@@ -131,6 +131,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | REASON_TOO_SHORT | ACC_011 | 400 | The MFA reset justification is shorter than 10 characters |
 | REGISTRATION_REJECTED | ACC_012 | 422 | Patient self-registration: the code, citizen id or date of birth does not match a record, or the record already has an account. One answer for every case, so nothing can be learned from it |
 | TOO_MANY_ATTEMPTS | ACC_013 | 429 | Too many self-registration attempts for the patient code or from the address |
+| PATIENT_HAS_NO_ACCOUNT | ACC_015 | 409 | The patient record exists but the patient has not opened a login yet, so there is nothing to lock or reset |
 | RATE_LIMITER_UNAVAILABLE | ACC_014 | 503 | The attempt counter (Redis) cannot be reached, so the request is refused instead of going unchecked |
 
 ## Patient & Health Booklet (`PatientErrorCode`)

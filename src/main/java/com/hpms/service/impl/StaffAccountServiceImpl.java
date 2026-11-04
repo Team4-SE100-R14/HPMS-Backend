@@ -14,14 +14,12 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.repository.DepartmentRepository;
 import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.MfaRecoveryCodeRepository;
 import com.hpms.repository.StaffDepartmentRepository;
 import com.hpms.repository.UserAccountRepository;
+import com.hpms.service.AccountAdministration;
 import com.hpms.service.CodeGenerator;
-import com.hpms.service.SessionService;
 import com.hpms.service.StaffAccountService;
 import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.LoginAttemptTracker;
 import com.hpms.service.security.TemporaryPasswordGenerator;
 import com.hpms.service.security.pii.PiiField;
 import com.hpms.service.security.pii.PiiProtector;
@@ -64,7 +62,6 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     private static final Logger log = LoggerFactory.getLogger(StaffAccountServiceImpl.class);
 
     static final String STAFF_CODE_PREFIX = "NV";
-    static final int MIN_MFA_RESET_REASON_LENGTH = 10;
     private static final Set<String> CREATABLE_ROLES =
             Set.of("DOCTOR", "NURSE", "PARACLINICAL_TECHNICIAN", "RECEPTIONIST");
 
@@ -72,13 +69,11 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     private final MedicalStaffRepository staffRepository;
     private final StaffDepartmentRepository staffDepartmentRepository;
     private final DepartmentRepository departmentRepository;
-    private final MfaRecoveryCodeRepository recoveryCodeRepository;
     private final CodeGenerator codeGenerator;
     private final PiiProtector protector;
     private final PasswordEncoder passwordEncoder;
     private final TemporaryPasswordGenerator passwordGenerator;
-    private final SessionService sessionService;
-    private final LoginAttemptTracker loginAttempts;
+    private final AccountAdministration administration;
     private final AccountAuditRecorder audit;
     private final Clock clock;
 
@@ -86,26 +81,22 @@ public class StaffAccountServiceImpl implements StaffAccountService {
                                    MedicalStaffRepository staffRepository,
                                    StaffDepartmentRepository staffDepartmentRepository,
                                    DepartmentRepository departmentRepository,
-                                   MfaRecoveryCodeRepository recoveryCodeRepository,
                                    CodeGenerator codeGenerator,
                                    PiiProtector protector,
                                    PasswordEncoder passwordEncoder,
                                    TemporaryPasswordGenerator passwordGenerator,
-                                   SessionService sessionService,
-                                   LoginAttemptTracker loginAttempts,
+                                   AccountAdministration administration,
                                    AccountAuditRecorder audit,
                                    Clock clock) {
         this.userRepository = userRepository;
         this.staffRepository = staffRepository;
         this.staffDepartmentRepository = staffDepartmentRepository;
         this.departmentRepository = departmentRepository;
-        this.recoveryCodeRepository = recoveryCodeRepository;
         this.codeGenerator = codeGenerator;
         this.protector = protector;
         this.passwordEncoder = passwordEncoder;
         this.passwordGenerator = passwordGenerator;
-        this.sessionService = sessionService;
-        this.loginAttempts = loginAttempts;
+        this.administration = administration;
         this.audit = audit;
         this.clock = clock;
     }
@@ -277,86 +268,37 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     }
 
     // ------------------------------------------------------------------
-    // Lock, unlock and credential resets
+    // Lock, unlock and credential resets (shared with patient accounts through AccountAdministration)
     // ------------------------------------------------------------------
 
     @Override
     @Transactional
     public void lock(String staffId, String reason, String actorUserId) {
-        MedicalStaff staff = requireStaff(staffId);
-        UserAccount account = requireAccount(staff);
-        refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_LOCK, staffId,
-                "Quản trị viên không được tự khoá tài khoản của chính mình.");
-        if (!Boolean.TRUE.equals(account.getIsActive())) {
-            throw new AppException(AccountErrorCode.ACCOUNT_ALREADY_LOCKED);
-        }
-
-        account.setIsActive(false);
-        userRepository.save(account);
-        sessionService.endAllSessions(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_LOCK, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT,
-                staffId, AuditJson.object().put("reason", reason.strip()).build());
-        log.info("Staff account {} locked by user ID: {}", staffId, actorUserId);
+        UserAccount account = requireAccount(requireStaff(staffId));
+        administration.lock(account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, reason, actorUserId);
     }
 
     @Override
     @Transactional
     public void unlock(String staffId, String actorUserId) {
-        MedicalStaff staff = requireStaff(staffId);
-        UserAccount account = requireAccount(staff);
-        if (Boolean.TRUE.equals(account.getIsActive())) {
-            throw new AppException(AccountErrorCode.ACCOUNT_NOT_LOCKED);
-        }
-
-        account.setIsActive(true);
-        userRepository.save(account);
-        loginAttempts.reset(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_UPDATE, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT,
-                staffId, AuditJson.object().put("action", "unlock").build());
-        log.info("Staff account {} unlocked by user ID: {}", staffId, actorUserId);
+        UserAccount account = requireAccount(requireStaff(staffId));
+        administration.unlock(account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, actorUserId);
     }
 
     @Override
     @Transactional
     public TemporaryPasswordResponse resetPassword(String staffId, String actorUserId) {
-        MedicalStaff staff = requireStaff(staffId);
-        UserAccount account = requireAccount(staff);
-        refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_UPDATE, staffId,
-                "Quản trị viên không được tự đặt lại mật khẩu của chính mình. Hãy dùng chức năng đổi mật khẩu.");
-
-        String temporaryPassword = passwordGenerator.generate();
-        account.setPasswordHash(passwordEncoder.encode(temporaryPassword));
-        account.setMustChangePassword(true);
-        userRepository.save(account);
-        sessionService.endAllSessions(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_UPDATE, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT,
-                staffId, AuditJson.object().put("action", "resetPassword").build());
-        log.info("Password of staff account {} reset by user ID: {}", staffId, actorUserId);
+        UserAccount account = requireAccount(requireStaff(staffId));
+        String temporaryPassword = administration.resetPassword(
+                account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, actorUserId);
         return new TemporaryPasswordResponse(staffId, temporaryPassword);
     }
 
     @Override
     @Transactional
     public void resetMfa(String staffId, String reason, String actorUserId) {
-        MedicalStaff staff = requireStaff(staffId);
-        UserAccount account = requireAccount(staff);
-        refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_RESET_MFA, staffId,
-                "Quy tắc an ninh: Quản trị viên không được phép tự đặt lại xác thực 2 bước cho chính mình. "
-                        + "Thao tác này phải do một Quản trị viên khác thực hiện.");
-        String justification = reason.strip();
-        if (justification.length() < MIN_MFA_RESET_REASON_LENGTH) {
-            throw new AppException(AccountErrorCode.REASON_TOO_SHORT);
-        }
-
-        account.setMfaEnrolled(false);
-        account.setMfaSecretEncrypted(null);
-        account.setRecoveryCodeRemaining(0);
-        userRepository.save(account);
-        recoveryCodeRepository.deleteByUser_UserId(account.getUserId());
-        sessionService.endAllSessions(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_RESET_MFA, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT,
-                staffId, AuditJson.object().put("reason", justification).build());
-        log.info("MFA of staff account {} reset by user ID: {}", staffId, actorUserId);
+        UserAccount account = requireAccount(requireStaff(staffId));
+        administration.resetMfa(account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, reason, actorUserId);
     }
 
     // ------------------------------------------------------------------
@@ -374,15 +316,6 @@ public class StaffAccountServiceImpl implements StaffAccountService {
             throw new AppException(AccountErrorCode.STAFF_HAS_NO_ACCOUNT);
         }
         return account;
-    }
-
-    /** An administrator may not use these actions on their own account; the attempt is recorded. */
-    private void refuseSelf(UserAccount target, String actorUserId, String action, String staffId, String message) {
-        if (target.getUserId().equals(actorUserId)) {
-            audit.recordRefusal(actorUserId, action, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId,
-                    AuditJson.object().put("reason", "SELF_MANAGEMENT").build());
-            throw new AppException(AccountErrorCode.SELF_MANAGEMENT_FORBIDDEN, message);
-        }
     }
 
     /** The departments for the codes, in the order given and without repeats; all must exist and be active. */
