@@ -31,7 +31,7 @@ class DatabaseMigrationTest {
 
         assertThatNoException().isThrownBy(() -> {
             var result = flyway.migrate();
-            assertThat(result.migrationsExecuted).isEqualTo(13);
+            assertThat(result.migrationsExecuted).isEqualTo(15);
         });
 
         dataSource.destroy();
@@ -53,6 +53,19 @@ class DatabaseMigrationTest {
         try (var conn = dataSource.getConnection(); var stmt = conn.createStatement()) {
             stmt.execute("INSERT INTO user_account (user_id, username, password_hash, role) "
                     + "VALUES ('u1', 'u1', 'x', 'ADMIN')");
+
+            // Forced password change defaults to off, so existing accounts keep working
+            var rsFlag = stmt.executeQuery("SELECT must_change_password FROM user_account WHERE user_id = 'u1'");
+            rsFlag.next();
+            assertThat(rsFlag.getBoolean(1)).isFalse();
+
+            // Code counters: one row per prefix and year
+            stmt.execute("INSERT INTO code_sequence (sequence_key) VALUES ('NV-26')");
+            assertThatThrownBy(() -> stmt.execute("INSERT INTO code_sequence (sequence_key) VALUES ('NV-26')"))
+                    .isInstanceOf(java.sql.SQLException.class);
+            var rsSeq = stmt.executeQuery("SELECT last_value FROM code_sequence WHERE sequence_key = 'NV-26'");
+            rsSeq.next();
+            assertThat(rsSeq.getInt(1)).isZero();
 
             // Audit: UNMASK and RESET_MFA accepted, unknown actions still rejected
             stmt.execute("INSERT INTO system_audit_log (log_id, actor_id, action_type, data_entity, outcome) "
