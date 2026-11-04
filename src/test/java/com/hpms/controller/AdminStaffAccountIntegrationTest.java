@@ -460,6 +460,22 @@ class AdminStaffAccountIntegrationTest {
     }
 
     @Test
+    @DisplayName("Reset password should also lift the lockout caused by failed sign-ins")
+    void resetPasswordLiftsTheLoginLockout() throws Exception {
+        Admin admin = admin();
+        String staffId = staffIdOf(create(admin, body("Phan Thị Kim", phone(), null, "NURSE", department())));
+        UserAccount account = userRepository.findByUsername(staffId).orElseThrow();
+        for (int i = 0; i < 5; i++) {
+            loginAttempts.recordFailure(account.getUserId());
+        }
+        assertThat(loginAttempts.isLocked(account.getUserId())).isTrue();
+
+        postAdmin(admin, "/" + staffId + "/reset-password", null).andExpect(status().isOk());
+
+        assertThat(loginAttempts.isLocked(account.getUserId())).isFalse();
+    }
+
+    @Test
     @DisplayName("Reset MFA should clear the enrolment, the secret and the recovery codes, and end every session")
     void resetsMfa() throws Exception {
         Admin admin = admin();

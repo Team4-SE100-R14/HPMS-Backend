@@ -85,7 +85,11 @@ public class AccountAdministration {
         log.info("Account {} unlocked by user ID: {}", targetId, actorUserId);
     }
 
-    /** Replaces the password with a new temporary one, forces a change at next login and ends all sessions. */
+    /**
+     * Replaces the password with a new temporary one, forces a change at next login and ends all sessions. It
+     * also lifts the temporary lockout caused by failed sign-ins: someone who forgot their password has
+     * usually just failed several times, and would otherwise be turned away even with the new password.
+     */
     @Transactional
     public String resetPassword(UserAccount account, String auditEntity, String targetId, String actorUserId) {
         refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_UPDATE, auditEntity, targetId,
@@ -95,6 +99,7 @@ public class AccountAdministration {
         account.setPasswordHash(passwordEncoder.encode(temporaryPassword));
         account.setMustChangePassword(true);
         userRepository.save(account);
+        loginAttempts.reset(account.getUserId());
         sessionService.endAllSessions(account.getUserId());
         audit.record(actorUserId, AccountAuditRecorder.ACTION_UPDATE, auditEntity, targetId,
                 AuditJson.object().put("action", "resetPassword").build());

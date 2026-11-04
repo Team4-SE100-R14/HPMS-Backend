@@ -140,6 +140,26 @@ class AdminPatientAccountIntegrationTest {
     }
 
     @Test
+    @DisplayName("Resetting the password lifts the lockout from failed sign-ins, so the temporary password works at once")
+    void resetPasswordLiftsTheLoginLockout() throws Exception {
+        String adminToken = adminToken();
+        String code = registeredPatient();
+
+        // A patient who forgot the password has typically just failed several times
+        for (int i = 0; i < 4; i++) {
+            login(code, "Wrong@Pass999").andExpect(status().isUnauthorized());
+        }
+        login(code, "Wrong@Pass999").andExpect(status().isLocked()).andExpect(jsonPath("$.errorCode").value("AUTH_002"));
+        // Locked out even with the right password
+        login(code, PASSWORD).andExpect(status().isLocked());
+
+        String temporaryPassword = JsonPath.read(adminPost(adminToken, code, "reset-password", null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.temporaryPassword");
+
+        login(code, temporaryPassword).andExpect(status().isOk()).andExpect(jsonPath("$.data.nextStep").value("MFA_SETUP"));
+    }
+
+    @Test
     @DisplayName("Resetting MFA makes the patient enrol again, and needs a justification of 10 characters")
     void resetsMfa() throws Exception {
         String adminToken = adminToken();
