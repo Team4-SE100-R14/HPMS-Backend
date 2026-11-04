@@ -44,6 +44,10 @@ app:
     token-revocation-store: ${TOKEN_REVOCATION_STORE:redis}
     # Where attempt counters for public endpoints (patient self-registration) live: redis or memory (single node).
     rate-limit-store: ${RATE_LIMIT_STORE:redis}
+    # Where failed-login counters and account locks live: redis (shared by all nodes, survives restarts) or memory (single node).
+    login-attempt-store: ${LOGIN_ATTEMPT_STORE:redis}
+    # Where a login waiting for its second factor (MFA setup/verification state) lives: redis or memory (single node).
+    mfa-session-store: ${MFA_SESSION_STORE:redis}
     # PII at rest: AES-256-GCM key and HMAC blind-index key, both required (no built-in defaults).
     pii:
       encryption-key: ${PII_ENCRYPTION_KEY:}
