@@ -10,4 +10,6 @@ public interface MfaRecoveryCodeRepository extends JpaRepository<MfaRecoveryCode
     Optional<MfaRecoveryCode> findByUser_UserIdAndCodeHashAndIsUsedFalse(String userId, String codeHash);
 
     long countByUser_UserIdAndIsUsedFalse(String userId);
+
+    void deleteByUser_UserId(String userId);
 }

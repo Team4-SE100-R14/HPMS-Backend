@@ -112,6 +112,22 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | RECOVERY_CODE_INVALID | AUTH_010 | 401 | Mã khôi phục không hợp lệ hoặc đã dùng hết |
 | REFRESH_TOKEN_INVALID | AUTH_011 | 401 | Refresh token missing, unknown, expired, revoked or already rotated (reuse revokes the whole token family); the reason is never disclosed |
 
+## Account Management (`AccountErrorCode`)
+
+| Enum Name | Code | HTTP | Message |
+|---|---|---|---|
+| STAFF_NOT_FOUND | ACC_001 | 404 | Không tìm thấy nhân viên |
+| PHONE_ALREADY_USED | ACC_002 | 409 | Phone number already belongs to another staff member (found through the blind index) |
+| CITIZEN_ID_ALREADY_USED | ACC_003 | 409 | Citizen id already belongs to another staff member |
+| ROLE_NOT_ALLOWED | ACC_004 | 400 | Only DOCTOR, NURSE, PARACLINICAL_TECHNICIAN and RECEPTIONIST accounts can be created |
+| DEPARTMENT_NOT_FOUND | ACC_005 | 400 | A department code does not exist or is inactive |
+| SELF_MANAGEMENT_FORBIDDEN | ACC_006 | 403 | An administrator cannot lock, reset the password of, or reset the MFA of their own account; the refusal is audited |
+| ACCOUNT_ALREADY_LOCKED | ACC_007 | 409 | Tài khoản đã bị khoá |
+| ACCOUNT_NOT_LOCKED | ACC_008 | 409 | Tài khoản không ở trạng thái bị khoá |
+| STAFF_HAS_NO_ACCOUNT | ACC_009 | 409 | The staff profile has no login account |
+| NOTHING_TO_UPDATE | ACC_010 | 400 | An update request with no changeable field |
+| REASON_TOO_SHORT | ACC_011 | 400 | The MFA reset justification is shorter than 10 characters |
+
 ## Patient & Health Booklet (`PatientErrorCode`)
 
 | Enum Name | Code | Message |

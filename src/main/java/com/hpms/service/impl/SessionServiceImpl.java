@@ -106,6 +106,15 @@ public class SessionServiceImpl implements SessionService {
         log.info("Logout for user ID: {}, ended {} session(s), all devices: {}", userId, targets.size(), allDevices);
     }
 
+    @Override
+    @Transactional
+    public void endAllSessions(String userId) {
+        Instant now = clock.instant();
+        List<Session> active = sessionRepository.findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter(userId, now);
+        revokeSessions(active, now);
+        log.info("Ended {} active session(s) of user ID: {}", active.size(), userId);
+    }
+
     /**
      * Reuse of a rotated refresh token: either the thief or the legitimate client holds a dead
      * token, and there is no way to tell which, so every session of the family is ended.

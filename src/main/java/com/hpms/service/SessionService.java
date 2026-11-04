@@ -23,4 +23,10 @@ public interface SessionService {
      * @param allDevices {@code true} to end every active session of the user, not only this one
      */
     void logout(String userId, String sessionId, boolean allDevices);
+
+    /**
+     * Ends every active session of the user: refresh tokens are revoked and their access tokens stop
+     * working immediately. Used when an administrator locks an account or resets a credential.
+     */
+    void endAllSessions(String userId);
 }
