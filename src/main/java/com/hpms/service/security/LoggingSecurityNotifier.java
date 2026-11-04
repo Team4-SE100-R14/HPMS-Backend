@@ -16,4 +16,9 @@ public class LoggingSecurityNotifier implements SecurityNotifier {
     public void notifyRecoveryCodeUsed(String userId) {
         log.warn("Security alert: MFA recovery code used for user ID: {}", userId);
     }
+
+    @Override
+    public void notifyRecoveryCodesRegenerated(String userId) {
+        log.warn("Security alert: MFA recovery codes regenerated for user ID: {}", userId);
+    }
 }

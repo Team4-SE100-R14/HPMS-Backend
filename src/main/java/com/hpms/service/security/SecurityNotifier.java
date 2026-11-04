@@ -7,4 +7,7 @@ package com.hpms.service.security;
 public interface SecurityNotifier {
 
     void notifyRecoveryCodeUsed(String userId);
+
+    /** The owner replaced the whole set of recovery codes: every earlier code stopped working. */
+    void notifyRecoveryCodesRegenerated(String userId);
 }
