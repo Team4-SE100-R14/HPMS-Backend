@@ -5,7 +5,6 @@ import com.hpms.entity.auth.UserAccount;
 import com.hpms.repository.MedicalStaffRepository;
 import com.hpms.repository.SessionRepository;
 import com.hpms.service.IssuedTokens;
-import com.hpms.support.MutableClock;
 import com.hpms.util.AuthConstants;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +19,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.security.SecureRandom;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,7 +41,8 @@ class PasswordChangeTokenTest {
         byte[] secret = new byte[48];
         new SecureRandom().nextBytes(secret);
         SecretKey key = new SecretKeySpec(secret, "HmacSHA256");
-        MutableClock clock = new MutableClock(Instant.parse("2026-11-04T08:00:00Z"));
+        // NimbusJwtDecoder checks exp against the real system clock, so tokens must be issued with real time
+        Clock clock = Clock.systemUTC();
         jwtTokenService = new JwtTokenService(new NimbusJwtEncoder(new ImmutableSecret<>(key)), clock);
         decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256)
                 .jwtProcessorCustomizer(processor -> { }).build();
