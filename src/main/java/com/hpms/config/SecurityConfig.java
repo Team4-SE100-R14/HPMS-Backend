@@ -64,6 +64,10 @@ public class SecurityConfig {
                         // 2. A user on a temporary password may change it or log out, nothing else
                         .requestMatchers("/api/v1/auth/change-password", "/api/v1/auth/logout")
                         .hasAnyAuthority(AuthConstants.AUTHORITY_ACCESS, AuthConstants.AUTHORITY_PASSWORD_CHANGE)
+                        // 2a. Regenerating recovery codes needs a full (post-MFA) access token. It sits under /mfa/ but
+                        // must be listed before the broader /mfa/** rule below, which accepts only the mfa_pending token.
+                        .requestMatchers("/api/v1/auth/mfa/recovery-codes/**")
+                        .hasAuthority(AuthConstants.AUTHORITY_ACCESS)
                         // 2b. MFA step: only the short-lived mfa_pending token is accepted
                         .requestMatchers("/api/v1/auth/mfa/**").hasAuthority(AuthConstants.AUTHORITY_MFA_PENDING)
                         // 3. Clinical encounters and vital telemetry (Doctor & Nurse roles)

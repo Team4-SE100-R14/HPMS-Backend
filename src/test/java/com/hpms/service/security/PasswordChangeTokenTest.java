@@ -20,6 +20,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Clock;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,7 +28,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * The restricted access token handed to a user who still holds a temporary password.
+ * The restricted access token handed to a user who still holds a temporary
+ * password.
  */
 class PasswordChangeTokenTest {
 
@@ -41,11 +43,13 @@ class PasswordChangeTokenTest {
         byte[] secret = new byte[48];
         new SecureRandom().nextBytes(secret);
         SecretKey key = new SecretKeySpec(secret, "HmacSHA256");
-        // NimbusJwtDecoder checks exp against the real system clock, so tokens must be issued with real time
+        // NimbusJwtDecoder checks exp against the real system clock, so tokens must be
+        // issued with real time
         Clock clock = Clock.systemUTC();
         jwtTokenService = new JwtTokenService(new NimbusJwtEncoder(new ImmutableSecret<>(key)), clock);
         decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256)
-                .jwtProcessorCustomizer(processor -> { }).build();
+                .jwtProcessorCustomizer(processor -> {
+                }).build();
         staffRepository = mock(MedicalStaffRepository.class);
         when(staffRepository.findDepartmentCodesByAccountId("usr_1")).thenReturn(List.of("DEP_A"));
         issuer = new SessionTokenIssuer(mock(SessionRepository.class), staffRepository, jwtTokenService, clock);
@@ -59,7 +63,8 @@ class PasswordChangeTokenTest {
     @Test
     @DisplayName("The restricted token should look like an access token and add the password-change claim")
     void restrictedTokenCarriesTheClaim() {
-        Jwt jwt = decoder.decode(jwtTokenService.issuePasswordChangeToken("usr_1", "DOCTOR", "ses_1", List.of("DEP_A")));
+        Jwt jwt = decoder
+                .decode(jwtTokenService.issuePasswordChangeToken("usr_1", "DOCTOR", "ses_1", List.of("DEP_A")));
 
         assertThat(jwt.getClaimAsString(AuthConstants.CLAIM_TOKEN_TYPE)).isEqualTo(AuthConstants.TOKEN_TYPE_ACCESS);
         assertThat(jwt.getClaimAsString(AuthConstants.CLAIM_ROLE)).isEqualTo("DOCTOR");
