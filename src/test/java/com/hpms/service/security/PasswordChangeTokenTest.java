@@ -20,7 +20,6 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.Clock;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,8 +42,7 @@ class PasswordChangeTokenTest {
         byte[] secret = new byte[48];
         new SecureRandom().nextBytes(secret);
         SecretKey key = new SecretKeySpec(secret, "HmacSHA256");
-        // NimbusJwtDecoder checks exp against the real system clock, so tokens must be
-        // issued with real time
+        // NimbusJwtDecoder checks exp against the real system clock, so tokens must be issued with real time
         Clock clock = Clock.systemUTC();
         jwtTokenService = new JwtTokenService(new NimbusJwtEncoder(new ImmutableSecret<>(key)), clock);
         decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256)
