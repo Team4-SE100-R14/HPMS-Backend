@@ -34,13 +34,20 @@ Database / Persistence
 - **Entity (`com.hpms.entity`)**:
   - JPA entities mapped to database tables. Keep them encapsulated and protect internal state.
 
+### Package Organisation:
+- **Group by domain, not in one flat folder.** `controller`, `service`, `repository` and `dto/request|response` each have one sub-package per domain (`auth`, `account`, `patient`, ...). `dto/response/common` holds what every domain shares (`BaseResponse`, `PaginationMeta`). `repository` mirrors the sub-packages of `entity`.
+- **Interface and implementation are separate.** The interface sits in the domain package (`service/auth/AuthService`); implementations sit in an `impl` sub-package beside it (`service/auth/impl/AuthServiceImpl`). The same rule applies inside `service/security/*` (for example the `TokenRevocationStore` interface in `token/`, with `InMemory...` and `Redis...` in `token/impl/`) and `service/security/pii`.
+- **Enums live in `com.hpms.enums`** (`Role`, `AccountStatus`, `MfaStep`, `PiiField`, ...). Do not declare an enum inside a service or a DTO, and do not compare against role or status literals such as `"DOCTOR"`.
+- **Constants live in `com.hpms.constant`** (`AuthConstants`, `AuditConstants`, `AccountConstants`, `PiiConstants`, `RedisKeys`, `PropertyKeys`). Audit actions, Redis key prefixes, configuration property names, limits and time windows are declared there, never as a literal inside a class. A value that only one class needs and that is part of its algorithm (a buffer size, a cipher parameter) may stay private in that class.
+- **Errors come from `com.hpms.exception`.** Throw `AppException` with a code from `AuthErrorCode`, `AccountErrorCode`, `PatientErrorCode` or `SystemErrorCode`. Add every new code to `ERROR_CODES.md` in the same change, because the frontend reads that file to show the message to the end user.
+
 ---
 
 ## 2. Naming Conventions
 
 | Component | Convention | Example |
 | :--- | :--- | :--- |
-| **Package** | Lowercase, reverse-domain | `com.hpms.service.impl`, `com.hpms.dto.request` |
+| **Package** | Lowercase, reverse-domain | `com.hpms.service.auth.impl`, `com.hpms.dto.request.auth` |
 | **Controller** | PascalCase with `Controller` suffix | `HealthBookletController`, `PatientController` |
 | **Service Interface** | PascalCase with `Service` suffix | `HealthBookletService`, `PatientService` |
 | **Service Impl** | PascalCase with `ServiceImpl` suffix | `HealthBookletServiceImpl` |

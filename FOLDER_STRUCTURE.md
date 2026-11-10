@@ -10,16 +10,25 @@ Backend/
 │   └── testing.md            → Testing pyramid, Mockito/MockMvc patterns, commands
 ├── src/main/java/com/hpms/
 │   ├── config/               → @Configuration, security, CORS, Swagger beans
-│   ├── controller/           → REST API controllers (@RestController)
+│   ├── constant/             → Central constants (auth policy, audit values, Redis keys, property names, limits)
+│   ├── controller/           → REST API controllers (@RestController), one sub-package per domain
+│   │   ├── auth/             → Login, MFA, refresh, logout, password, recovery codes
+│   │   ├── account/          → Staff and patient account management
+│   │   └── patient/          → Patient data (unmask)
 │   ├── dto/
-│   │   ├── request/          → Incoming request records with validation rules
-│   │   └── response/         → Outgoing response records
+│   │   ├── request/          → Incoming request records with validation rules (auth/, account/, patient/)
+│   │   └── response/         → Outgoing response records (common/, auth/, account/, patient/)
 │   ├── entity/               → JPA Entities mapped to PostgreSQL/MySQL tables
-│   ├── exception/            → Custom domain exceptions & @RestControllerAdvice
+│   ├── enums/                → Central enums (Role, AccountStatus, MfaStep, PiiField, ...)
+│   ├── exception/            → Error-code enums, AppException & @RestControllerAdvice (see ERROR_CODES.md)
 │   ├── mapper/               → Entity ↔ DTO mapping logic
-│   ├── repository/           → Spring Data JPA repositories (extends JpaRepository)
+│   ├── repository/           → Spring Data JPA repositories, mirroring entity/ (auth/, patient/, ...)
 │   ├── service/              → Business logic, clinical rules, and transactions
-│   │   └── impl/             → Service implementations
+│   │   ├── auth/             → Auth, session, password, recovery codes (interface here, impl/ beside it)
+│   │   ├── account/          → Staff and patient accounts, code generation
+│   │   ├── patient/          → Patient data services
+│   │   └── security/         → Cross-cutting security: audit/, token/, lockout/, mfa/, ratelimit/,
+│   │                           notification/, password/, pii/ (each with impl/ for implementations)
 │   ├── util/                 → Pure helper functions and unit calculators
 │   └── HpmsBackendApplication.java → Application entry point
 ├── src/main/resources/

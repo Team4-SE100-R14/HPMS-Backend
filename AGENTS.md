@@ -73,7 +73,8 @@ Follow standard Spring Boot package organization under `src/main/java/com/hpms/`
 - `entity/`: JPA entities mapped to database tables (`Patient`, `HealthBooklet`, `Encounter`, `VitalSign`, `Appointment`, `Prescription`, `MedicalAlert`).
 - `repository/`: Spring Data JPA repositories with optimized queries.
 - `service/`: Business logic, transactional boundaries (`@Transactional`), clinical validation, and alert triggers:
-  - `service/impl/`: Service implementation classes.
+  - Organised by domain (`service/auth`, `service/account`, `service/patient`, `service/security/*`): the interface sits in the domain package and `impl/` beside it holds the implementation classes.
+- `enums/`: Central enums (`Role`, `AccountStatus`, ...). `constant/`: Central constants (audit values, Redis keys, property names, limits). Do not declare either inside a service or DTO. See `agent-docs/code_conventions.md`.
 - `exception/`: Centralized exception handling via `@RestControllerAdvice` returning RFC 7807 problem details.
 - `util/`: Helper functions, date-time formatters, and medical metric calculation utilities.
 
