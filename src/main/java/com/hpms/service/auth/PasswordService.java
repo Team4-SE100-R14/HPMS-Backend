@@ -1,4 +1,5 @@
-package com.hpms.service;
+package com.hpms.service.auth;
+
 
 /**
  * A user changing their own password.

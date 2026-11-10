@@ -1,10 +1,10 @@
-package com.hpms.controller;
+package com.hpms.controller.auth;
 
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.repository.DepartmentRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.security.JwtTokenService;
+import com.hpms.repository.auth.DepartmentRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.security.token.JwtTokenService;
 import com.hpms.util.TotpUtil;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;

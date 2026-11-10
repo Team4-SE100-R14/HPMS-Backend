@@ -1,5 +1,7 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token.impl;
 
+import com.hpms.constant.PropertyKeys;
+import com.hpms.service.security.token.TokenRevocationStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * and are lost on restart; it must not be used when several nodes serve the same users.
  */
 @Component
-@ConditionalOnProperty(name = "app.security.token-revocation-store", havingValue = "memory")
+@ConditionalOnProperty(name = PropertyKeys.TOKEN_REVOCATION_STORE, havingValue = PropertyKeys.STORE_MEMORY)
 public class InMemoryTokenRevocationStore implements TokenRevocationStore {
 
     private static final int PURGE_THRESHOLD = 10_000;

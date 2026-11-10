@@ -1,26 +1,27 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
-import com.hpms.dto.request.LoginRequest;
-import com.hpms.dto.response.LoginResponse;
-import com.hpms.dto.response.MfaSetupResponse;
-import com.hpms.dto.response.MfaStep;
+import com.hpms.constant.AuditConstants;
+import com.hpms.dto.request.auth.LoginRequest;
+import com.hpms.dto.response.auth.LoginResponse;
+import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.enums.MfaStep;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.PatientRepository;
-import com.hpms.repository.SessionRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.IssuedTokens;
-import com.hpms.service.security.AuthAuditRecorder;
-import com.hpms.service.security.JwtTokenService;
-import com.hpms.service.security.LoginAttemptTracker;
-import com.hpms.service.security.MfaSessionStore;
-import com.hpms.service.security.SecurityNotifier;
-import com.hpms.service.security.SessionTokenIssuer;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.repository.patient.PatientRepository;
+import com.hpms.service.auth.IssuedTokens;
+import com.hpms.service.security.audit.AuthAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
+import com.hpms.service.security.mfa.MfaSessionStore;
+import com.hpms.service.security.notification.SecurityNotifier;
+import com.hpms.service.security.token.JwtTokenService;
+import com.hpms.service.security.token.SessionTokenIssuer;
 import com.hpms.support.MutableClock;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.SecretTokenUtil;
@@ -130,8 +131,8 @@ class AuthServiceImplTest {
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
 
-        verify(audit).record(USER_ID, AuthAuditRecorder.ACTION_AUTO_LOCK,
-                AuthAuditRecorder.ENTITY_PASSWORD, AuthAuditRecorder.OUTCOME_SUCCESS);
+        verify(audit).record(USER_ID, AuditConstants.ACTION_AUTO_LOCK,
+                AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_SUCCESS);
 
         assertThatThrownBy(() -> service.login(new LoginRequest(USERNAME, "Password@123")))
                 .isInstanceOfSatisfying(AppException.class,
@@ -345,8 +346,8 @@ class AuthServiceImplTest {
 
         assertThat(tokens.body().accessToken()).isEqualTo("access-token");
         assertThat(tokens.body().recoveryCodes()).isNull();
-        verify(audit).record(USER_ID, AuthAuditRecorder.ACTION_LOGIN,
-                AuthAuditRecorder.ENTITY_MFA_TOTP, AuthAuditRecorder.OUTCOME_SUCCESS);
+        verify(audit).record(USER_ID, AuditConstants.ACTION_LOGIN,
+                AuditConstants.ENTITY_MFA_TOTP, AuditConstants.OUTCOME_SUCCESS);
     }
 
     @Test

@@ -1,7 +1,7 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
-import com.hpms.dto.request.RegisterPatientAccountRequest;
-import com.hpms.dto.response.PatientAccountResponse;
+import com.hpms.dto.request.account.RegisterPatientAccountRequest;
+import com.hpms.dto.response.account.PatientAccountResponse;
 
 /**
  * Patients opening their own login on a record the reception already created.

@@ -1,4 +1,5 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.account;
+
 
 /**
  * The new account plus its temporary password, which is shown this once and cannot be retrieved later.

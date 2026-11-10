@@ -1,6 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token;
 
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;

@@ -1,4 +1,7 @@
-package com.hpms.service.security;
+package com.hpms.service.security.lockout;
+
+import com.hpms.service.security.lockout.impl.InMemoryLoginAttemptStore;
+import com.hpms.service.security.lockout.impl.RedisLoginAttemptStore;
 
 /**
  * Where failed-login counters and account locks are kept. {@link LoginAttemptTracker} is the only caller and

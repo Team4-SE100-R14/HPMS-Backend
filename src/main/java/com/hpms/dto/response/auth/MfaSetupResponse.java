@@ -1,4 +1,5 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.auth;
+
 
 /**
  * Data needed to enrol an authenticator app. The client renders {@code otpAuthUri} as a QR code.

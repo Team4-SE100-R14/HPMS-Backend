@@ -1,12 +1,12 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token;
 
+import com.hpms.constant.AuthConstants;
 import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.SessionRepository;
-import com.hpms.service.IssuedTokens;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.service.auth.IssuedTokens;
 import com.hpms.support.MutableClock;
-import com.hpms.util.AuthConstants;
 import com.hpms.util.SecretTokenUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

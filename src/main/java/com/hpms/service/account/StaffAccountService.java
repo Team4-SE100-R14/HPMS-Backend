@@ -1,10 +1,10 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
-import com.hpms.dto.request.CreateStaffAccountRequest;
-import com.hpms.dto.request.UpdateStaffAccountRequest;
-import com.hpms.dto.response.StaffAccountCreatedResponse;
-import com.hpms.dto.response.StaffAccountResponse;
-import com.hpms.dto.response.TemporaryPasswordResponse;
+import com.hpms.dto.request.account.CreateStaffAccountRequest;
+import com.hpms.dto.request.account.UpdateStaffAccountRequest;
+import com.hpms.dto.response.account.StaffAccountCreatedResponse;
+import com.hpms.dto.response.account.StaffAccountResponse;
+import com.hpms.dto.response.account.TemporaryPasswordResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 

@@ -1,4 +1,4 @@
-package com.hpms.service.security;
+package com.hpms.service.security.ratelimit;
 
 import java.time.Duration;
 

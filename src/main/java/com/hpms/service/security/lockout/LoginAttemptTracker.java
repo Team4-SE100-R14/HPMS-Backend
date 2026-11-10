@@ -1,6 +1,7 @@
-package com.hpms.service.security;
+package com.hpms.service.security.lockout;
 
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.service.security.lockout.impl.InMemoryLoginAttemptStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 

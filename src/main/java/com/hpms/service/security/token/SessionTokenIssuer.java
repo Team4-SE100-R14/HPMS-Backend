@@ -1,12 +1,13 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token;
 
-import com.hpms.dto.response.AuthTokenResponse;
+import com.hpms.constant.AuthConstants;
+import com.hpms.dto.response.auth.AuthTokenResponse;
 import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.SessionRepository;
-import com.hpms.service.IssuedTokens;
-import com.hpms.util.AuthConstants;
+import com.hpms.enums.Role;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.service.auth.IssuedTokens;
 import com.hpms.util.SecretTokenUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +27,6 @@ import java.util.UUID;
 @Component
 public class SessionTokenIssuer {
 
-    private static final String ROLE_PATIENT = "PATIENT";
 
     private final SessionRepository sessionRepository;
     private final MedicalStaffRepository medicalStaffRepository;
@@ -87,7 +87,7 @@ public class SessionTokenIssuer {
      * database lookup.
      */
     private List<String> departmentCodesOf(UserAccount user) {
-        if (ROLE_PATIENT.equals(user.getRole())) {
+        if (Role.PATIENT.is(user.getRole())) {
             return List.of();
         }
         return medicalStaffRepository.findDepartmentCodesByAccountId(user.getUserId());

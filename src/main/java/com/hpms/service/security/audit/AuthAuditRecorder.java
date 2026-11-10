@@ -1,8 +1,8 @@
-package com.hpms.service.security;
+package com.hpms.service.security.audit;
 
 import com.hpms.entity.analytics.SystemAuditLog;
-import com.hpms.repository.SystemAuditLogRepository;
-import com.hpms.repository.UserAccountRepository;
+import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.repository.auth.UserAccountRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,20 +17,6 @@ import java.util.UUID;
  */
 @Component
 public class AuthAuditRecorder {
-
-    public static final String ACTION_LOGIN = "LOGIN";
-    public static final String ACTION_AUTO_LOCK = "AUTO_LOCK";
-    public static final String ACTION_LOGOUT = "LOGOUT";
-    public static final String OUTCOME_SUCCESS = "SUCCESS";
-    public static final String OUTCOME_FAILURE = "FAILURE";
-
-    public static final String ENTITY_PASSWORD = "auth.password";
-    public static final String ENTITY_MFA_ENROLLMENT = "auth.mfa.enrollment";
-    public static final String ENTITY_MFA_TOTP = "auth.mfa.totp";
-    public static final String ENTITY_MFA_RECOVERY = "auth.mfa.recovery";
-    public static final String ENTITY_REFRESH_REUSE = "auth.refresh.reuse";
-    public static final String ENTITY_LOGOUT = "auth.logout";
-    public static final String ENTITY_LOGOUT_ALL = "auth.logout.all";
 
     private final SystemAuditLogRepository auditLogRepository;
     private final UserAccountRepository userAccountRepository;

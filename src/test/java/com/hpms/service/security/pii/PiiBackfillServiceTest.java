@@ -2,8 +2,9 @@ package com.hpms.service.security.pii;
 
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.patient.Patient;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.PatientRepository;
+import com.hpms.enums.PiiField;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.patient.PatientRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -1,4 +1,5 @@
-package com.hpms.dto.response;
+package com.hpms.enums;
+
 
 /**
  * Next action the client must take after a successful password check.

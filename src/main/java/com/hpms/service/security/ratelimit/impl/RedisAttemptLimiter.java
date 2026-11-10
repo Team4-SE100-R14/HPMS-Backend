@@ -1,7 +1,10 @@
-package com.hpms.service.security;
+package com.hpms.service.security.ratelimit.impl;
 
+import com.hpms.constant.PropertyKeys;
+import com.hpms.constant.RedisKeys;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
+import com.hpms.service.security.ratelimit.AttemptLimiter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,10 +21,8 @@ import java.time.Duration;
  * reached the attempt is refused (service unavailable) instead of being allowed without counting.
  */
 @Component
-@ConditionalOnProperty(name = "app.security.rate-limit-store", havingValue = "redis", matchIfMissing = true)
+@ConditionalOnProperty(name = PropertyKeys.RATE_LIMIT_STORE, havingValue = PropertyKeys.STORE_REDIS, matchIfMissing = true)
 public class RedisAttemptLimiter implements AttemptLimiter {
-
-    static final String KEY_PREFIX = "hpms:attempts:";
 
     private static final Logger log = LoggerFactory.getLogger(RedisAttemptLimiter.class);
 
@@ -33,7 +34,7 @@ public class RedisAttemptLimiter implements AttemptLimiter {
 
     @Override
     public boolean tryAcquire(String key, int maxAttempts, Duration window) {
-        String redisKey = KEY_PREFIX + key;
+        String redisKey = RedisKeys.ATTEMPTS + key;
         try {
             // Created with its expiry in one atomic step, so a counter can never be left without one ...
             redis.opsForValue().setIfAbsent(redisKey, "0", window);

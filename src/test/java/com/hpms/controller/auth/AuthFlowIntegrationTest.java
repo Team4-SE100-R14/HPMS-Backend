@@ -1,4 +1,4 @@
-package com.hpms.controller;
+package com.hpms.controller.auth;
 
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
@@ -6,12 +6,12 @@ import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.StaffDepartment;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.PatientRepository;
-import com.hpms.repository.SessionRepository;
-import com.hpms.repository.SystemAuditLogRepository;
-import com.hpms.repository.UserAccountRepository;
+import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.repository.patient.PatientRepository;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.SecretTokenUtil;
 import com.hpms.util.TotpUtil;

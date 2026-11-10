@@ -1,4 +1,4 @@
-package com.hpms.repository;
+package com.hpms.repository.auth;
 
 import com.hpms.entity.auth.Session;
 import jakarta.persistence.LockModeType;

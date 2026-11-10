@@ -1,20 +1,21 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
-import com.hpms.dto.response.RecoveryCodesResponse;
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.dto.response.auth.RecoveryCodesResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
 import com.hpms.exception.SystemErrorCode;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.MfaRecoveryCodeService;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.LoginAttemptTracker;
-import com.hpms.service.security.SecurityNotifier;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.auth.MfaRecoveryCodeService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
+import com.hpms.service.security.notification.SecurityNotifier;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.AuditJson;
-import com.hpms.util.AuthConstants;
 import com.hpms.util.SecretTokenUtil;
 import com.hpms.util.TotpUtil;
 import org.slf4j.Logger;
@@ -31,8 +32,6 @@ import java.util.UUID;
 public class MfaRecoveryCodeServiceImpl implements MfaRecoveryCodeService {
 
     private static final Logger log = LoggerFactory.getLogger(MfaRecoveryCodeServiceImpl.class);
-
-    static final String ENTITY_RECOVERY_CODES = "auth.mfa.recovery-codes";
 
     private final UserAccountRepository userRepository;
     private final MfaRecoveryCodeRepository recoveryCodeRepository;
@@ -105,7 +104,7 @@ public class MfaRecoveryCodeServiceImpl implements MfaRecoveryCodeService {
         userRepository.save(user);
 
         loginAttempts.reset(userId);
-        audit.record(userId, AccountAuditRecorder.ACTION_UPDATE, ENTITY_RECOVERY_CODES, userId,
+        audit.record(userId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_RECOVERY_CODES, userId,
                 AuditJson.object()
                         .put("action", "regenerateRecoveryCodes")
                         .put("method", usingTotp ? "totp" : "recoveryCode")
@@ -128,7 +127,7 @@ public class MfaRecoveryCodeServiceImpl implements MfaRecoveryCodeService {
     /** Counts the failure, records the refusal (kept even though this transaction rolls back) and answers. */
     private AppException refuse(String userId) {
         boolean nowLocked = loginAttempts.recordFailure(userId);
-        audit.recordRefusal(userId, AccountAuditRecorder.ACTION_UPDATE, ENTITY_RECOVERY_CODES, userId,
+        audit.recordRefusal(userId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_RECOVERY_CODES, userId,
                 AuditJson.object()
                         .put("action", "regenerateRecoveryCodes")
                         .put("reason", "STEP_UP_FAILED")

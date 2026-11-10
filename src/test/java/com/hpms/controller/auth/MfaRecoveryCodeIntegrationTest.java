@@ -1,11 +1,11 @@
-package com.hpms.controller;
+package com.hpms.controller.auth;
 
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.SystemAuditLogRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.security.JwtTokenService;
+import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.security.token.JwtTokenService;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.SecretTokenUtil;
 import com.hpms.util.TotpUtil;

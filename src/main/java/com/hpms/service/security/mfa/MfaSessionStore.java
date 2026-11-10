@@ -1,5 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.mfa;
 
+import com.hpms.service.security.mfa.impl.InMemoryPendingMfaStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 

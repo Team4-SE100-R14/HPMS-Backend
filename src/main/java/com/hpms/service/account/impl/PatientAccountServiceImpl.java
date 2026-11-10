@@ -1,18 +1,21 @@
-package com.hpms.service.impl;
+package com.hpms.service.account.impl;
 
-import com.hpms.dto.request.RegisterPatientAccountRequest;
-import com.hpms.dto.response.PatientAccountResponse;
+import com.hpms.constant.AccountConstants;
+import com.hpms.constant.AuditConstants;
+import com.hpms.dto.request.account.RegisterPatientAccountRequest;
+import com.hpms.dto.response.account.PatientAccountResponse;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
+import com.hpms.enums.PiiField;
+import com.hpms.enums.Role;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
-import com.hpms.repository.PatientRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.PatientAccountService;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.AttemptLimiter;
-import com.hpms.service.security.pii.PiiField;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.repository.patient.PatientRepository;
+import com.hpms.service.account.PatientAccountService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
+import com.hpms.service.security.ratelimit.AttemptLimiter;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,7 +24,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -29,16 +31,6 @@ import java.util.UUID;
 public class PatientAccountServiceImpl implements PatientAccountService {
 
     private static final Logger log = LoggerFactory.getLogger(PatientAccountServiceImpl.class);
-
-    /** Attempts allowed per patient code: the code is easy to guess, so this protects the other two details. */
-    static final int MAX_ATTEMPTS_PER_CODE = 5;
-    static final Duration CODE_WINDOW = Duration.ofMinutes(15);
-    /**
-     * Attempts allowed per client address. Generous on purpose: behind a reverse proxy that does not forward the
-     * original address, every patient would share one address.
-     */
-    static final int MAX_ATTEMPTS_PER_ADDRESS = 30;
-    static final Duration ADDRESS_WINDOW = Duration.ofHours(1);
 
     private final PatientRepository patientRepository;
     private final UserAccountRepository userRepository;
@@ -70,8 +62,8 @@ public class PatientAccountServiceImpl implements PatientAccountService {
         // non-short-circuit "|" is deliberate: both counters advance on every attempt, so rotating addresses
         // still exhausts the per-code limit and rotating codes still exhausts the per-address limit.
         if (!limiter.tryAcquire("patient-registration:address:" + clientAddress,
-                MAX_ATTEMPTS_PER_ADDRESS, ADDRESS_WINDOW)
-                | !limiter.tryAcquire("patient-registration:code:" + patientCode, MAX_ATTEMPTS_PER_CODE, CODE_WINDOW)) {
+                AccountConstants.MAX_ATTEMPTS_PER_ADDRESS, AccountConstants.ADDRESS_WINDOW)
+                | !limiter.tryAcquire("patient-registration:code:" + patientCode, AccountConstants.MAX_ATTEMPTS_PER_CODE, AccountConstants.CODE_WINDOW)) {
             log.warn("Too many patient registration attempts for patient code: {}", patientCode);
             throw new AppException(AccountErrorCode.TOO_MANY_ATTEMPTS);
         }
@@ -90,7 +82,7 @@ public class PatientAccountServiceImpl implements PatientAccountService {
                     // The patient code is unique, so a second registration for the same record fails here
                     .username(patient.getPatientId())
                     .passwordHash(passwordEncoder.encode(request.password()))
-                    .role("PATIENT")
+                    .role(Role.PATIENT.name())
                     .isActive(true)
                     .mfaEnabled(true)
                     .mfaEnrolled(false)
@@ -103,7 +95,7 @@ public class PatientAccountServiceImpl implements PatientAccountService {
         patient.setUser(account);
         patientRepository.save(patient);
 
-        audit.record(account.getUserId(), AccountAuditRecorder.ACTION_ADD, AccountAuditRecorder.ENTITY_PATIENT_ACCOUNT,
+        audit.record(account.getUserId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_PATIENT_ACCOUNT,
                 patient.getPatientId(), AuditJson.object().put("channel", "self-registration").build());
         log.info("Patient account created for patient code: {}", patient.getPatientId());
         return new PatientAccountResponse(patient.getPatientId(), account.getUsername());

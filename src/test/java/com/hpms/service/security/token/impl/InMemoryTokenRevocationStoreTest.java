@@ -1,7 +1,8 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token.impl;
 
+import com.hpms.constant.AuthConstants;
+import com.hpms.service.security.token.RevokedSessionValidator;
 import com.hpms.support.MutableClock;
-import com.hpms.util.AuthConstants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

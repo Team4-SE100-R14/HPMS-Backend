@@ -1,7 +1,7 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
-import com.hpms.dto.response.PatientAccountAdminResponse;
-import com.hpms.dto.response.PatientTemporaryPasswordResponse;
+import com.hpms.dto.response.account.PatientAccountAdminResponse;
+import com.hpms.dto.response.account.PatientTemporaryPasswordResponse;
 
 /**
  * Administrators looking after patients' logins: seeing their state, locking them, and recovering access when

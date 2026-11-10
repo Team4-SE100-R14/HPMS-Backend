@@ -1,27 +1,31 @@
-package com.hpms.service.impl;
+package com.hpms.service.account.impl;
 
-import com.hpms.dto.request.CreateStaffAccountRequest;
-import com.hpms.dto.request.UpdateStaffAccountRequest;
-import com.hpms.dto.response.StaffAccountCreatedResponse;
-import com.hpms.dto.response.StaffAccountResponse;
-import com.hpms.dto.response.TemporaryPasswordResponse;
+import com.hpms.constant.AccountConstants;
+import com.hpms.constant.AuditConstants;
+import com.hpms.dto.request.account.CreateStaffAccountRequest;
+import com.hpms.dto.request.account.UpdateStaffAccountRequest;
+import com.hpms.dto.response.account.StaffAccountCreatedResponse;
+import com.hpms.dto.response.account.StaffAccountResponse;
+import com.hpms.dto.response.account.TemporaryPasswordResponse;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.StaffDepartment;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.enums.AccountStatus;
+import com.hpms.enums.PiiField;
+import com.hpms.enums.Role;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
-import com.hpms.repository.DepartmentRepository;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.StaffDepartmentRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.AccountAdministration;
-import com.hpms.service.CodeGenerator;
-import com.hpms.service.StaffAccountService;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.TemporaryPasswordGenerator;
-import com.hpms.service.security.pii.PiiField;
+import com.hpms.repository.auth.DepartmentRepository;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.StaffDepartmentRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.account.AccountAdministration;
+import com.hpms.service.account.CodeGenerator;
+import com.hpms.service.account.StaffAccountService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.password.TemporaryPasswordGenerator;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.service.security.pii.ProtectedPii;
 import com.hpms.util.AuditJson;
@@ -61,9 +65,6 @@ public class StaffAccountServiceImpl implements StaffAccountService {
 
     private static final Logger log = LoggerFactory.getLogger(StaffAccountServiceImpl.class);
 
-    static final String STAFF_CODE_PREFIX = "NV";
-    private static final Set<String> CREATABLE_ROLES =
-            Set.of("DOCTOR", "NURSE", "PARACLINICAL_TECHNICIAN", "RECEPTIONIST");
 
     private final UserAccountRepository userRepository;
     private final MedicalStaffRepository staffRepository;
@@ -108,7 +109,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     @Override
     @Transactional
     public StaffAccountCreatedResponse create(CreateStaffAccountRequest request, String actorUserId) {
-        if (!CREATABLE_ROLES.contains(request.role())) {
+        if (!Role.isCreatableStaffRole(request.role())) {
             throw new AppException(AccountErrorCode.ROLE_NOT_ALLOWED);
         }
         Map<String, Department> departments = requireDepartments(request.departmentCodes());
@@ -123,7 +124,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
             throw new AppException(AccountErrorCode.CITIZEN_ID_ALREADY_USED);
         }
 
-        String staffId = codeGenerator.next(STAFF_CODE_PREFIX);
+        String staffId = codeGenerator.next(AccountConstants.STAFF_CODE_PREFIX);
         String temporaryPassword = passwordGenerator.generate();
         UserAccount account = userRepository.save(UserAccount.builder()
                 .userId("usr_" + UUID.randomUUID())
@@ -152,7 +153,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
         saveStaff(staff);
         assignDepartments(staff, departments.values());
 
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_ADD, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT,
+        audit.record(actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_STAFF_ACCOUNT,
                 staffId, AuditJson.object().put("role", request.role()).put("departments", departmentCodes).build());
         log.info("Staff account {} created by user ID: {}", staffId, actorUserId);
         return new StaffAccountCreatedResponse(toResponse(staff, departmentCodes), temporaryPassword);
@@ -261,7 +262,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
         if (!diff.isEmpty()) {
             staff.setUpdatedAt(clock.instant());
             saveStaff(staff);
-            audit.record(actorUserId, AccountAuditRecorder.ACTION_UPDATE, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT,
+            audit.record(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_STAFF_ACCOUNT,
                     staffId, diff.build());
         }
         return toResponse(staff, departmentCodesOf(List.of(staffId)).getOrDefault(staffId, List.of()));
@@ -275,14 +276,14 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     @Transactional
     public void lock(String staffId, String reason, String actorUserId) {
         UserAccount account = requireAccount(requireStaff(staffId));
-        administration.lock(account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, reason, actorUserId);
+        administration.lock(account, AuditConstants.ENTITY_STAFF_ACCOUNT, staffId, reason, actorUserId);
     }
 
     @Override
     @Transactional
     public void unlock(String staffId, String actorUserId) {
         UserAccount account = requireAccount(requireStaff(staffId));
-        administration.unlock(account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, actorUserId);
+        administration.unlock(account, AuditConstants.ENTITY_STAFF_ACCOUNT, staffId, actorUserId);
     }
 
     @Override
@@ -290,7 +291,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     public TemporaryPasswordResponse resetPassword(String staffId, String actorUserId) {
         UserAccount account = requireAccount(requireStaff(staffId));
         String temporaryPassword = administration.resetPassword(
-                account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, actorUserId);
+                account, AuditConstants.ENTITY_STAFF_ACCOUNT, staffId, actorUserId);
         return new TemporaryPasswordResponse(staffId, temporaryPassword);
     }
 
@@ -298,7 +299,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
     @Transactional
     public void resetMfa(String staffId, String reason, String actorUserId) {
         UserAccount account = requireAccount(requireStaff(staffId));
-        administration.resetMfa(account, AccountAuditRecorder.ENTITY_STAFF_ACCOUNT, staffId, reason, actorUserId);
+        administration.resetMfa(account, AuditConstants.ENTITY_STAFF_ACCOUNT, staffId, reason, actorUserId);
     }
 
     // ------------------------------------------------------------------
@@ -368,7 +369,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
 
     private static StaffAccountResponse toResponse(MedicalStaff staff, List<String> departmentCodes) {
         UserAccount account = staff.getAccount();
-        String status = account == null ? "NO_ACCOUNT" : Boolean.TRUE.equals(account.getIsActive()) ? "ACTIVE" : "LOCKED";
+        String status = account == null ? "NO_ACCOUNT" : AccountStatus.of(Boolean.TRUE.equals(account.getIsActive())).name();
         return new StaffAccountResponse(
                 staff.getStaffId(), staff.getFullName(), staff.getDateOfBirth(), staff.getGender(), staff.getAddress(),
                 staff.getRole(), status, departmentCodes, staff.getCitizenIdMasked(), staff.getPhoneNumberMasked(),
@@ -387,7 +388,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
             }
             if (query.status() != null) {
                 Join<MedicalStaff, UserAccount> account = root.join("account", JoinType.LEFT);
-                predicates.add(cb.equal(account.get("isActive"), "ACTIVE".equals(query.status())));
+                predicates.add(cb.equal(account.get("isActive"), AccountStatus.ACTIVE.is(query.status())));
             }
             if (query.departmentCode() != null) {
                 Subquery<String> assigned = criteria.subquery(String.class);

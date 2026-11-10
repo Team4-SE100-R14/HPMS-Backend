@@ -1,6 +1,8 @@
-package com.hpms.service.security;
+package com.hpms.service.security.lockout.impl;
 
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.constant.PropertyKeys;
+import com.hpms.service.security.lockout.LoginAttemptStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -14,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * several nodes an attacker gets the limit once per node.
  */
 @Component
-@ConditionalOnProperty(name = "app.security.login-attempt-store", havingValue = "memory")
+@ConditionalOnProperty(name = PropertyKeys.LOGIN_ATTEMPT_STORE, havingValue = PropertyKeys.STORE_MEMORY)
 public class InMemoryLoginAttemptStore implements LoginAttemptStore {
 
     private static final int PURGE_THRESHOLD = 10_000;

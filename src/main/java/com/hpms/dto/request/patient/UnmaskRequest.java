@@ -1,6 +1,6 @@
-package com.hpms.dto.request;
+package com.hpms.dto.request.patient;
 
-import com.hpms.service.security.pii.PiiField;
+import com.hpms.enums.PiiField;
 import jakarta.validation.constraints.NotNull;
 
 /**

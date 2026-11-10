@@ -1,6 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token;
 
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;

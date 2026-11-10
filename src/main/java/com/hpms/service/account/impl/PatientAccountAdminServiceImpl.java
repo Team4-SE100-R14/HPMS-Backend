@@ -1,23 +1,24 @@
-package com.hpms.service.impl;
+package com.hpms.service.account.impl;
 
-import com.hpms.dto.response.PatientAccountAdminResponse;
-import com.hpms.dto.response.PatientTemporaryPasswordResponse;
+import com.hpms.constant.AuditConstants;
+import com.hpms.dto.response.account.PatientAccountAdminResponse;
+import com.hpms.dto.response.account.PatientTemporaryPasswordResponse;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
+import com.hpms.enums.AccountStatus;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
-import com.hpms.repository.PatientRepository;
-import com.hpms.service.AccountAdministration;
-import com.hpms.service.PatientAccountAdminService;
-import com.hpms.service.security.AccountAuditRecorder;
+import com.hpms.repository.patient.PatientRepository;
+import com.hpms.service.account.AccountAdministration;
+import com.hpms.service.account.PatientAccountAdminService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PatientAccountAdminServiceImpl implements PatientAccountAdminService {
 
-    private static final String ENTITY = AccountAuditRecorder.ENTITY_PATIENT_ACCOUNT;
+    private static final String ENTITY = AuditConstants.ENTITY_PATIENT_ACCOUNT;
 
     private final PatientRepository patientRepository;
     private final AccountAdministration administration;
@@ -37,7 +38,7 @@ public class PatientAccountAdminServiceImpl implements PatientAccountAdminServic
                     false, 0, false, null, null);
         }
         return new PatientAccountAdminResponse(patient.getPatientId(), patient.getFullName(),
-                Boolean.TRUE.equals(account.getIsActive()) ? "ACTIVE" : "LOCKED",
+                AccountStatus.of(Boolean.TRUE.equals(account.getIsActive())).name(),
                 Boolean.TRUE.equals(account.getMfaEnrolled()),
                 account.getRecoveryCodeRemaining() == null ? 0 : account.getRecoveryCodeRemaining(),
                 Boolean.TRUE.equals(account.getMustChangePassword()),

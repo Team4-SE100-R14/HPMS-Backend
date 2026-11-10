@@ -1,28 +1,29 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
-import com.hpms.dto.request.LoginRequest;
-import com.hpms.dto.response.LoginResponse;
-import com.hpms.dto.response.MfaSetupResponse;
-import com.hpms.dto.response.MfaStep;
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.dto.request.auth.LoginRequest;
+import com.hpms.dto.response.auth.LoginResponse;
+import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.enums.MfaStep;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.PatientRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.AuthService;
-import com.hpms.service.IssuedTokens;
-import com.hpms.service.security.AuthAuditRecorder;
-import com.hpms.service.security.JwtTokenService;
-import com.hpms.service.security.LoginAttemptTracker;
-import com.hpms.service.security.MfaSessionStore;
-import com.hpms.service.security.MfaSessionStore.PendingMfa;
-import com.hpms.service.security.SecurityNotifier;
-import com.hpms.service.security.SessionTokenIssuer;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.repository.patient.PatientRepository;
+import com.hpms.service.auth.AuthService;
+import com.hpms.service.auth.IssuedTokens;
+import com.hpms.service.security.audit.AuthAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
+import com.hpms.service.security.mfa.MfaSessionStore.PendingMfa;
+import com.hpms.service.security.mfa.MfaSessionStore;
+import com.hpms.service.security.notification.SecurityNotifier;
+import com.hpms.service.security.token.JwtTokenService;
+import com.hpms.service.security.token.SessionTokenIssuer;
 import com.hpms.util.AesGcmCipher;
-import com.hpms.util.AuthConstants;
 import com.hpms.util.SecretTokenUtil;
 import com.hpms.util.TotpUtil;
 import org.slf4j.Logger;
@@ -117,8 +118,8 @@ public class AuthServiceImpl implements AuthService {
 
         UserAccount user = found.get();
         if (!Boolean.TRUE.equals(user.getIsActive())) {
-            audit.record(user.getUserId(), AuthAuditRecorder.ACTION_LOGIN,
-                    AuthAuditRecorder.ENTITY_PASSWORD, AuthAuditRecorder.OUTCOME_FAILURE);
+            audit.record(user.getUserId(), AuditConstants.ACTION_LOGIN,
+                    AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_FAILURE);
             throw new AppException(AuthErrorCode.ACCOUNT_DISABLED);
         }
 
@@ -152,13 +153,13 @@ public class AuthServiceImpl implements AuthService {
     private AppException failedPassword(String attemptKey, UserAccount user) {
         boolean nowLocked = loginAttempts.recordFailure(attemptKey);
         if (user != null) {
-            audit.record(user.getUserId(), AuthAuditRecorder.ACTION_LOGIN,
-                    AuthAuditRecorder.ENTITY_PASSWORD, AuthAuditRecorder.OUTCOME_FAILURE);
+            audit.record(user.getUserId(), AuditConstants.ACTION_LOGIN,
+                    AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_FAILURE);
         }
         if (nowLocked) {
             if (user != null) {
-                audit.record(user.getUserId(), AuthAuditRecorder.ACTION_AUTO_LOCK,
-                        AuthAuditRecorder.ENTITY_PASSWORD, AuthAuditRecorder.OUTCOME_SUCCESS);
+                audit.record(user.getUserId(), AuditConstants.ACTION_AUTO_LOCK,
+                        AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_SUCCESS);
                 log.warn("Account temporarily locked after repeated failed logins, user ID: {}", user.getUserId());
             } else {
                 log.warn("Temporary lockout triggered for an unknown login identifier");
@@ -201,7 +202,7 @@ public class AuthServiceImpl implements AuthService {
         String secret = mfaCipher.decrypt(pending.pendingSecretEncrypted());
         if (!isValidTotp(secret, code)) {
             throw failedMfaAttempt(userId, sessionId, attempt,
-                    AuthAuditRecorder.ENTITY_MFA_ENROLLMENT, AuthErrorCode.MFA_CODE_INVALID);
+                    AuditConstants.ENTITY_MFA_ENROLLMENT, AuthErrorCode.MFA_CODE_INVALID);
         }
 
         // Only now does the secret leave temporary storage and become part of the
@@ -220,7 +221,7 @@ public class AuthServiceImpl implements AuthService {
                 .toList());
         user.setRecoveryCodeRemaining(recoveryCodes.size());
 
-        return completeLogin(user, sessionId, AuthAuditRecorder.ENTITY_MFA_ENROLLMENT, recoveryCodes);
+        return completeLogin(user, sessionId, AuditConstants.ENTITY_MFA_ENROLLMENT, recoveryCodes);
     }
 
     // Step 2b: enrolled accounts
@@ -238,10 +239,10 @@ public class AuthServiceImpl implements AuthService {
         String secret = mfaCipher.decrypt(user.getMfaSecretEncrypted());
         if (!isValidTotp(secret, code)) {
             throw failedMfaAttempt(userId, sessionId, attempt,
-                    AuthAuditRecorder.ENTITY_MFA_TOTP, AuthErrorCode.MFA_CODE_INVALID);
+                    AuditConstants.ENTITY_MFA_TOTP, AuthErrorCode.MFA_CODE_INVALID);
         }
 
-        return completeLogin(user, sessionId, AuthAuditRecorder.ENTITY_MFA_TOTP, null);
+        return completeLogin(user, sessionId, AuditConstants.ENTITY_MFA_TOTP, null);
     }
 
     @Override
@@ -259,7 +260,7 @@ public class AuthServiceImpl implements AuthService {
                 hash);
         if (match.isEmpty()) {
             throw failedMfaAttempt(userId, sessionId, attempt,
-                    AuthAuditRecorder.ENTITY_MFA_RECOVERY, AuthErrorCode.RECOVERY_CODE_INVALID);
+                    AuditConstants.ENTITY_MFA_RECOVERY, AuthErrorCode.RECOVERY_CODE_INVALID);
         }
 
         MfaRecoveryCode used = match.get();
@@ -269,7 +270,7 @@ public class AuthServiceImpl implements AuthService {
         user.setRecoveryCodeRemaining(Math.max(0, user.getRecoveryCodeRemaining() - 1));
         notifier.notifyRecoveryCodeUsed(userId);
 
-        return completeLogin(user, sessionId, AuthAuditRecorder.ENTITY_MFA_RECOVERY, null);
+        return completeLogin(user, sessionId, AuditConstants.ENTITY_MFA_RECOVERY, null);
     }
 
     // Helpers
@@ -314,7 +315,7 @@ public class AuthServiceImpl implements AuthService {
 
     private AppException failedMfaAttempt(String userId, String sessionId, int attempt,
             String method, AuthErrorCode invalidCode) {
-        audit.record(userId, AuthAuditRecorder.ACTION_LOGIN, method, AuthAuditRecorder.OUTCOME_FAILURE);
+        audit.record(userId, AuditConstants.ACTION_LOGIN, method, AuditConstants.OUTCOME_FAILURE);
         if (attempt >= AuthConstants.MAX_MFA_ATTEMPTS) {
             mfaSessions.remove(sessionId);
             return new AppException(AuthErrorCode.MFA_ATTEMPTS_EXCEEDED);
@@ -333,7 +334,7 @@ public class AuthServiceImpl implements AuthService {
 
         IssuedTokens tokens = sessionTokenIssuer.issue(user, null);
         mfaSessions.remove(sessionId);
-        audit.record(user.getUserId(), AuthAuditRecorder.ACTION_LOGIN, method, AuthAuditRecorder.OUTCOME_SUCCESS);
+        audit.record(user.getUserId(), AuditConstants.ACTION_LOGIN, method, AuditConstants.OUTCOME_SUCCESS);
 
         log.info("Login completed for user ID: {} via {}", user.getUserId(), method);
         return recoveryCodes == null ? tokens : tokens.withRecoveryCodes(recoveryCodes);

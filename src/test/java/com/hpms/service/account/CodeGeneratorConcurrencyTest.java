@@ -1,5 +1,6 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
+import com.hpms.constant.AccountConstants;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CodeGeneratorConcurrencyTest {
 
     @Autowired private CodeGenerator generator;
-    @Autowired private com.hpms.repository.CodeSequenceRepository sequences;
+    @Autowired private com.hpms.repository.auth.CodeSequenceRepository sequences;
     @Autowired private PlatformTransactionManager transactionManager;
 
     /** A prefix no other test uses, so the counter starts at zero. */
@@ -79,7 +80,7 @@ class CodeGeneratorConcurrencyTest {
         take(prefix);
 
         int created = new TransactionTemplate(transactionManager).execute(
-                status -> sequences.createIfAbsent(prefix + "-" + java.time.LocalDate.now(CodeGenerator.HOSPITAL_ZONE)
+                status -> sequences.createIfAbsent(prefix + "-" + java.time.LocalDate.now(AccountConstants.HOSPITAL_ZONE)
                         .getYear() % 100));
 
         assertThat(created).isZero();

@@ -1,4 +1,6 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.auth;
+
+import com.hpms.enums.MfaStep;
 
 /**
  * Result of the password step: a short-lived MFA-pending token, not a working session.

@@ -1,12 +1,12 @@
-package com.hpms.controller;
+package com.hpms.controller.account;
 
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
-import com.hpms.repository.PatientRepository;
-import com.hpms.repository.SystemAuditLogRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.security.pii.PiiField;
+import com.hpms.enums.PiiField;
+import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.security.pii.PiiProtector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

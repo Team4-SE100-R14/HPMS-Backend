@@ -1,4 +1,4 @@
-package com.hpms.repository;
+package com.hpms.repository.inpatient;
 
 import com.hpms.entity.inpatient.InpatientRecord;
 import org.springframework.data.jpa.repository.JpaRepository;

@@ -1,6 +1,6 @@
-package com.hpms.service;
+package com.hpms.service.auth;
 
-import com.hpms.dto.response.AuthTokenResponse;
+import com.hpms.dto.response.auth.AuthTokenResponse;
 
 import java.time.Duration;
 import java.util.List;

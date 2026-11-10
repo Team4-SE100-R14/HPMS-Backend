@@ -1,5 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.notification.impl;
 
+import com.hpms.service.security.notification.SecurityNotifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;

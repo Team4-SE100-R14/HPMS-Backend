@@ -1,4 +1,5 @@
-package com.hpms.dto.request;
+package com.hpms.dto.request.auth;
+
 
 /**
  * Optional body of the logout call.

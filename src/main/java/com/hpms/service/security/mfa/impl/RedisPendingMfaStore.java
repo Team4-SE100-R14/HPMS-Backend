@@ -1,9 +1,12 @@
-package com.hpms.service.security;
+package com.hpms.service.security.mfa.impl;
 
+import com.hpms.constant.AuthConstants;
+import com.hpms.constant.PropertyKeys;
+import com.hpms.constant.RedisKeys;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
-import com.hpms.service.security.MfaSessionStore.PendingMfa;
-import com.hpms.util.AuthConstants;
+import com.hpms.service.security.mfa.MfaSessionStore.PendingMfa;
+import com.hpms.service.security.mfa.PendingMfaStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,10 +37,8 @@ import java.util.Optional;
  * request is refused (service unavailable).
  */
 @Component
-@ConditionalOnProperty(name = "app.security.mfa-session-store", havingValue = "redis", matchIfMissing = true)
+@ConditionalOnProperty(name = PropertyKeys.MFA_SESSION_STORE, havingValue = PropertyKeys.STORE_REDIS, matchIfMissing = true)
 public class RedisPendingMfaStore implements PendingMfaStore {
-
-    static final String KEY_PREFIX = "hpms:mfa-session:";
 
     private static final String USER_ID = "userId";
     private static final String SECRET = "secret";
@@ -83,7 +84,7 @@ public class RedisPendingMfaStore implements PendingMfaStore {
     public Instant create(String sessionId, String userId) {
         Instant expiresAt = clock.instant().plus(AuthConstants.MFA_SESSION_TTL);
         try {
-            redis.execute(CREATE, List.of(KEY_PREFIX + sessionId),
+            redis.execute(CREATE, List.of(RedisKeys.MFA_SESSION + sessionId),
                     userId,
                     String.valueOf(expiresAt.toEpochMilli()),
                     String.valueOf(AuthConstants.MFA_SESSION_TTL.toMillis()));
@@ -97,7 +98,7 @@ public class RedisPendingMfaStore implements PendingMfaStore {
     public Optional<PendingMfa> find(String sessionId) {
         Map<Object, Object> fields;
         try {
-            fields = redis.opsForHash().entries(KEY_PREFIX + sessionId);
+            fields = redis.opsForHash().entries(RedisKeys.MFA_SESSION + sessionId);
         } catch (RuntimeException e) {
             throw unavailable("lookup", e);
         }
@@ -125,7 +126,7 @@ public class RedisPendingMfaStore implements PendingMfaStore {
     @Override
     public void savePendingSecret(String sessionId, String encryptedSecret) {
         try {
-            redis.execute(SAVE_SECRET, List.of(KEY_PREFIX + sessionId), encryptedSecret);
+            redis.execute(SAVE_SECRET, List.of(RedisKeys.MFA_SESSION + sessionId), encryptedSecret);
         } catch (RuntimeException e) {
             throw unavailable("save secret", e);
         }
@@ -134,7 +135,7 @@ public class RedisPendingMfaStore implements PendingMfaStore {
     @Override
     public int incrementAttempts(String sessionId) {
         try {
-            Long attempts = redis.execute(INCREMENT_ATTEMPTS, List.of(KEY_PREFIX + sessionId));
+            Long attempts = redis.execute(INCREMENT_ATTEMPTS, List.of(RedisKeys.MFA_SESSION + sessionId));
             return attempts == null || attempts < 0 ? AuthConstants.MAX_MFA_ATTEMPTS : attempts.intValue();
         } catch (RuntimeException e) {
             throw unavailable("count attempt", e);
@@ -144,7 +145,7 @@ public class RedisPendingMfaStore implements PendingMfaStore {
     @Override
     public void remove(String sessionId) {
         try {
-            redis.delete(KEY_PREFIX + sessionId);
+            redis.delete(RedisKeys.MFA_SESSION + sessionId);
         } catch (RuntimeException e) {
             throw unavailable("remove", e);
         }

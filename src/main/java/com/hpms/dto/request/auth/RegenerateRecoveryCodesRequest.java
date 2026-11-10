@@ -1,4 +1,4 @@
-package com.hpms.dto.request;
+package com.hpms.dto.request.auth;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.AssertTrue;

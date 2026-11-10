@@ -1,13 +1,16 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
+import com.hpms.constant.AccountConstants;
+import com.hpms.constant.AuditConstants;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.LoginAttemptTracker;
-import com.hpms.service.security.TemporaryPasswordGenerator;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.auth.SessionService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
+import com.hpms.service.security.password.TemporaryPasswordGenerator;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,8 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class AccountAdministration {
 
     private static final Logger log = LoggerFactory.getLogger(AccountAdministration.class);
-
-    static final int MIN_MFA_RESET_REASON_LENGTH = 10;
 
     private final UserAccountRepository userRepository;
     private final MfaRecoveryCodeRepository recoveryCodeRepository;
@@ -57,7 +58,7 @@ public class AccountAdministration {
     /** Disables the login and ends all of its sessions. The account is kept, never deleted. */
     @Transactional
     public void lock(UserAccount account, String auditEntity, String targetId, String reason, String actorUserId) {
-        refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_LOCK, auditEntity, targetId,
+        refuseSelf(account, actorUserId, AuditConstants.ACTION_LOCK, auditEntity, targetId,
                 "Quản trị viên không được tự khoá tài khoản của chính mình.");
         if (!Boolean.TRUE.equals(account.getIsActive())) {
             throw new AppException(AccountErrorCode.ACCOUNT_ALREADY_LOCKED);
@@ -66,7 +67,7 @@ public class AccountAdministration {
         account.setIsActive(false);
         userRepository.save(account);
         sessionService.endAllSessions(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_LOCK, auditEntity, targetId,
+        audit.record(actorUserId, AuditConstants.ACTION_LOCK, auditEntity, targetId,
                 AuditJson.object().put("reason", reason.strip()).build());
         log.info("Account {} locked by user ID: {}", targetId, actorUserId);
     }
@@ -80,7 +81,7 @@ public class AccountAdministration {
         account.setIsActive(true);
         userRepository.save(account);
         loginAttempts.reset(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_UPDATE, auditEntity, targetId,
+        audit.record(actorUserId, AuditConstants.ACTION_UPDATE, auditEntity, targetId,
                 AuditJson.object().put("action", "unlock").build());
         log.info("Account {} unlocked by user ID: {}", targetId, actorUserId);
     }
@@ -92,7 +93,7 @@ public class AccountAdministration {
      */
     @Transactional
     public String resetPassword(UserAccount account, String auditEntity, String targetId, String actorUserId) {
-        refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_UPDATE, auditEntity, targetId,
+        refuseSelf(account, actorUserId, AuditConstants.ACTION_UPDATE, auditEntity, targetId,
                 "Quản trị viên không được tự đặt lại mật khẩu của chính mình. Hãy dùng chức năng đổi mật khẩu.");
 
         String temporaryPassword = passwordGenerator.generate();
@@ -101,7 +102,7 @@ public class AccountAdministration {
         userRepository.save(account);
         loginAttempts.reset(account.getUserId());
         sessionService.endAllSessions(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_UPDATE, auditEntity, targetId,
+        audit.record(actorUserId, AuditConstants.ACTION_UPDATE, auditEntity, targetId,
                 AuditJson.object().put("action", "resetPassword").build());
         log.info("Password of account {} reset by user ID: {}", targetId, actorUserId);
         return temporaryPassword;
@@ -111,11 +112,11 @@ public class AccountAdministration {
     @Transactional
     public void resetMfa(UserAccount account, String auditEntity, String targetId, String reason,
                          String actorUserId) {
-        refuseSelf(account, actorUserId, AccountAuditRecorder.ACTION_RESET_MFA, auditEntity, targetId,
+        refuseSelf(account, actorUserId, AuditConstants.ACTION_RESET_MFA, auditEntity, targetId,
                 "Quy tắc an ninh: Quản trị viên không được phép tự đặt lại xác thực 2 bước cho chính mình. "
                         + "Thao tác này phải do một Quản trị viên khác thực hiện.");
         String justification = reason.strip();
-        if (justification.length() < MIN_MFA_RESET_REASON_LENGTH) {
+        if (justification.length() < AccountConstants.MIN_MFA_RESET_REASON_LENGTH) {
             throw new AppException(AccountErrorCode.REASON_TOO_SHORT);
         }
 
@@ -125,7 +126,7 @@ public class AccountAdministration {
         userRepository.save(account);
         recoveryCodeRepository.deleteByUser_UserId(account.getUserId());
         sessionService.endAllSessions(account.getUserId());
-        audit.record(actorUserId, AccountAuditRecorder.ACTION_RESET_MFA, auditEntity, targetId,
+        audit.record(actorUserId, AuditConstants.ACTION_RESET_MFA, auditEntity, targetId,
                 AuditJson.object().put("reason", justification).build());
         log.info("MFA of account {} reset by user ID: {}", targetId, actorUserId);
     }

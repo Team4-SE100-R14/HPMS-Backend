@@ -1,4 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.notification;
+
+import com.hpms.service.security.notification.impl.LoggingSecurityNotifier;
 
 /**
  * Outbound security alerts to the account owner (email/SMS). The channel is not wired yet;

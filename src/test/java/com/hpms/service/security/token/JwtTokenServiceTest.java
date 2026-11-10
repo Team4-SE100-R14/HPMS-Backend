@@ -1,6 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token;
 
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

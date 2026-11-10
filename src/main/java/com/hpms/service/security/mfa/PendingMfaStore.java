@@ -1,6 +1,8 @@
-package com.hpms.service.security;
+package com.hpms.service.security.mfa;
 
-import com.hpms.service.security.MfaSessionStore.PendingMfa;
+import com.hpms.service.security.mfa.MfaSessionStore.PendingMfa;
+import com.hpms.service.security.mfa.impl.InMemoryPendingMfaStore;
+import com.hpms.service.security.mfa.impl.RedisPendingMfaStore;
 
 import java.time.Instant;
 import java.util.Optional;

@@ -1,4 +1,5 @@
-package com.hpms.service.security.pii;
+package com.hpms.enums;
+
 
 /**
  * Patient/staff attributes protected at rest. The name is mixed into the blind index so the same

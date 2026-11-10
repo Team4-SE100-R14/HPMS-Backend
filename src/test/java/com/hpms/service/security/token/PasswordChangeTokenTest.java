@@ -1,11 +1,11 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token;
 
-import com.hpms.dto.response.AuthTokenResponse;
+import com.hpms.constant.AuthConstants;
+import com.hpms.dto.response.auth.AuthTokenResponse;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.SessionRepository;
-import com.hpms.service.IssuedTokens;
-import com.hpms.util.AuthConstants;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.service.auth.IssuedTokens;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

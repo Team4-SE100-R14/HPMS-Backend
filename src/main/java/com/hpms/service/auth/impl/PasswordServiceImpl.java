@@ -1,14 +1,15 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
+import com.hpms.constant.AuditConstants;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
 import com.hpms.exception.SystemErrorCode;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.PasswordService;
-import com.hpms.service.SessionService;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.LoginAttemptTracker;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.auth.PasswordService;
+import com.hpms.service.auth.SessionService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,8 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class PasswordServiceImpl implements PasswordService {
 
     private static final Logger log = LoggerFactory.getLogger(PasswordServiceImpl.class);
-
-    static final String ENTITY_PASSWORD_CHANGE = "auth.password.change";
 
     private final UserAccountRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -56,7 +55,7 @@ public class PasswordServiceImpl implements PasswordService {
 
         if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
             boolean nowLocked = loginAttempts.recordFailure(userId);
-            audit.recordRefusal(userId, AccountAuditRecorder.ACTION_UPDATE, ENTITY_PASSWORD_CHANGE, userId,
+            audit.recordRefusal(userId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PASSWORD_CHANGE, userId,
                     AuditJson.object().put("reason", "CURRENT_PASSWORD_INCORRECT").build());
             log.warn("Wrong current password while changing the password of user ID: {}", userId);
             throw new AppException(nowLocked ? AuthErrorCode.ACCOUNT_LOCKED : AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
@@ -70,7 +69,7 @@ public class PasswordServiceImpl implements PasswordService {
         userRepository.save(user);
         loginAttempts.reset(userId);
         sessionService.endAllSessions(userId);
-        audit.record(userId, AccountAuditRecorder.ACTION_UPDATE, ENTITY_PASSWORD_CHANGE, userId,
+        audit.record(userId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PASSWORD_CHANGE, userId,
                 AuditJson.object().put("action", "changePassword").build());
         log.info("Password changed by user ID: {}", userId);
     }

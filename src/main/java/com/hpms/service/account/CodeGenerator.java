@@ -1,6 +1,7 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
-import com.hpms.repository.CodeSequenceRepository;
+import com.hpms.constant.AccountConstants;
+import com.hpms.repository.auth.CodeSequenceRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -9,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
-import java.time.ZoneId;
 
 /**
  * Hands out identifiers of the form {@code PREFIX-YY-xxxx} (e.g. {@code NV-26-0001}): YY is the last two
@@ -22,9 +22,6 @@ import java.time.ZoneId;
  */
 @Service
 public class CodeGenerator {
-
-    /** The hospital's calendar decides when the year changes, not UTC. */
-    static final ZoneId HOSPITAL_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CodeSequenceRepository repository;
     private final TransactionTemplate newTransaction;
@@ -45,7 +42,7 @@ public class CodeGenerator {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public String next(String prefix) {
-        int year = clock.instant().atZone(HOSPITAL_ZONE).getYear() % 100;
+        int year = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).getYear() % 100;
         String key = "%s-%02d".formatted(prefix, year);
         ensureRowExists(key);
 

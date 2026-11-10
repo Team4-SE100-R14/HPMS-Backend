@@ -1,8 +1,8 @@
-package com.hpms.service;
+package com.hpms.service.auth;
 
-import com.hpms.dto.request.LoginRequest;
-import com.hpms.dto.response.LoginResponse;
-import com.hpms.dto.response.MfaSetupResponse;
+import com.hpms.dto.request.auth.LoginRequest;
+import com.hpms.dto.response.auth.LoginResponse;
+import com.hpms.dto.response.auth.MfaSetupResponse;
 
 /**
  * Login and multi-factor authentication.

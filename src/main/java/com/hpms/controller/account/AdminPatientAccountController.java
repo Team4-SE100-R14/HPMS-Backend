@@ -1,10 +1,10 @@
-package com.hpms.controller;
+package com.hpms.controller.account;
 
-import com.hpms.dto.request.AccountReasonRequest;
-import com.hpms.dto.response.BaseResponse;
-import com.hpms.dto.response.PatientAccountAdminResponse;
-import com.hpms.dto.response.PatientTemporaryPasswordResponse;
-import com.hpms.service.PatientAccountAdminService;
+import com.hpms.dto.request.account.AccountReasonRequest;
+import com.hpms.dto.response.account.PatientAccountAdminResponse;
+import com.hpms.dto.response.account.PatientTemporaryPasswordResponse;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.service.account.PatientAccountAdminService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;

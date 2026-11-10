@@ -1,4 +1,4 @@
-package com.hpms.dto.request;
+package com.hpms.dto.request.auth;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;

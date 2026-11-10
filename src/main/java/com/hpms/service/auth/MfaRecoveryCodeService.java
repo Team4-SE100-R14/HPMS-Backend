@@ -1,6 +1,6 @@
-package com.hpms.service;
+package com.hpms.service.auth;
 
-import com.hpms.dto.response.RecoveryCodesResponse;
+import com.hpms.dto.response.auth.RecoveryCodesResponse;
 
 /**
  * Replacing a user's MFA recovery codes (UC-AUTH-03).

@@ -1,4 +1,4 @@
-package com.hpms.service.security;
+package com.hpms.service.security.lockout;
 
 import com.hpms.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;

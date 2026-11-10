@@ -1,4 +1,5 @@
-package com.hpms.service;
+package com.hpms.service.auth;
+
 
 /**
  * Lifecycle of an authenticated session after login.

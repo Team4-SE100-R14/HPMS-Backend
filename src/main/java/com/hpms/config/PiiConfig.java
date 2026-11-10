@@ -1,8 +1,8 @@
 package com.hpms.config;
 
-import com.hpms.service.security.pii.AesGcmPiiCipher;
 import com.hpms.service.security.pii.PiiBlindIndex;
 import com.hpms.service.security.pii.PiiCipher;
+import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

@@ -1,8 +1,9 @@
-package com.hpms.service.security;
+package com.hpms.service.security.audit;
 
+import com.hpms.constant.AuditConstants;
 import com.hpms.entity.analytics.SystemAuditLog;
-import com.hpms.repository.SystemAuditLogRepository;
-import com.hpms.repository.UserAccountRepository;
+import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.repository.auth.UserAccountRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,17 +20,6 @@ import java.util.UUID;
 @Component
 public class AccountAuditRecorder {
 
-    public static final String ENTITY_STAFF_ACCOUNT = "staff_account";
-    public static final String ENTITY_PATIENT_ACCOUNT = "patient_account";
-
-    public static final String ACTION_ADD = "ADD";
-    public static final String ACTION_UPDATE = "UPDATE";
-    public static final String ACTION_LOCK = "LOCK";
-    public static final String ACTION_RESET_MFA = "RESET_MFA";
-
-    private static final String OUTCOME_SUCCESS = "SUCCESS";
-    private static final String OUTCOME_FAILURE = "FAILURE";
-
     private final SystemAuditLogRepository auditLogRepository;
     private final UserAccountRepository userAccountRepository;
     private final Clock clock;
@@ -44,12 +34,12 @@ public class AccountAuditRecorder {
 
     @Transactional
     public void record(String actorId, String action, String dataEntity, String targetId, String changeDiff) {
-        save(actorId, action, dataEntity, targetId, OUTCOME_SUCCESS, changeDiff);
+        save(actorId, action, dataEntity, targetId, AuditConstants.OUTCOME_SUCCESS, changeDiff);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordRefusal(String actorId, String action, String dataEntity, String targetId, String changeDiff) {
-        save(actorId, action, dataEntity, targetId, OUTCOME_FAILURE, changeDiff);
+        save(actorId, action, dataEntity, targetId, AuditConstants.OUTCOME_FAILURE, changeDiff);
     }
 
     private void save(String actorId, String action, String dataEntity, String targetId,

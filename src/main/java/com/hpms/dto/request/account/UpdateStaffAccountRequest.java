@@ -1,4 +1,4 @@
-package com.hpms.dto.request;
+package com.hpms.dto.request.account;
 
 import jakarta.validation.constraints.Past;
 import jakarta.validation.constraints.Pattern;

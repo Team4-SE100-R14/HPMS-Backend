@@ -1,5 +1,8 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token.impl;
 
+import com.hpms.constant.PropertyKeys;
+import com.hpms.constant.RedisKeys;
+import com.hpms.service.security.token.TokenRevocationStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,10 +25,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * an access token revoked during the outage keeps working until it expires (at most 15 minutes).
  */
 @Component
-@ConditionalOnProperty(name = "app.security.token-revocation-store", havingValue = "redis", matchIfMissing = true)
+@ConditionalOnProperty(name = PropertyKeys.TOKEN_REVOCATION_STORE, havingValue = PropertyKeys.STORE_REDIS, matchIfMissing = true)
 public class RedisTokenRevocationStore implements TokenRevocationStore {
-
-    static final String KEY_PREFIX = "hpms:revoked-session:";
 
     private static final Logger log = LoggerFactory.getLogger(RedisTokenRevocationStore.class);
     private static final Duration LOG_INTERVAL = Duration.ofSeconds(30);
@@ -45,7 +46,7 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
         if (ttlSeconds <= 0) {
             return;
         }
-        String key = KEY_PREFIX + sessionId;
+        String key = RedisKeys.REVOKED_SESSION + sessionId;
         try {
             // Never shorten an existing revocation.
             Long remaining = redis.getExpire(key, TimeUnit.SECONDS);
@@ -61,7 +62,7 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
     @Override
     public boolean isSessionRevoked(String sessionId) {
         try {
-            return Boolean.TRUE.equals(redis.hasKey(KEY_PREFIX + sessionId));
+            return Boolean.TRUE.equals(redis.hasKey(RedisKeys.REVOKED_SESSION + sessionId));
         } catch (RuntimeException e) {
             logUnavailable("lookup", e);
             return false;

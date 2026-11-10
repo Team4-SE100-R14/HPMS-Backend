@@ -1,18 +1,18 @@
-package com.hpms.service.impl;
+package com.hpms.service.patient.impl;
 
-import com.hpms.dto.response.UnmaskResponse;
+import com.hpms.dto.response.patient.UnmaskResponse;
 import com.hpms.entity.patient.Patient;
+import com.hpms.enums.PiiAccessFailureReason;
+import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
-import com.hpms.repository.ClinicalEncounterRepository;
-import com.hpms.repository.InpatientRecordRepository;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.PatientRepository;
-import com.hpms.service.security.pii.AesGcmPiiCipher;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
+import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.security.pii.PiiAccessAuditor;
-import com.hpms.service.security.pii.PiiAccessAuditor.FailureReason;
 import com.hpms.service.security.pii.PiiBlindIndex;
-import com.hpms.service.security.pii.PiiField;
 import com.hpms.service.security.pii.PiiProtector;
+import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -128,7 +128,7 @@ class PatientPiiServiceImplTest {
     void doctorWithoutRelationshipIsRefused() {
         assertCode(() -> service.unmask("usr_doctor", "DOCTOR", "pat_1", PiiField.CITIZEN_ID), "PAT_006");
 
-        verify(auditor).recordFailure("usr_doctor", "pat_1", PiiField.CITIZEN_ID, FailureReason.NOT_AUTHORIZED);
+        verify(auditor).recordFailure("usr_doctor", "pat_1", PiiField.CITIZEN_ID, PiiAccessFailureReason.NOT_AUTHORIZED);
         verify(auditor, never()).recordSuccess(anyString(), anyString(), any());
         verifyNoInteractions(patientRepository);
     }
@@ -149,7 +149,7 @@ class PatientPiiServiceImplTest {
     void otherRolesAreRefused(String role) {
         assertCode(() -> service.unmask("usr_x", role, "pat_1", PiiField.CITIZEN_ID), "PAT_006");
 
-        verify(auditor).recordFailure("usr_x", "pat_1", PiiField.CITIZEN_ID, FailureReason.NOT_AUTHORIZED);
+        verify(auditor).recordFailure("usr_x", "pat_1", PiiField.CITIZEN_ID, PiiAccessFailureReason.NOT_AUTHORIZED);
         verifyNoInteractions(patientRepository);
     }
 
@@ -158,7 +158,7 @@ class PatientPiiServiceImplTest {
     void missingRoleIsRefused() {
         assertCode(() -> service.unmask("usr_x", null, "pat_1", PiiField.CITIZEN_ID), "PAT_006");
 
-        verify(auditor).recordFailure("usr_x", "pat_1", PiiField.CITIZEN_ID, FailureReason.NOT_AUTHORIZED);
+        verify(auditor).recordFailure("usr_x", "pat_1", PiiField.CITIZEN_ID, PiiAccessFailureReason.NOT_AUTHORIZED);
     }
 
     @Test
@@ -177,7 +177,7 @@ class PatientPiiServiceImplTest {
 
         assertCode(() -> service.unmask("usr_rec", "RECEPTIONIST", "pat_missing", PiiField.CITIZEN_ID), "PAT_001");
 
-        verify(auditor).recordFailure("usr_rec", "pat_missing", PiiField.CITIZEN_ID, FailureReason.PATIENT_NOT_FOUND);
+        verify(auditor).recordFailure("usr_rec", "pat_missing", PiiField.CITIZEN_ID, PiiAccessFailureReason.PATIENT_NOT_FOUND);
     }
 
     @Test
@@ -187,7 +187,7 @@ class PatientPiiServiceImplTest {
 
         assertCode(() -> service.unmask("usr_rec", "RECEPTIONIST", "pat_1", PiiField.CITIZEN_ID), "PAT_007");
 
-        verify(auditor).recordFailure("usr_rec", "pat_1", PiiField.CITIZEN_ID, FailureReason.VALUE_NOT_SET);
+        verify(auditor).recordFailure("usr_rec", "pat_1", PiiField.CITIZEN_ID, PiiAccessFailureReason.VALUE_NOT_SET);
     }
 
     @Test
@@ -201,7 +201,7 @@ class PatientPiiServiceImplTest {
                     assertThat(e.getMessage()).doesNotContain("0901234567");
                 });
 
-        verify(auditor).recordFailure("usr_rec", "pat_1", PiiField.PHONE_NUMBER, FailureReason.DECRYPTION_FAILED);
+        verify(auditor).recordFailure("usr_rec", "pat_1", PiiField.PHONE_NUMBER, PiiAccessFailureReason.DECRYPTION_FAILED);
         verify(auditor, never()).recordSuccess(anyString(), anyString(), any());
     }
 

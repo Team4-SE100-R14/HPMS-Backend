@@ -1,4 +1,4 @@
-package com.hpms.dto.request;
+package com.hpms.dto.request.auth;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;

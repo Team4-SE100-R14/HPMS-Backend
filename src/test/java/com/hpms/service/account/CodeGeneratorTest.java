@@ -1,6 +1,6 @@
-package com.hpms.service;
+package com.hpms.service.account;
 
-import com.hpms.repository.CodeSequenceRepository;
+import com.hpms.repository.auth.CodeSequenceRepository;
 import com.hpms.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

@@ -1,4 +1,4 @@
-package com.hpms.repository;
+package com.hpms.repository.consultation;
 
 import com.hpms.entity.consultation.ClinicalEncounter;
 import org.springframework.data.jpa.repository.JpaRepository;

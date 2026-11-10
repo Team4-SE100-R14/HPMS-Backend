@@ -1,4 +1,4 @@
-package com.hpms.repository;
+package com.hpms.repository.auth;
 
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.UserAccount;

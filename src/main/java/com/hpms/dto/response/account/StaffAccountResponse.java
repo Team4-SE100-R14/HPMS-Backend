@@ -1,4 +1,4 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.account;
 
 import java.time.Instant;
 import java.time.LocalDate;

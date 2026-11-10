@@ -1,16 +1,19 @@
-package com.hpms.controller;
+package com.hpms.controller.account;
 
-import com.hpms.dto.request.AccountReasonRequest;
-import com.hpms.dto.request.CreateStaffAccountRequest;
-import com.hpms.dto.request.UpdateStaffAccountRequest;
-import com.hpms.dto.response.BaseResponse;
-import com.hpms.dto.response.PaginationMeta;
-import com.hpms.dto.response.StaffAccountCreatedResponse;
-import com.hpms.dto.response.StaffAccountResponse;
-import com.hpms.dto.response.TemporaryPasswordResponse;
+import com.hpms.constant.AccountConstants;
+import com.hpms.dto.request.account.AccountReasonRequest;
+import com.hpms.dto.request.account.CreateStaffAccountRequest;
+import com.hpms.dto.request.account.UpdateStaffAccountRequest;
+import com.hpms.dto.response.account.StaffAccountCreatedResponse;
+import com.hpms.dto.response.account.StaffAccountResponse;
+import com.hpms.dto.response.account.TemporaryPasswordResponse;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.dto.response.common.PaginationMeta;
+import com.hpms.enums.AccountStatus;
+import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
-import com.hpms.service.StaffAccountService;
+import com.hpms.service.account.StaffAccountService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,7 +32,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Set;
 
 /**
  * Staff account management for administrators. {@code SecurityConfig} restricts {@code /api/v1/admin/**} to the
@@ -39,10 +41,6 @@ import java.util.Set;
 @RequestMapping("/api/v1/admin/staff-accounts")
 public class AdminStaffAccountController {
 
-    private static final int MAX_PAGE_SIZE = 100;
-    private static final Set<String> STATUSES = Set.of("ACTIVE", "LOCKED");
-    private static final Set<String> ROLES =
-            Set.of("ADMIN", "DOCTOR", "NURSE", "PARACLINICAL_TECHNICIAN", "RECEPTIONIST");
 
     private final StaffAccountService staffAccountService;
 
@@ -68,15 +66,15 @@ public class AdminStaffAccountController {
             @RequestParam(name = "q", required = false) String text,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        if (role != null && !ROLES.contains(role)) {
+        if (role != null && !Role.isStaffRole(role)) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER, "Vai trò lọc không hợp lệ");
         }
-        if (status != null && !STATUSES.contains(status)) {
+        if (status != null && !AccountStatus.isValid(status)) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER, "Trạng thái lọc phải là ACTIVE hoặc LOCKED");
         }
-        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
+        if (page < 0 || size < 1 || size > AccountConstants.MAX_PAGE_SIZE) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
-                    "Trang phải từ 0 và kích thước trang từ 1 đến " + MAX_PAGE_SIZE);
+                    "Trang phải từ 0 và kích thước trang từ 1 đến " + AccountConstants.MAX_PAGE_SIZE);
         }
         Page<StaffAccountResponse> result = staffAccountService.list(
                 new StaffAccountService.Query(blankToNull(role), blankToNull(status), blankToNull(departmentCode),

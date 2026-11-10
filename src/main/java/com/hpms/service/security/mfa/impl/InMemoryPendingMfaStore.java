@@ -1,7 +1,9 @@
-package com.hpms.service.security;
+package com.hpms.service.security.mfa.impl;
 
-import com.hpms.service.security.MfaSessionStore.PendingMfa;
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.constant.PropertyKeys;
+import com.hpms.service.security.mfa.MfaSessionStore.PendingMfa;
+import com.hpms.service.security.mfa.PendingMfaStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * them.
  */
 @Component
-@ConditionalOnProperty(name = "app.security.mfa-session-store", havingValue = "memory")
+@ConditionalOnProperty(name = PropertyKeys.MFA_SESSION_STORE, havingValue = PropertyKeys.STORE_MEMORY)
 public class InMemoryPendingMfaStore implements PendingMfaStore {
 
     private static final int PURGE_THRESHOLD = 10_000;

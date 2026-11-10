@@ -1,4 +1,4 @@
-package com.hpms.service.security;
+package com.hpms.service.security.password;
 
 import com.hpms.util.PasswordPolicy;
 import org.junit.jupiter.api.DisplayName;

@@ -1,8 +1,12 @@
-package com.hpms.service.security;
+package com.hpms.service.security.lockout.impl;
 
+import com.hpms.constant.AuthConstants;
+import com.hpms.constant.PropertyKeys;
+import com.hpms.constant.RedisKeys;
 import com.hpms.exception.AccountErrorCode;
 import com.hpms.exception.AppException;
-import com.hpms.util.AuthConstants;
+import com.hpms.service.security.lockout.LoginAttemptStore;
+import com.hpms.service.security.ratelimit.impl.RedisAttemptLimiter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -29,11 +33,8 @@ import java.util.List;
  * cannot be reached the request is refused (service unavailable) instead of being let through uncounted.
  */
 @Component
-@ConditionalOnProperty(name = "app.security.login-attempt-store", havingValue = "redis", matchIfMissing = true)
+@ConditionalOnProperty(name = PropertyKeys.LOGIN_ATTEMPT_STORE, havingValue = PropertyKeys.STORE_REDIS, matchIfMissing = true)
 public class RedisLoginAttemptStore implements LoginAttemptStore {
-
-    static final String FAILURES_PREFIX = "hpms:login-failures:";
-    static final String LOCK_PREFIX = "hpms:login-lock:";
 
     /**
      * KEYS[1] failure counter, KEYS[2] lock; ARGV[1] failures that lock, ARGV[2] window in milliseconds.
@@ -59,7 +60,7 @@ public class RedisLoginAttemptStore implements LoginAttemptStore {
     @Override
     public boolean isLocked(String key) {
         try {
-            return Boolean.TRUE.equals(redis.hasKey(LOCK_PREFIX + key));
+            return Boolean.TRUE.equals(redis.hasKey(RedisKeys.LOGIN_LOCK + key));
         } catch (RuntimeException e) {
             throw unavailable("lookup", e);
         }
@@ -69,7 +70,7 @@ public class RedisLoginAttemptStore implements LoginAttemptStore {
     public boolean recordFailure(String key) {
         try {
             Long locked = redis.execute(RECORD_FAILURE,
-                    List.of(FAILURES_PREFIX + key, LOCK_PREFIX + key),
+                    List.of(RedisKeys.LOGIN_FAILURES + key, RedisKeys.LOGIN_LOCK + key),
                     String.valueOf(AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS),
                     String.valueOf(AuthConstants.LOCK_DURATION.toMillis()));
             return locked != null && locked == 1L;
@@ -81,7 +82,7 @@ public class RedisLoginAttemptStore implements LoginAttemptStore {
     @Override
     public void reset(String key) {
         try {
-            redis.delete(List.of(FAILURES_PREFIX + key, LOCK_PREFIX + key));
+            redis.delete(List.of(RedisKeys.LOGIN_FAILURES + key, RedisKeys.LOGIN_LOCK + key));
         } catch (RuntimeException e) {
             throw unavailable("reset", e);
         }

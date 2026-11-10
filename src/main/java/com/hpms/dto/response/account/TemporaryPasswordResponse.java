@@ -1,4 +1,5 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.account;
+
 
 /**
  * A new temporary password for a staff member, shown once. The user must replace it at the next login.

@@ -1,4 +1,4 @@
-package com.hpms.repository;
+package com.hpms.repository.patient;
 
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;

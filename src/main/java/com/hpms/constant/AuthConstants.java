@@ -1,4 +1,4 @@
-package com.hpms.util;
+package com.hpms.constant;
 
 import java.time.Duration;
 

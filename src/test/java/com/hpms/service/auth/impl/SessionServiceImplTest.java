@@ -1,16 +1,17 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
-import com.hpms.dto.response.AuthTokenResponse;
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.dto.response.auth.AuthTokenResponse;
 import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
-import com.hpms.repository.SessionRepository;
-import com.hpms.service.IssuedTokens;
-import com.hpms.service.security.AuthAuditRecorder;
-import com.hpms.service.security.SessionTokenIssuer;
-import com.hpms.service.security.TokenRevocationStore;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.service.auth.IssuedTokens;
+import com.hpms.service.security.audit.AuthAuditRecorder;
+import com.hpms.service.security.token.SessionTokenIssuer;
+import com.hpms.service.security.token.TokenRevocationStore;
 import com.hpms.support.MutableClock;
-import com.hpms.util.AuthConstants;
 import com.hpms.util.SecretTokenUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -125,8 +126,8 @@ class SessionServiceImplTest {
         Instant accessTokensExpireAt = clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
         verify(revocationStore).revokeSession("ses_1", accessTokensExpireAt);
         verify(revocationStore).revokeSession("ses_2", accessTokensExpireAt);
-        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT,
-                AuthAuditRecorder.ENTITY_REFRESH_REUSE, AuthAuditRecorder.OUTCOME_FAILURE);
+        verify(audit).record("usr_1", AuditConstants.ACTION_LOGOUT,
+                AuditConstants.ENTITY_REFRESH_REUSE, AuditConstants.OUTCOME_FAILURE);
         verify(tokenIssuer, never()).issue(any(), any());
     }
 
@@ -218,8 +219,8 @@ class SessionServiceImplTest {
         verify(revocationStore).revokeSession("ses_1", accessTokensExpireAt);
         verify(revocationStore, atLeastOnce()).revokeSession("ses_2", accessTokensExpireAt);
         verify(sessionRepository, never()).findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter(anyString(), any());
-        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_LOGOUT,
-                AuthAuditRecorder.OUTCOME_SUCCESS);
+        verify(audit).record("usr_1", AuditConstants.ACTION_LOGOUT, AuditConstants.ENTITY_LOGOUT,
+                AuditConstants.OUTCOME_SUCCESS);
     }
 
     @Test
@@ -238,8 +239,8 @@ class SessionServiceImplTest {
         verify(revocationStore, atLeastOnce()).revokeSession("ses_laptop", accessTokensExpireAt);
         verify(revocationStore).revokeSession("ses_phone", accessTokensExpireAt);
         verify(sessionRepository, never()).findByFamilyId(anyString());
-        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_LOGOUT_ALL,
-                AuthAuditRecorder.OUTCOME_SUCCESS);
+        verify(audit).record("usr_1", AuditConstants.ACTION_LOGOUT, AuditConstants.ENTITY_LOGOUT_ALL,
+                AuditConstants.OUTCOME_SUCCESS);
     }
 
     @Test
@@ -250,8 +251,8 @@ class SessionServiceImplTest {
         service.logout("usr_1", "ses_gone", false);
 
         verify(revocationStore).revokeSession("ses_gone", clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL));
-        verify(audit).record("usr_1", AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_LOGOUT,
-                AuthAuditRecorder.OUTCOME_SUCCESS);
+        verify(audit).record("usr_1", AuditConstants.ACTION_LOGOUT, AuditConstants.ENTITY_LOGOUT,
+                AuditConstants.OUTCOME_SUCCESS);
     }
 
     @Test

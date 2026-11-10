@@ -1,9 +1,9 @@
-package com.hpms.controller;
+package com.hpms.controller.account;
 
-import com.hpms.dto.request.RegisterPatientAccountRequest;
-import com.hpms.dto.response.BaseResponse;
-import com.hpms.dto.response.PatientAccountResponse;
-import com.hpms.service.PatientAccountService;
+import com.hpms.dto.request.account.RegisterPatientAccountRequest;
+import com.hpms.dto.response.account.PatientAccountResponse;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.service.account.PatientAccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;

@@ -1,7 +1,7 @@
-package com.hpms.service;
+package com.hpms.service.patient;
 
-import com.hpms.dto.response.UnmaskResponse;
-import com.hpms.service.security.pii.PiiField;
+import com.hpms.dto.response.patient.UnmaskResponse;
+import com.hpms.enums.PiiField;
 
 /**
  * Controlled access to the plaintext of masked patient identity data.

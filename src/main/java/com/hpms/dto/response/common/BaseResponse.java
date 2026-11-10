@@ -1,4 +1,4 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.common;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;

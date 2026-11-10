@@ -1,4 +1,5 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.account;
+
 
 /**
  * A new temporary password for a patient, shown once so the administrator can hand it over in person. The

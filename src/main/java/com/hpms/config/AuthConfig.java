@@ -1,9 +1,9 @@
 package com.hpms.config;
 
-import com.hpms.service.security.RevokedSessionValidator;
-import com.hpms.service.security.TokenRevocationStore;
+import com.hpms.constant.AuthConstants;
+import com.hpms.service.security.token.RevokedSessionValidator;
+import com.hpms.service.security.token.TokenRevocationStore;
 import com.hpms.util.AesGcmCipher;
-import com.hpms.util.AuthConstants;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;

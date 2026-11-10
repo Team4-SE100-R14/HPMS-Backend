@@ -1,14 +1,14 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
-import com.hpms.dto.response.RecoveryCodesResponse;
+import com.hpms.dto.response.auth.RecoveryCodesResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.LoginAttemptTracker;
-import com.hpms.service.security.SecurityNotifier;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
+import com.hpms.service.security.notification.SecurityNotifier;
 import com.hpms.support.MutableClock;
 import com.hpms.util.AesGcmCipher;
 import com.hpms.util.SecretTokenUtil;

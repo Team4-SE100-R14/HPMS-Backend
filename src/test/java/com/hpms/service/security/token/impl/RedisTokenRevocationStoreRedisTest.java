@@ -1,5 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.token.impl;
 
+import com.hpms.constant.RedisKeys;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -81,10 +82,10 @@ class RedisTokenRevocationStoreRedisTest {
 
         assertThat(store.isSessionRevoked(revoked)).isTrue();
         assertThat(store.isSessionRevoked(other)).isFalse();
-        Long ttl = template.getExpire(RedisTokenRevocationStore.KEY_PREFIX + revoked, TimeUnit.SECONDS);
+        Long ttl = template.getExpire(RedisKeys.REVOKED_SESSION + revoked, TimeUnit.SECONDS);
         assertThat(ttl).isBetween(800L, 901L);
 
-        template.delete(RedisTokenRevocationStore.KEY_PREFIX + revoked);
+        template.delete(RedisKeys.REVOKED_SESSION + revoked);
         assertThat(store.isSessionRevoked(revoked)).isFalse();
     }
 
@@ -113,9 +114,9 @@ class RedisTokenRevocationStoreRedisTest {
         store.revokeSession(sessionId, Instant.now().plus(Duration.ofMinutes(15)));
         store.revokeSession(sessionId, Instant.now().plusSeconds(30));
 
-        assertThat(template.getExpire(RedisTokenRevocationStore.KEY_PREFIX + sessionId, TimeUnit.SECONDS))
+        assertThat(template.getExpire(RedisKeys.REVOKED_SESSION + sessionId, TimeUnit.SECONDS))
                 .isGreaterThan(800L);
-        template.delete(RedisTokenRevocationStore.KEY_PREFIX + sessionId);
+        template.delete(RedisKeys.REVOKED_SESSION + sessionId);
     }
 
     @Test

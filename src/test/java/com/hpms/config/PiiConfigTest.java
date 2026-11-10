@@ -1,8 +1,8 @@
 package com.hpms.config;
 
+import com.hpms.enums.PiiField;
 import com.hpms.service.security.pii.PiiBlindIndex;
 import com.hpms.service.security.pii.PiiCipher;
-import com.hpms.service.security.pii.PiiField;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

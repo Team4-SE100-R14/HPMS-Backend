@@ -1,5 +1,7 @@
 package com.hpms.service.security.pii;
 
+import com.hpms.enums.PiiField;
+
 /**
  * Display masking required by REQ-ADM-05: keep the first 3 and last 3 digits, replace the rest
  * with {@code x} (CCCD {@code 079xxxxxx123}, phone {@code 090xxxx567}).

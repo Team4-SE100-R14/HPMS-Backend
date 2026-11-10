@@ -1,5 +1,6 @@
-package com.hpms.service.security;
+package com.hpms.service.security.ratelimit.impl;
 
+import com.hpms.constant.RedisKeys;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -79,9 +80,9 @@ class RedisAttemptLimiterRedisTest {
         assertThat(limiter.tryAcquire(key, 5, Duration.ofMinutes(15))).isFalse();
         assertThat(limiter.tryAcquire("it:" + UUID.randomUUID(), 5, Duration.ofMinutes(15))).isTrue();
 
-        Long ttl = template(working).getExpire(RedisAttemptLimiter.KEY_PREFIX + key, TimeUnit.SECONDS);
+        Long ttl = template(working).getExpire(RedisKeys.ATTEMPTS + key, TimeUnit.SECONDS);
         assertThat(ttl).isBetween(800L, 900L);
-        template(working).delete(RedisAttemptLimiter.KEY_PREFIX + key);
+        template(working).delete(RedisKeys.ATTEMPTS + key);
     }
 
     @Test

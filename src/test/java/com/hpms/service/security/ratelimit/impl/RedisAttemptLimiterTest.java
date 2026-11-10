@@ -1,4 +1,4 @@
-package com.hpms.service.security;
+package com.hpms.service.security.ratelimit.impl;
 
 import com.hpms.exception.AppException;
 import org.junit.jupiter.api.BeforeEach;

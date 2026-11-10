@@ -1,6 +1,7 @@
 package com.hpms.config;
 
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.enums.Role;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -71,11 +72,11 @@ public class SecurityConfig {
                         // 2b. MFA step: only the short-lived mfa_pending token is accepted
                         .requestMatchers("/api/v1/auth/mfa/**").hasAuthority(AuthConstants.AUTHORITY_MFA_PENDING)
                         // 3. Clinical encounters and vital telemetry (Doctor & Nurse roles)
-                        .requestMatchers("/api/v1/clinical/**").hasAnyRole("DOCTOR", "NURSE")
+                        .requestMatchers("/api/v1/clinical/**").hasAnyRole(Role.DOCTOR.name(), Role.NURSE.name())
                         // 4. Patient portal endpoints
-                        .requestMatchers("/api/v1/patient/**").hasRole("PATIENT")
+                        .requestMatchers("/api/v1/patient/**").hasRole(Role.PATIENT.name())
                         // 5. System administration endpoints
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasRole(Role.ADMIN.name())
                         // 6. Any other request requires a fully authenticated (post-MFA) access token
                         .anyRequest().hasAuthority(AuthConstants.AUTHORITY_ACCESS)
                 );

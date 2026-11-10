@@ -1,16 +1,17 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.AuthConstants;
 import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
-import com.hpms.repository.SessionRepository;
-import com.hpms.service.IssuedTokens;
-import com.hpms.service.SessionService;
-import com.hpms.service.security.AuthAuditRecorder;
-import com.hpms.service.security.SessionTokenIssuer;
-import com.hpms.service.security.TokenRevocationStore;
-import com.hpms.util.AuthConstants;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.service.auth.IssuedTokens;
+import com.hpms.service.auth.SessionService;
+import com.hpms.service.security.audit.AuthAuditRecorder;
+import com.hpms.service.security.token.SessionTokenIssuer;
+import com.hpms.service.security.token.TokenRevocationStore;
 import com.hpms.util.SecretTokenUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -100,9 +101,9 @@ public class SessionServiceImpl implements SessionService {
         // Covers the presented token even when its row is already gone.
         revocationStore.revokeSession(sessionId, now.plus(AuthConstants.ACCESS_TOKEN_TTL));
 
-        audit.record(userId, AuthAuditRecorder.ACTION_LOGOUT,
-                allDevices ? AuthAuditRecorder.ENTITY_LOGOUT_ALL : AuthAuditRecorder.ENTITY_LOGOUT,
-                AuthAuditRecorder.OUTCOME_SUCCESS);
+        audit.record(userId, AuditConstants.ACTION_LOGOUT,
+                allDevices ? AuditConstants.ENTITY_LOGOUT_ALL : AuditConstants.ENTITY_LOGOUT,
+                AuditConstants.OUTCOME_SUCCESS);
         log.info("Logout for user ID: {}, ended {} session(s), all devices: {}", userId, targets.size(), allDevices);
     }
 
@@ -124,8 +125,8 @@ public class SessionServiceImpl implements SessionService {
         revokeSessions(family, now);
 
         String userId = reused.getUser().getUserId();
-        audit.record(userId, AuthAuditRecorder.ACTION_LOGOUT, AuthAuditRecorder.ENTITY_REFRESH_REUSE,
-                AuthAuditRecorder.OUTCOME_FAILURE);
+        audit.record(userId, AuditConstants.ACTION_LOGOUT, AuditConstants.ENTITY_REFRESH_REUSE,
+                AuditConstants.OUTCOME_FAILURE);
         log.warn("Refresh token reuse detected, revoked {} session(s) of the family for user ID: {}",
                 family.size(), userId);
     }

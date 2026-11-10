@@ -1,9 +1,9 @@
-package com.hpms.controller;
+package com.hpms.controller.auth;
 
-import com.hpms.dto.request.RegenerateRecoveryCodesRequest;
-import com.hpms.dto.response.BaseResponse;
-import com.hpms.dto.response.RecoveryCodesResponse;
-import com.hpms.service.MfaRecoveryCodeService;
+import com.hpms.dto.request.auth.RegenerateRecoveryCodesRequest;
+import com.hpms.dto.response.auth.RecoveryCodesResponse;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.service.auth.MfaRecoveryCodeService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;

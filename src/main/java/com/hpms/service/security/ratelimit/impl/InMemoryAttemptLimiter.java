@@ -1,5 +1,7 @@
-package com.hpms.service.security;
+package com.hpms.service.security.ratelimit.impl;
 
+import com.hpms.constant.PropertyKeys;
+import com.hpms.service.security.ratelimit.AttemptLimiter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -14,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * nodes an attacker gets the limit once per node.
  */
 @Component
-@ConditionalOnProperty(name = "app.security.rate-limit-store", havingValue = "memory")
+@ConditionalOnProperty(name = PropertyKeys.RATE_LIMIT_STORE, havingValue = PropertyKeys.STORE_MEMORY)
 public class InMemoryAttemptLimiter implements AttemptLimiter {
 
     private static final int PURGE_THRESHOLD = 10_000;

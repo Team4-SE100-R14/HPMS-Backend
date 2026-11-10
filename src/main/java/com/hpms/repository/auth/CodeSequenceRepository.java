@@ -1,4 +1,4 @@
-package com.hpms.repository;
+package com.hpms.repository.auth;
 
 import com.hpms.entity.auth.CodeSequence;
 import org.springframework.data.jpa.repository.JpaRepository;

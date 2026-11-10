@@ -1,4 +1,4 @@
-package com.hpms.controller;
+package com.hpms.controller.account;
 
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.Department;
@@ -6,16 +6,16 @@ import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.repository.MedicalStaffRepository;
-import com.hpms.repository.MfaRecoveryCodeRepository;
-import com.hpms.repository.SessionRepository;
-import com.hpms.repository.StaffDepartmentRepository;
-import com.hpms.repository.SystemAuditLogRepository;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.security.JwtTokenService;
-import com.hpms.service.security.LoginAttemptTracker;
-import com.hpms.service.security.TokenRevocationStore;
+import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.auth.MfaRecoveryCodeRepository;
+import com.hpms.repository.auth.SessionRepository;
+import com.hpms.repository.auth.StaffDepartmentRepository;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
 import com.hpms.service.security.pii.PiiProtector;
+import com.hpms.service.security.token.JwtTokenService;
+import com.hpms.service.security.token.TokenRevocationStore;
 import com.hpms.util.PasswordPolicy;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
@@ -64,7 +64,7 @@ class AdminStaffAccountIntegrationTest {
     @Autowired private SessionRepository sessionRepository;
     @Autowired private MfaRecoveryCodeRepository recoveryCodeRepository;
     @Autowired private SystemAuditLogRepository auditLogRepository;
-    @Autowired private com.hpms.repository.DepartmentRepository departmentRepository;
+    @Autowired private com.hpms.repository.auth.DepartmentRepository departmentRepository;
 
     private record Admin(UserAccount user, String token) {
     }
@@ -114,7 +114,7 @@ class AdminStaffAccountIntegrationTest {
         assertThat(staff.getPhoneNumber()).isNotEqualTo(phone);
         assertThat(protector.reveal(staff.getPhoneNumber())).isEqualTo(phone);
         assertThat(protector.reveal(staff.getCitizenId())).isEqualTo(citizenId);
-        assertThat(staff.getPhoneNumberHash()).isEqualTo(protector.searchHash(com.hpms.service.security.pii.PiiField.PHONE_NUMBER, phone));
+        assertThat(staff.getPhoneNumberHash()).isEqualTo(protector.searchHash(com.hpms.enums.PiiField.PHONE_NUMBER, phone));
         assertThat(staff.getDepartment().getDepartmentCode()).isEqualTo(department);
         assertThat(staffDepartmentRepository.findByStaff_StaffIdIn(List.of(staffId))).hasSize(1);
 

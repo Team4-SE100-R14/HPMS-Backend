@@ -1,11 +1,11 @@
-package com.hpms.service.impl;
+package com.hpms.service.auth.impl;
 
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
-import com.hpms.repository.UserAccountRepository;
-import com.hpms.service.SessionService;
-import com.hpms.service.security.AccountAuditRecorder;
-import com.hpms.service.security.LoginAttemptTracker;
+import com.hpms.repository.auth.UserAccountRepository;
+import com.hpms.service.auth.SessionService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.lockout.LoginAttemptTracker;
 import com.hpms.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

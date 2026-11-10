@@ -1,10 +1,10 @@
-package com.hpms.controller;
+package com.hpms.controller.patient;
 
-import com.hpms.dto.request.UnmaskRequest;
-import com.hpms.dto.response.BaseResponse;
-import com.hpms.dto.response.UnmaskResponse;
-import com.hpms.service.PatientPiiService;
-import com.hpms.util.AuthConstants;
+import com.hpms.constant.AuthConstants;
+import com.hpms.dto.request.patient.UnmaskRequest;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.dto.response.patient.UnmaskResponse;
+import com.hpms.service.patient.PatientPiiService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;

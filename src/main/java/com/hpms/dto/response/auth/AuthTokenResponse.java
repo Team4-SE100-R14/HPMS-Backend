@@ -1,4 +1,4 @@
-package com.hpms.dto.response;
+package com.hpms.dto.response.auth;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
