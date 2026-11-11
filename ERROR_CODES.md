@@ -139,14 +139,17 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | Enum Name | Code | Message |
 |---|---|---|
 | PATIENT_NOT_FOUND | PAT_001 | Patient record not found (HTTP 404) |
-| CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Citizen ID is already registered |
+| CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Số CCCD đã được sử dụng cho bệnh nhân khác (HTTP 409; registration, UC-ADM-02) |
 | HEALTH_BOOKLET_NOT_FOUND | PAT_003 | Personal health booklet not found |
 | HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Health booklet already initialized for patient |
 | HEALTH_BOOKLET_LOCKED | PAT_005 | Health booklet is archived or locked for editing |
 | PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; every refusal is audited) |
 | PII_VALUE_NOT_SET | PAT_007 | The patient has no value for the requested attribute (HTTP 404) |
 | PII_DECRYPTION_FAILED | PAT_008 | The stored value could not be decrypted; deliberately generic, the cause is only in the server log and the audit trail (HTTP 500) |
-| INVALID_BLOOD_TYPE | PAT_006 | Invalid blood type provided |
+| INSURANCE_NUMBER_ALREADY_EXISTS | PAT_009 | Số thẻ BHYT đã được sử dụng cho bệnh nhân khác (HTTP 409) |
+| SEARCH_CRITERIA_INVALID | PAT_010 | Patient lookup must use exactly one of: CCCD, phone number, or full name with date of birth (HTTP 400) |
+| REGISTRATION_BUSY | PAT_011 | Registration failed after 3 attempts because the database was busy; the receptionist should retry shortly (HTTP 503) |
+| INVALID_BLOOD_TYPE | PAT_012 | Invalid blood type provided (planned, not yet in code) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

@@ -14,7 +14,7 @@ Backend/
 │   ├── controller/           → REST API controllers (@RestController), one sub-package per domain
 │   │   ├── auth/             → Login, MFA, refresh, logout, password, recovery codes
 │   │   ├── account/          → Staff and patient account management
-│   │   └── patient/          → Patient data (unmask)
+│   │   └── patient/          → Patient data (unmask) and front-desk intake (search, register)
 │   ├── dto/
 │   │   ├── request/          → Incoming request records with validation rules (auth/, account/, patient/)
 │   │   └── response/         → Outgoing response records (common/, auth/, account/, patient/)
