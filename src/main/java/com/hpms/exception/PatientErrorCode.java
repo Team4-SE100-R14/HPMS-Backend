@@ -8,6 +8,16 @@ import org.springframework.http.HttpStatus;
 public enum PatientErrorCode implements BaseErrorCode {
 
     PATIENT_NOT_FOUND("PAT_001", "Không tìm thấy hồ sơ bệnh nhân", HttpStatus.NOT_FOUND),
+    CITIZEN_ID_ALREADY_EXISTS("PAT_002",
+            "Số CCCD đã được sử dụng cho bệnh nhân khác", HttpStatus.CONFLICT),
+    INSURANCE_NUMBER_ALREADY_EXISTS("PAT_009",
+            "Số thẻ BHYT đã được sử dụng cho bệnh nhân khác", HttpStatus.CONFLICT),
+    SEARCH_CRITERIA_INVALID("PAT_010",
+            "Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh",
+            HttpStatus.BAD_REQUEST),
+    REGISTRATION_BUSY("PAT_011",
+            "Hệ thống đang bận do nhiều lượt đăng ký cùng lúc. Vui lòng thử lại sau ít phút.",
+            HttpStatus.SERVICE_UNAVAILABLE),
     PII_UNMASK_FORBIDDEN("PAT_006",
             "Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này.", HttpStatus.FORBIDDEN),
     PII_VALUE_NOT_SET("PAT_007", "Bệnh nhân chưa có giá trị cho thông tin này", HttpStatus.NOT_FOUND),
