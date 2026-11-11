@@ -50,7 +50,7 @@ public class Patient {
     @Column(name = "phone_number_masked", length = 20)
     private String phoneNumberMasked;
 
-    @Column(name = "address", nullable = false)
+    @Column(name = "address")
     private String address;
 
     @Column(name = "health_insurance_number", length = 500)
