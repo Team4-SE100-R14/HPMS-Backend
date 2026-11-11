@@ -37,11 +37,12 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
     List<PatientSearchRow> searchByPhoneNumberHash(@Param("hash") String hash, Pageable limit);
 
     /**
-     * Lookup by exact date of birth and a name fragment, ignoring case. {@code namePattern} is a
-     * {@code LIKE} pattern whose wildcards typed by the user were escaped with {@code !}.
+     * Lookup by exact date of birth and a name fragment, ignoring case and tone marks. {@code namePattern} is a
+     * {@code LIKE} pattern over {@code VietnameseText.toSearchForm}, whose wildcards typed by the user were
+     * escaped with {@code !}.
      */
     @Query(SEARCH_SELECT + "where p.dateOfBirth = :dateOfBirth "
-            + "and lower(p.fullName) like :namePattern escape '!' order by p.fullName, p.patientId")
+            + "and p.fullNameSearch like :namePattern escape '!' order by p.fullName, p.patientId")
     List<PatientSearchRow> searchByNameAndBirthDate(@Param("namePattern") String namePattern,
                                                     @Param("dateOfBirth") LocalDate dateOfBirth,
                                                     Pageable limit);

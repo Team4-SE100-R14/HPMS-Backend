@@ -285,6 +285,25 @@ class PatientIntakeIntegrationTest {
     }
 
     @Test
+    @DisplayName("A name typed without tone marks, in any case, finds the accented name")
+    void nameSearchIgnoresToneMarks() throws Exception {
+        String token = token("RECEPTIONIST");
+        register(token, registration(citizenId, phone)).andExpect(status().isCreated());
+        String suffix = name.substring("Nguyễn Văn ".length());
+
+        for (String typed : new String[] {"nguyen van " + suffix, "NGUYỄN VĂN " + suffix.toUpperCase(),
+                "Nguyên văn " + suffix, "van " + suffix, "  nguyen   van  " + suffix + " "}) {
+            search(token, "{\"fullName\":\"" + typed + "\",\"dateOfBirth\":\"" + BORN + "\"}")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].fullName").value(name));
+        }
+        // a different name still does not match
+        search(token, "{\"fullName\":\"tran\",\"dateOfBirth\":\"" + BORN.plusDays(1) + "\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
     @DisplayName("Nobody matching gives an empty list, not an error")
     void noMatchIsEmpty() throws Exception {
         search(token("RECEPTIONIST"), "{\"citizenId\":\"" + citizenId + "\"}")

@@ -5,6 +5,7 @@ import com.hpms.entity.auth.UserAccount;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
+import com.hpms.util.VietnameseText;
 
 /**
  * Patient master demographic profile.
@@ -24,6 +25,10 @@ public class Patient {
 
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;
+
+    /** Lower case, accent-free copy of {@code fullName} for searching; kept in step by {@link #updateSearchColumns()}. */
+    @Column(name = "full_name_search", length = 100)
+    private String fullNameSearch;
 
     @Column(name = "date_of_birth", nullable = false)
     private LocalDate dateOfBirth;
@@ -83,4 +88,10 @@ public class Patient {
     @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
+
+    @PrePersist
+    @PreUpdate
+    void updateSearchColumns() {
+        this.fullNameSearch = VietnameseText.toSearchForm(fullName);
+    }
 }

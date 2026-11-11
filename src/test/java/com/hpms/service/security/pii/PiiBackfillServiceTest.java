@@ -22,6 +22,7 @@ class PiiBackfillServiceTest {
     @Autowired private PiiProtector protector;
     @Autowired private PatientRepository patientRepository;
     @Autowired private MedicalStaffRepository staffRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private Patient plaintextPatient(String suffix) {
         return patientRepository.save(Patient.builder()
@@ -134,5 +135,22 @@ class PiiBackfillServiceTest {
         assertThat(after.getCitizenIdMasked()).isNull();
         assertThat(protector.reveal(after.getPhoneNumber())).isEqualTo("12345");
         assertThat(after.getPhoneNumberMasked()).isEqualTo("xxxxx");
+    }
+
+    @Test
+    @DisplayName("Should fill the accent-free name column of rows created before it existed")
+    void fillsNameSearchColumn() {
+        Patient seeded = patientRepository.save(Patient.builder()
+                .patientId("pat_" + digits()).fullName("Nguyễn Văn Đạt")
+                .dateOfBirth(LocalDate.of(1995, 7, 4)).gender("MALE").phoneNumber("0905000000")
+                .emergencyContactName("Sarah").emergencyContactPhone("0906000000").build());
+        // A row inserted by SQL (seed data) never went through the entity
+        jdbc.update("update patient set full_name_search = null where patient_id = ?", seeded.getPatientId());
+        assertThat(patientRepository.findById(seeded.getPatientId()).orElseThrow().getFullNameSearch()).isNull();
+
+        backfill.run();
+
+        assertThat(patientRepository.findById(seeded.getPatientId()).orElseThrow().getFullNameSearch())
+                .isEqualTo("nguyen van dat");
     }
 }

@@ -14,6 +14,7 @@ import com.hpms.service.patient.PatientSearchService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
+import com.hpms.util.VietnameseText;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -21,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Locale;
 
 @Service
 public class PatientSearchServiceImpl implements PatientSearchService {
@@ -95,10 +95,13 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                 : PatientSearchCriterion.INVALID;
     }
 
-    /** {@code %name%} in lower case, with the user's own {@code %}, {@code _} and escape characters made literal. */
+    /**
+     * {@code %name%} in the accent-free search form, with the user's own {@code %}, {@code _} and escape
+     * characters made literal.
+     */
     private static String likePattern(String name) {
         char escape = PatientConstants.LIKE_ESCAPE;
-        String literal = name.toLowerCase(Locale.ROOT)
+        String literal = VietnameseText.toSearchForm(name)
                 .replace(String.valueOf(escape), "" + escape + escape)
                 .replace("%", "" + escape + "%")
                 .replace("_", "" + escape + "_");

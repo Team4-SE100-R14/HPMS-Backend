@@ -6,6 +6,7 @@ import com.hpms.enums.PiiField;
 import com.hpms.exception.PiiDecryptionException;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.patient.PatientRepository;
+import com.hpms.util.VietnameseText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -22,7 +23,8 @@ import java.util.function.Consumer;
 
 /**
  * Brings rows written before PII protection existed (seed data, the receptionist migration) up to the
- * current format: plaintext becomes ciphertext, and the blind-index and masked columns are filled.
+ * current format: plaintext becomes ciphertext, and the blind-index and masked columns are filled. It also fills
+ * the accent-free name column used by patient lookup ({@code full_name_search}).
  *
  * <p>Idempotent: a value that already decrypts keeps its ciphertext, so running it again changes
  * nothing. A stored value that does not decrypt is taken to be plaintext, which is safe because real
@@ -106,6 +108,9 @@ public class PiiBackfillService {
             Resolved emergency = resolve(PiiField.EMERGENCY_CONTACT_PHONE, p.getEmergencyContactPhone());
             dirty |= update(p.getEmergencyContactPhone(), emergency.ciphertext(), p::setEmergencyContactPhone);
             dirty |= update(p.getEmergencyContactPhoneMasked(), emergency.masked(), p::setEmergencyContactPhoneMasked);
+
+            dirty |= update(p.getFullNameSearch(), VietnameseText.toSearchForm(p.getFullName()),
+                    p::setFullNameSearch);
 
             if (dirty) {
                 changed.add(p);

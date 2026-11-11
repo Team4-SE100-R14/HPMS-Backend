@@ -31,7 +31,7 @@ class DatabaseMigrationTest {
 
         assertThatNoException().isThrownBy(() -> {
             var result = flyway.migrate();
-            assertThat(result.migrationsExecuted).isEqualTo(16);
+            assertThat(result.migrationsExecuted).isEqualTo(17);
         });
 
         dataSource.destroy();
