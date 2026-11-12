@@ -7,18 +7,18 @@ import org.springframework.http.HttpStatus;
  */
 public enum SystemErrorCode implements BaseErrorCode {
 
-    INTERNAL_ERROR("SYS_001", "An unexpected internal error occurred", HttpStatus.INTERNAL_SERVER_ERROR),
-    VALIDATION_ERROR("SYS_002", "Validation failed", HttpStatus.BAD_REQUEST),
-    RESOURCE_NOT_FOUND("SYS_003", "Resource not found", HttpStatus.NOT_FOUND),
-    METHOD_NOT_ALLOWED("SYS_004", "HTTP method not supported", HttpStatus.METHOD_NOT_ALLOWED),
-    DATABASE_ERROR("SYS_005", "Database operation failed", HttpStatus.INTERNAL_SERVER_ERROR),
-    INVALID_PARAMETER("SYS_006", "Invalid parameter provided", HttpStatus.BAD_REQUEST),
-    RESOURCE_CONFLICT("SYS_007", "Resource conflict or duplicate entry", HttpStatus.CONFLICT),
-    UNAUTHORIZED("SYS_008", "Authentication required or invalid credentials", HttpStatus.UNAUTHORIZED),
-    FORBIDDEN("SYS_009", "Access denied: Insufficient permissions", HttpStatus.FORBIDDEN),
-    RATE_LIMIT_EXCEEDED("SYS_010", "Too many requests. Please slow down.", HttpStatus.TOO_MANY_REQUESTS),
-    MALFORMED_REQUEST("SYS_011", "Malformed or unreadable request payload", HttpStatus.BAD_REQUEST),
-    UNSUPPORTED_MEDIA_TYPE("SYS_012", "Unsupported media type", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    INTERNAL_ERROR("SYS_001", "Đã xảy ra lỗi hệ thống không mong muốn. Vui lòng thử lại sau.", HttpStatus.INTERNAL_SERVER_ERROR),
+    VALIDATION_ERROR("SYS_002", "Dữ liệu không hợp lệ", HttpStatus.BAD_REQUEST),
+    RESOURCE_NOT_FOUND("SYS_003", "Không tìm thấy tài nguyên", HttpStatus.NOT_FOUND),
+    METHOD_NOT_ALLOWED("SYS_004", "Phương thức HTTP không được hỗ trợ", HttpStatus.METHOD_NOT_ALLOWED),
+    DATABASE_ERROR("SYS_005", "Thao tác với cơ sở dữ liệu thất bại", HttpStatus.INTERNAL_SERVER_ERROR),
+    INVALID_PARAMETER("SYS_006", "Tham số không hợp lệ", HttpStatus.BAD_REQUEST),
+    RESOURCE_CONFLICT("SYS_007", "Dữ liệu xung đột hoặc đã tồn tại", HttpStatus.CONFLICT),
+    UNAUTHORIZED("SYS_008", "Cần đăng nhập hoặc thông tin đăng nhập không hợp lệ", HttpStatus.UNAUTHORIZED),
+    FORBIDDEN("SYS_009", "Bạn không có quyền thực hiện thao tác này", HttpStatus.FORBIDDEN),
+    RATE_LIMIT_EXCEEDED("SYS_010", "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.", HttpStatus.TOO_MANY_REQUESTS),
+    MALFORMED_REQUEST("SYS_011", "Nội dung yêu cầu sai định dạng hoặc không đọc được", HttpStatus.BAD_REQUEST),
+    UNSUPPORTED_MEDIA_TYPE("SYS_012", "Định dạng nội dung không được hỗ trợ", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
 
     private final String code;
     private final String message;

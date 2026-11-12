@@ -73,7 +73,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
   "status": 404,
   "success": false,
   "errorCode": "SYS_003",
-  "message": "Resource not found"
+  "message": "Không tìm thấy tài nguyên"
 }
 ```
 
@@ -83,130 +83,130 @@ HPMS uses a centralized, domain-driven error handling architecture:
 
 | Enum Name | Code | Message |
 |---|---|---|
-| INTERNAL_ERROR | SYS_001 | An unexpected internal error occurred |
-| VALIDATION_ERROR | SYS_002 | Validation failed |
-| RESOURCE_NOT_FOUND | SYS_003 | Resource not found |
-| METHOD_NOT_ALLOWED | SYS_004 | HTTP method not supported |
-| DATABASE_ERROR | SYS_005 | Database operation failed |
-| INVALID_PARAMETER | SYS_006 | Invalid parameter provided |
-| RESOURCE_CONFLICT | SYS_007 | Resource conflict or duplicate entry |
-| UNAUTHORIZED | SYS_008 | Authentication required or invalid credentials |
-| FORBIDDEN | SYS_009 | Access denied: Insufficient permissions |
-| RATE_LIMIT_EXCEEDED | SYS_010 | Too many requests. Please slow down. |
-| MALFORMED_REQUEST | SYS_011 | Malformed or unreadable request payload |
-| UNSUPPORTED_MEDIA_TYPE | SYS_012 | Unsupported media type |
+| INTERNAL_ERROR | SYS_001 | Đã xảy ra lỗi hệ thống không mong muốn. Vui lòng thử lại sau. |
+| VALIDATION_ERROR | SYS_002 | Dữ liệu không hợp lệ |
+| RESOURCE_NOT_FOUND | SYS_003 | Không tìm thấy tài nguyên |
+| METHOD_NOT_ALLOWED | SYS_004 | Phương thức HTTP không được hỗ trợ |
+| DATABASE_ERROR | SYS_005 | Thao tác với cơ sở dữ liệu thất bại |
+| INVALID_PARAMETER | SYS_006 | Tham số không hợp lệ |
+| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại |
+| UNAUTHORIZED | SYS_008 | Cần đăng nhập hoặc thông tin đăng nhập không hợp lệ |
+| FORBIDDEN | SYS_009 | Bạn không có quyền thực hiện thao tác này |
+| RATE_LIMIT_EXCEEDED | SYS_010 | Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau. |
+| MALFORMED_REQUEST | SYS_011 | Nội dung yêu cầu sai định dạng hoặc không đọc được |
+| UNSUPPORTED_MEDIA_TYPE | SYS_012 | Định dạng nội dung không được hỗ trợ |
 
 ## Authentication & MFA (`AuthErrorCode`)
 
 | Enum Name | Code | HTTP | Message |
 |---|---|---|---|
-| INVALID_CREDENTIALS | AUTH_001 | 401 | Thông tin đăng nhập không hợp lệ (same for wrong password and unknown username) |
-| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (5 wrong passwords, 15 minutes) |
+| INVALID_CREDENTIALS | AUTH_001 | 401 | Thông tin đăng nhập không hợp lệ (cùng một thông báo cho sai mật khẩu và tên đăng nhập không tồn tại) |
+| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (sai 5 lần, khóa 15 phút) |
 | ACCOUNT_DISABLED | AUTH_003 | 403 | Tài khoản đã bị vô hiệu hóa |
-| MFA_SESSION_INVALID | AUTH_004 | 401 | MFA-pending session is missing, expired (10 min) or was cancelled |
+| MFA_SESSION_INVALID | AUTH_004 | 401 | Phiên xác thực không hợp lệ hoặc đã hết hạn (10 phút). Vui lòng đăng nhập lại. |
 | MFA_CODE_INVALID | AUTH_005 | 401 | Mã xác thực không hợp lệ hoặc đã hết hạn |
-| MFA_ATTEMPTS_EXCEEDED | AUTH_006 | 401 | Nhập sai mã xác thực quá 3 lần; the MFA-pending session is cancelled |
-| MFA_ALREADY_ENROLLED | AUTH_007 | 409 | Account has already completed MFA setup |
-| MFA_NOT_ENROLLED | AUTH_008 | 409 | Account has not completed MFA setup |
-| MFA_SETUP_NOT_STARTED | AUTH_009 | 400 | `/mfa/setup` was not called, or the temporary secret expired |
+| MFA_ATTEMPTS_EXCEEDED | AUTH_006 | 401 | Nhập sai mã xác thực quá 3 lần; phiên chờ xác thực bị hủy |
+| MFA_ALREADY_ENROLLED | AUTH_007 | 409 | Tài khoản đã thiết lập xác thực 2 bước |
+| MFA_NOT_ENROLLED | AUTH_008 | 409 | Tài khoản chưa thiết lập xác thực 2 bước |
+| MFA_SETUP_NOT_STARTED | AUTH_009 | 400 | Chưa khởi tạo thiết lập xác thực 2 bước hoặc phiên thiết lập đã hết hạn |
 | RECOVERY_CODE_INVALID | AUTH_010 | 401 | Mã khôi phục không hợp lệ hoặc đã dùng hết |
-| REFRESH_TOKEN_INVALID | AUTH_011 | 401 | Refresh token missing, unknown, expired, revoked or already rotated (reuse revokes the whole token family); the reason is never disclosed |
-| CURRENT_PASSWORD_INCORRECT | AUTH_012 | 400 | The current password given to change-password is wrong (repeated failures lock the account like failed logins, AUTH_002) |
-| NEW_PASSWORD_UNCHANGED | AUTH_013 | 400 | The new password equals the current one |
+| REFRESH_TOKEN_INVALID | AUTH_011 | 401 | Phiên đăng nhập không hợp lệ hoặc đã hết hạn: refresh token thiếu, không tồn tại, hết hạn, bị thu hồi hoặc đã được xoay (dùng lại sẽ thu hồi cả chuỗi token); lý do không bao giờ được trả về |
+| CURRENT_PASSWORD_INCORRECT | AUTH_012 | 400 | Mật khẩu hiện tại không đúng (nhập sai nhiều lần sẽ khóa tài khoản như đăng nhập sai, AUTH_002) |
+| NEW_PASSWORD_UNCHANGED | AUTH_013 | 400 | Mật khẩu mới phải khác mật khẩu hiện tại |
 
 ## Account Management (`AccountErrorCode`)
 
 | Enum Name | Code | HTTP | Message |
 |---|---|---|---|
 | STAFF_NOT_FOUND | ACC_001 | 404 | Không tìm thấy nhân viên |
-| PHONE_ALREADY_USED | ACC_002 | 409 | Phone number already belongs to another staff member (found through the blind index) |
-| CITIZEN_ID_ALREADY_USED | ACC_003 | 409 | Citizen id already belongs to another staff member |
-| ROLE_NOT_ALLOWED | ACC_004 | 400 | Only DOCTOR, NURSE, PARACLINICAL_TECHNICIAN and RECEPTIONIST accounts can be created |
-| DEPARTMENT_NOT_FOUND | ACC_005 | 400 | A department code does not exist or is inactive |
-| SELF_MANAGEMENT_FORBIDDEN | ACC_006 | 403 | An administrator cannot lock, reset the password of, or reset the MFA of their own account; the refusal is audited |
+| PHONE_ALREADY_USED | ACC_002 | 409 | Số điện thoại đã được sử dụng bởi nhân viên khác (kiểm tra bằng blind index) |
+| CITIZEN_ID_ALREADY_USED | ACC_003 | 409 | Số CCCD đã được sử dụng bởi nhân viên khác |
+| ROLE_NOT_ALLOWED | ACC_004 | 400 | Vai trò không hợp lệ: chỉ được tạo Bác sĩ, Điều dưỡng, Kỹ thuật viên cận lâm sàng hoặc Nhân viên tiếp đón |
+| DEPARTMENT_NOT_FOUND | ACC_005 | 400 | Khoa/phòng không tồn tại hoặc đã ngừng hoạt động |
+| SELF_MANAGEMENT_FORBIDDEN | ACC_006 | 403 | Quản trị viên không được tự khóa, đặt lại mật khẩu hay đặt lại MFA trên chính tài khoản của mình; lần từ chối được ghi nhật ký |
 | ACCOUNT_ALREADY_LOCKED | ACC_007 | 409 | Tài khoản đã bị khoá |
 | ACCOUNT_NOT_LOCKED | ACC_008 | 409 | Tài khoản không ở trạng thái bị khoá |
-| STAFF_HAS_NO_ACCOUNT | ACC_009 | 409 | The staff profile has no login account |
-| NOTHING_TO_UPDATE | ACC_010 | 400 | An update request with no changeable field |
-| REASON_TOO_SHORT | ACC_011 | 400 | The MFA reset justification is shorter than 10 characters |
-| REGISTRATION_REJECTED | ACC_012 | 422 | Patient self-registration: the code, citizen id or date of birth does not match a record, or the record already has an account. One answer for every case, so nothing can be learned from it |
-| TOO_MANY_ATTEMPTS | ACC_013 | 429 | Too many self-registration attempts for the patient code or from the address |
-| PATIENT_HAS_NO_ACCOUNT | ACC_015 | 409 | The patient record exists but the patient has not opened a login yet, so there is nothing to lock or reset |
-| RATE_LIMITER_UNAVAILABLE | ACC_014 | 503 | The attempt counter (Redis) cannot be reached, so the request is refused instead of going unchecked |
+| STAFF_HAS_NO_ACCOUNT | ACC_009 | 409 | Nhân viên chưa có tài khoản đăng nhập |
+| NOTHING_TO_UPDATE | ACC_010 | 400 | Không có thông tin nào cần cập nhật |
+| REASON_TOO_SHORT | ACC_011 | 400 | Lý do giải trình phải có độ dài tối thiểu 10 ký tự |
+| REGISTRATION_REJECTED | ACC_012 | 422 | Đăng ký tài khoản bệnh nhân: mã bệnh nhân, số CCCD hoặc ngày sinh không khớp hồ sơ, hoặc hồ sơ đã có tài khoản; cùng một thông báo cho mọi trường hợp |
+| TOO_MANY_ATTEMPTS | ACC_013 | 429 | Bạn đã thử quá nhiều lần theo mã bệnh nhân hoặc theo địa chỉ. Vui lòng thử lại sau. |
+| PATIENT_HAS_NO_ACCOUNT | ACC_015 | 409 | Bệnh nhân chưa có tài khoản đăng nhập nên không có gì để khóa hay đặt lại |
+| RATE_LIMITER_UNAVAILABLE | ACC_014 | 503 | Hệ thống tạm thời không thể xử lý yêu cầu này (bộ đếm số lần thử trên Redis không truy cập được nên yêu cầu bị từ chối thay vì để không kiểm soát) |
 
 ## Patient & Health Booklet (`PatientErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| PATIENT_NOT_FOUND | PAT_001 | Patient record not found (HTTP 404) |
-| CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Số CCCD đã được sử dụng cho bệnh nhân khác (HTTP 409; registration, UC-ADM-02) |
-| HEALTH_BOOKLET_NOT_FOUND | PAT_003 | Personal health booklet not found |
-| HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Health booklet already initialized for patient |
-| HEALTH_BOOKLET_LOCKED | PAT_005 | Health booklet is archived or locked for editing |
-| PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; every refusal is audited) |
-| PII_VALUE_NOT_SET | PAT_007 | The patient has no value for the requested attribute (HTTP 404) |
-| PII_DECRYPTION_FAILED | PAT_008 | The stored value could not be decrypted; deliberately generic, the cause is only in the server log and the audit trail (HTTP 500) |
+| PATIENT_NOT_FOUND | PAT_001 | Không tìm thấy hồ sơ bệnh nhân |
+| CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Số CCCD đã được sử dụng cho bệnh nhân khác (HTTP 409; đăng ký bệnh nhân, UC-ADM-02) |
+| HEALTH_BOOKLET_NOT_FOUND | PAT_003 | Không tìm thấy sổ sức khỏe cá nhân |
+| HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Sổ sức khỏe đã được khởi tạo cho bệnh nhân này |
+| HEALTH_BOOKLET_LOCKED | PAT_005 | Sổ sức khỏe đã được lưu trữ hoặc bị khóa, không thể chỉnh sửa |
+| PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; mọi lần từ chối đều được ghi nhật ký) |
+| PII_VALUE_NOT_SET | PAT_007 | Bệnh nhân chưa có giá trị cho thông tin này (HTTP 404) |
+| PII_DECRYPTION_FAILED | PAT_008 | Không thể hiển thị thông tin lúc này. Vui lòng thử lại sau hoặc liên hệ Quản trị viên (HTTP 500; cố ý để chung chung, nguyên nhân chỉ có trong log máy chủ và nhật ký kiểm toán) |
 | INSURANCE_NUMBER_ALREADY_EXISTS | PAT_009 | Số thẻ BHYT đã được sử dụng cho bệnh nhân khác (HTTP 409) |
-| SEARCH_CRITERIA_INVALID | PAT_010 | Patient lookup must use exactly one of: CCCD, phone number, or full name with date of birth (HTTP 400) |
-| REGISTRATION_BUSY | PAT_011 | Registration failed after 3 attempts because the database was busy; the receptionist should retry shortly (HTTP 503) |
-| INVALID_BLOOD_TYPE | PAT_012 | Invalid blood type provided (planned, not yet in code) |
+| SEARCH_CRITERIA_INVALID | PAT_010 | Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh (HTTP 400) |
+| REGISTRATION_BUSY | PAT_011 | Hệ thống đang bận do nhiều lượt đăng ký cùng lúc. Vui lòng thử lại sau ít phút (HTTP 503; đã thử 3 lần) |
+| INVALID_BLOOD_TYPE | PAT_012 | Nhóm máu không hợp lệ (dự kiến, chưa có trong code) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ENCOUNTER_NOT_FOUND | CLI_001 | Clinical consultation encounter not found |
-| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Clinical encounter has already been completed and locked |
-| INVALID_ICD10_CODE | CLI_003 | Invalid ICD-10 diagnostic code provided |
-| DOCTOR_NOT_ASSIGNED | CLI_004 | Attending physician is not assigned to this encounter |
-| DIAGNOSIS_REQUIRED | CLI_005 | Clinical diagnosis is required before closing encounter |
+| ENCOUNTER_NOT_FOUND | CLI_001 | Không tìm thấy lượt khám |
+| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Lượt khám đã hoàn tất và bị khóa |
+| INVALID_ICD10_CODE | CLI_003 | Mã chẩn đoán ICD-10 không hợp lệ |
+| DOCTOR_NOT_ASSIGNED | CLI_004 | Bác sĩ điều trị chưa được phân công cho lượt khám này |
+| DIAGNOSIS_REQUIRED | CLI_005 | Cần có chẩn đoán lâm sàng trước khi đóng lượt khám |
 
 ## Vital Signs Telemetry (`VitalSignErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| VITAL_SIGN_NOT_FOUND | VIT_001 | Vital sign record not found |
-| PHYSIOLOGICAL_VALUE_OUT_OF_BOUNDS | VIT_002 | Physiological value is outside humanly possible limits |
-| DEVICE_NOT_RECOGNIZED | VIT_003 | Telemetry monitor device is not paired or recognized |
-| SPO2_VALUE_INVALID | VIT_004 | SpO2 oxygen saturation percentage must be between 0 and 100 |
-| BLOOD_PRESSURE_INVALID | VIT_005 | Systolic pressure must be greater than diastolic pressure |
+| VITAL_SIGN_NOT_FOUND | VIT_001 | Không tìm thấy bản ghi sinh hiệu |
+| PHYSIOLOGICAL_VALUE_OUT_OF_BOUNDS | VIT_002 | Giá trị sinh lý nằm ngoài giới hạn có thể có ở người |
+| DEVICE_NOT_RECOGNIZED | VIT_003 | Thiết bị theo dõi chưa được ghép đôi hoặc không được nhận diện |
+| SPO2_VALUE_INVALID | VIT_004 | Độ bão hòa oxy SpO2 phải nằm trong khoảng từ 0 đến 100 |
+| BLOOD_PRESSURE_INVALID | VIT_005 | Huyết áp tâm thu phải lớn hơn huyết áp tâm trương |
 
 ## Emergency Alert Engine (`AlertErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ALERT_NOT_FOUND | ALT_001 | Emergency medical alert not found |
-| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Emergency alert has already been acknowledged |
-| ALERT_ALREADY_RESOLVED | ALT_003 | Emergency alert is already marked resolved |
-| CRITICAL_LEVEL_INVALID | ALT_004 | Invalid emergency triage severity level |
+| ALERT_NOT_FOUND | ALT_001 | Không tìm thấy cảnh báo y tế khẩn cấp |
+| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Cảnh báo khẩn cấp đã được tiếp nhận |
+| ALERT_ALREADY_RESOLVED | ALT_003 | Cảnh báo khẩn cấp đã được đánh dấu xử lý xong |
+| CRITICAL_LEVEL_INVALID | ALT_004 | Mức độ nghiêm trọng của cảnh báo khẩn cấp không hợp lệ |
 
 ## Appointment Booking (`AppointmentErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| APPOINTMENT_NOT_FOUND | APPT_001 | Appointment booking not found |
-| SLOT_UNAVAILABLE | APPT_002 | Selected appointment time slot is already fully booked |
-| BOOKING_WINDOW_INVALID | APPT_003 | Appointment date is outside permissible scheduling window |
-| APPOINTMENT_ALREADY_CHECKED_IN | APPT_004 | Patient has already checked in for this appointment |
-| CHECK_IN_WINDOW_EXPIRED | APPT_005 | Appointment check-in grace period has expired |
-| CANCELLATION_DEADLINE_PASSED | APPT_006 | Appointment cancellation deadline has passed |
-| PATIENT_DOUBLE_BOOKING | APPT_007 | Patient already has an appointment booked for this time slot |
+| APPOINTMENT_NOT_FOUND | APPT_001 | Không tìm thấy lịch hẹn |
+| SLOT_UNAVAILABLE | APPT_002 | Khung giờ đã chọn đã kín lịch |
+| BOOKING_WINDOW_INVALID | APPT_003 | Ngày hẹn nằm ngoài khoảng thời gian cho phép đặt lịch |
+| APPOINTMENT_ALREADY_CHECKED_IN | APPT_004 | Bệnh nhân đã check-in cho lịch hẹn này |
+| CHECK_IN_WINDOW_EXPIRED | APPT_005 | Đã quá thời gian cho phép check-in |
+| CANCELLATION_DEADLINE_PASSED | APPT_006 | Đã quá hạn hủy lịch hẹn |
+| PATIENT_DOUBLE_BOOKING | APPT_007 | Bệnh nhân đã có lịch hẹn trong khung giờ này |
 
 ## Prescription & Pharmacy (`PrescriptionErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| PRESCRIPTION_NOT_FOUND | RX_001 | Medical prescription not found |
-| DRUG_ALLERGY_CONTRAINDICATION | RX_002 | Drug-allergy contraindication detected for patient |
-| DRUG_INTERACTION_CONFLICT | RX_003 | Dangerous drug-drug interaction conflict detected |
-| DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Prescribed medication dosage exceeds safe clinical threshold |
-| PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Prescription has already been dispensed by pharmacy and cannot be altered |
+| PRESCRIPTION_NOT_FOUND | RX_001 | Không tìm thấy đơn thuốc |
+| DRUG_ALLERGY_CONTRAINDICATION | RX_002 | Phát hiện chống chỉ định do dị ứng thuốc của bệnh nhân |
+| DRUG_INTERACTION_CONFLICT | RX_003 | Phát hiện tương tác thuốc nguy hiểm |
+| DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Liều thuốc kê vượt ngưỡng an toàn lâm sàng |
+| PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Đơn thuốc đã được cấp phát và không thể thay đổi |
 
 ## Laboratory & Paraclinical (`LabErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| LAB_ORDER_NOT_FOUND | LAB_001 | Paraclinical lab order not found |
-| LAB_ORDER_ALREADY_PROCESSED | LAB_002 | Paraclinical test order has already been processed |
-| INVALID_TEST_PANEL | LAB_003 | Unrecognized diagnostic test panel |
-| LAB_RESULT_VALUE_INVALID | LAB_004 | Lab result value format is invalid for metric type |
+| LAB_ORDER_NOT_FOUND | LAB_001 | Không tìm thấy phiếu chỉ định cận lâm sàng |
+| LAB_ORDER_ALREADY_PROCESSED | LAB_002 | Phiếu chỉ định cận lâm sàng đã được xử lý |
+| INVALID_TEST_PANEL | LAB_003 | Gói xét nghiệm không được nhận diện |
+| LAB_RESULT_VALUE_INVALID | LAB_004 | Định dạng kết quả xét nghiệm không hợp lệ cho loại chỉ số này |

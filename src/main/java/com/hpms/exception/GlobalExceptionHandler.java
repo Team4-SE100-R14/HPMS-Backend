@@ -46,7 +46,7 @@ public class GlobalExceptionHandler {
         log.warn("Access denied: {}", ex.getMessage());
         BaseResponse<Object> response = BaseResponse.error(
                 HttpStatus.FORBIDDEN.value(),
-                "Access denied: Insufficient permissions to access this resource",
+                SystemErrorCode.FORBIDDEN.message(),
                 SystemErrorCode.FORBIDDEN.code()
         );
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
@@ -57,7 +57,7 @@ public class GlobalExceptionHandler {
         log.warn("Authentication required: {}", ex.getMessage());
         BaseResponse<Object> response = BaseResponse.error(
                 HttpStatus.UNAUTHORIZED.value(),
-                "Unauthorized: Authentication required",
+                SystemErrorCode.UNAUTHORIZED.message(),
                 SystemErrorCode.UNAUTHORIZED.code()
         );
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
@@ -67,7 +67,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<BaseResponse<Map<String, String>>> handleValidationException(MethodArgumentNotValidException ex) {
         Map<String, String> errors = new HashMap<>();
         for (FieldError error : ex.getBindingResult().getFieldErrors()) {
-            errors.put(error.getField(), error.getDefaultMessage() != null ? error.getDefaultMessage() : "Invalid value");
+            errors.put(error.getField(), error.getDefaultMessage() != null ? error.getDefaultMessage() : "Giá trị không hợp lệ");
         }
         String firstMessage = errors.values().stream().findFirst().orElse(SystemErrorCode.VALIDATION_ERROR.message());
         log.warn("Validation failed: {}", errors);
@@ -85,7 +85,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<BaseResponse<Map<String, String>>> handleBindException(BindException ex) {
         Map<String, String> errors = new HashMap<>();
         for (FieldError error : ex.getBindingResult().getFieldErrors()) {
-            errors.put(error.getField(), error.getDefaultMessage() != null ? error.getDefaultMessage() : "Invalid value");
+            errors.put(error.getField(), error.getDefaultMessage() != null ? error.getDefaultMessage() : "Giá trị không hợp lệ");
         }
         String firstMessage = errors.values().stream().findFirst().orElse(SystemErrorCode.VALIDATION_ERROR.message());
         log.warn("Binding failed: {}", errors);
