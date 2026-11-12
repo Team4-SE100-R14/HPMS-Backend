@@ -35,7 +35,7 @@ fi
 
 # 4. Retrieve database credentials and environment coordinates from AWS SSM Parameter Store
 echo "[ApplicationStart] Fetching database coordinates and credentials from AWS SSM..."
-DB_HOST="${RDS_HOST:-hpms-prod-postgres.clucys0s28fk.ap-southeast-2.rds.amazonaws.com}"
+DB_HOST=$(aws ssm get-parameter --name "/hpms/prod/db/host" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${RDS_HOST:-hpms-prod-postgres.clucys0s28fk.ap-southeast-2.rds.amazonaws.com}")
 DB_PORT="${RDS_PORT:-5432}"
 DB_NAME="${RDS_DB:-hpms}"
 DB_USER="${RDS_USER:-hpms_admin}"
@@ -43,6 +43,13 @@ DB_URL="jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require"
 
 DB_PASSWORD=$(aws ssm get-parameter --name "/hpms/prod/db/password" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION")
 JWT_SECRET=$(aws ssm get-parameter --name "/hpms/prod/jwt/secret" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
+
+# Additional Auth & Security Parameters from SSM
+MFA_ENCRYPTION_KEY=$(aws ssm get-parameter --name "/hpms/prod/auth/mfa_encryption_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
+COOKIE_SECURE=$(aws ssm get-parameter --name "/hpms/prod/auth/cookie_secure" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "false")
+PII_ENCRYPTION_KEY=$(aws ssm get-parameter --name "/hpms/prod/pii/encryption_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
+PII_BLIND_INDEX_KEY=$(aws ssm get-parameter --name "/hpms/prod/pii/blind_index_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
+REDIS_HOST=$(aws ssm get-parameter --name "/hpms/prod/redis/host" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "10.0.2.133")
 
 # 5. Fast back-to-back container swap
 echo "[ApplicationStart] Image ready on disk. Swapping $CONTAINER_NAME container..."
@@ -63,6 +70,11 @@ docker run -d \
   -e DB_USERNAME="$DB_USER" \
   -e DB_PASSWORD="$DB_PASSWORD" \
   -e JWT_SECRET="$JWT_SECRET" \
+  -e MFA_ENCRYPTION_KEY="$MFA_ENCRYPTION_KEY" \
+  -e COOKIE_SECURE="$COOKIE_SECURE" \
+  -e PII_ENCRYPTION_KEY="$PII_ENCRYPTION_KEY" \
+  -e PII_BLIND_INDEX_KEY="$PII_BLIND_INDEX_KEY" \
+  -e REDIS_HOST="$REDIS_HOST" \
   "$TARGET_IMAGE"
 
 # 6. Clean up dangling images AFTER new container is running (preserves layer cache during pull)
