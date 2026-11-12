@@ -19,7 +19,7 @@ This repository is the backend service for the **Hospital & Patient Management S
 
 ## Tech Stack
 
-- **Language & Runtime**: Java 17+ (Java 25 LTS compatible).
+- **Language & Runtime**: Java 25 (LTS).
 - **Framework**: Spring Boot 4.x / 3.x (Spring Web MVC, Spring Boot Actuator).
 - **Build Tool**: Apache Maven (`mvn` / `mvnw`).
 - **Containerization**: Docker & Docker Compose.

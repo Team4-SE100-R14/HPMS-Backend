@@ -15,7 +15,7 @@ When reporting a bug, include a short description of the issue, the steps to rep
 ## Local Development Setup
 
 1. **Prerequisites**:
-   - Install **Java 17+** (Java 25 LTS compatible). Verify with `java -version`.
+   - Install **Java 25** (LTS). Verify with `java -version`.
    - Install **Apache Maven (3.9+)** or use the included Maven Wrapper (`./mvnw` / `mvnw.cmd`).
    - (Optional) Install **Docker** and **Docker Compose** for containerized workflows.
    - (Optional) Install **Make** for running `make up` and `make down`.
