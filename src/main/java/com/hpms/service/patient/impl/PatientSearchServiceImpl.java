@@ -2,15 +2,19 @@ package com.hpms.service.patient.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.PatientConstants;
+import com.hpms.constant.PiiConstants;
 import com.hpms.dto.request.patient.SearchPatientRequest;
+import com.hpms.dto.response.patient.PatientDetailResponse;
 import com.hpms.dto.response.patient.PatientSummaryResponse;
 import com.hpms.enums.PatientSearchCriterion;
 import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
+import com.hpms.repository.patient.PatientDetailRow;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.repository.patient.PatientSearchRow;
 import com.hpms.service.patient.PatientSearchService;
+import com.hpms.service.patient.cache.PatientDetailCache;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
@@ -33,12 +37,14 @@ public class PatientSearchServiceImpl implements PatientSearchService {
     private final PatientRepository patientRepository;
     private final PiiProtector protector;
     private final AccountAuditRecorder audit;
+    private final PatientDetailCache detailCache;
 
     public PatientSearchServiceImpl(PatientRepository patientRepository, PiiProtector protector,
-                                    AccountAuditRecorder audit) {
+                                    AccountAuditRecorder audit, PatientDetailCache detailCache) {
         this.patientRepository = patientRepository;
         this.protector = protector;
         this.audit = audit;
+        this.detailCache = detailCache;
     }
 
     /**
@@ -76,6 +82,35 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                         .put("resultCount", String.valueOf(rows.size()))
                         .build());
         return rows.stream().map(PatientSearchServiceImpl::toResponse).toList();
+    }
+
+    /** Not read-only for the same reason as {@link #search}: the audit entry is written in this transaction. */
+    @Override
+    @Transactional
+    public PatientDetailResponse getDetail(String patientId, String actorUserId) {
+        String auditTarget = patientId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
+                ? patientId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : patientId;
+
+        PatientDetailResponse cached = detailCache.get(patientId).orElse(null);
+        PatientDetailResponse detail = cached != null ? cached : loadAndCache(patientId, actorUserId, auditTarget);
+
+        audit.record(actorUserId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT, auditTarget,
+                AuditJson.object().put("source", cached != null ? "cache" : "database").build());
+        return detail;
+    }
+
+    private PatientDetailResponse loadAndCache(String patientId, String actorUserId, String auditTarget) {
+        PatientDetailRow row = patientRepository.findDetailByPatientId(patientId).orElse(null);
+        if (row == null) {
+            audit.recordRefusal(actorUserId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT, auditTarget,
+                    AuditJson.object().put("reason", "not_found").build());
+            throw new AppException(PatientErrorCode.PATIENT_NOT_FOUND);
+        }
+        PatientDetailResponse detail = new PatientDetailResponse(row.patientId(), row.healthRecordId(),
+                row.fullName(), row.dateOfBirth(), row.gender(), row.citizenIdMasked(), row.phoneNumberMasked(),
+                row.emergencyContactName(), row.emergencyContactPhoneMasked(), row.registrationDate());
+        detailCache.put(detail);
+        return detail;
     }
 
     private static PatientSearchCriterion criterionOf(String citizenId, String phoneNumber,

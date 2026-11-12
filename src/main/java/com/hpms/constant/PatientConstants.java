@@ -1,9 +1,17 @@
 package com.hpms.constant;
 
+import java.time.Duration;
+
 /**
  * Policy values for patient intake (UC-ADM-01 lookup, UC-ADM-02 registration).
  */
 public final class PatientConstants {
+
+    /**
+     * How long a patient's display-masked detail stays cached. Nothing edits a patient yet, so this bounds how
+     * stale a cached copy can get; whatever starts editing patients must also evict the entry.
+     */
+    public static final Duration DETAIL_CACHE_TTL = Duration.ofMinutes(5);
 
     private PatientConstants() {
     }

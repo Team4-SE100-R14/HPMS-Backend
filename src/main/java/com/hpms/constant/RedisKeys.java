@@ -21,4 +21,6 @@ public final class RedisKeys {
     public static final String MFA_SESSION = ROOT + "mfa-session:";
     /** Sessions whose access tokens must no longer be accepted. */
     public static final String REVOKED_SESSION = ROOT + "revoked-session:";
+    /** Display-masked patient detail cached by the front-desk lookup (cache-aside). */
+    public static final String PATIENT_DETAIL = ROOT + "patient-detail:";
 }

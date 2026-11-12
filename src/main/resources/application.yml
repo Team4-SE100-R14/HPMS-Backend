@@ -58,6 +58,13 @@ app:
       backfill-on-startup: ${PII_BACKFILL_ON_STARTUP:false}
 
 # -------------------------------------------------------------------
+# Caches
+# -------------------------------------------------------------------
+  cache:
+    # Where the display-masked patient detail is cached (cache-aside): redis (shared by all nodes) or memory (single node).
+    patient-detail-store: ${PATIENT_DETAIL_CACHE_STORE:redis}
+
+# -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration
 # -------------------------------------------------------------------
 cors:

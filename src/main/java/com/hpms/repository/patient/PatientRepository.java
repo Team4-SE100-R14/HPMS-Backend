@@ -46,4 +46,11 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
     List<PatientSearchRow> searchByNameAndBirthDate(@Param("namePattern") String namePattern,
                                                     @Param("dateOfBirth") LocalDate dateOfBirth,
                                                     Pageable limit);
+
+    /** Display data of one patient for the detail view; empty when the code is unknown. */
+    @Query("select new com.hpms.repository.patient.PatientDetailRow("
+            + "p.patientId, h.recordId, p.fullName, p.dateOfBirth, p.gender, p.citizenIdMasked, "
+            + "p.phoneNumberMasked, p.emergencyContactName, p.emergencyContactPhoneMasked, p.registrationDate) "
+            + "from Patient p left join HealthRecord h on h.patient = p where p.patientId = :patientId")
+    Optional<PatientDetailRow> findDetailByPatientId(@Param("patientId") String patientId);
 }

@@ -1,6 +1,7 @@
 package com.hpms.service.patient;
 
 import com.hpms.dto.request.patient.SearchPatientRequest;
+import com.hpms.dto.response.patient.PatientDetailResponse;
 import com.hpms.dto.response.patient.PatientSummaryResponse;
 
 import java.util.List;
@@ -18,4 +19,13 @@ public interface PatientSearchService {
      *         empty when nobody matches
      */
     List<PatientSummaryResponse> search(SearchPatientRequest request, String actorUserId);
+
+    /**
+     * One patient with display-masked identity values, served from the cache when it holds a copy and read from the
+     * database otherwise (cache-aside). The cache never skips the audit: every call, hit or miss, is recorded.
+     *
+     * @throws com.hpms.exception.AppException {@code PAT_001} when the code is unknown (not cached, audited as a
+     *                                         refusal)
+     */
+    PatientDetailResponse getDetail(String patientId, String actorUserId);
 }
