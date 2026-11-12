@@ -31,23 +31,42 @@ public class Patient {
     @Column(name = "gender", nullable = false, length = 10)
     private String gender;
 
-    @Column(name = "citizen_id", length = 500, unique = true)
+    // PII columns hold ciphertext; *_hash are HMAC blind indexes, *_masked are display values.
+    @Column(name = "citizen_id", length = 500)
     private String citizenId;
+
+    @Column(name = "citizen_id_hash", length = 64)
+    private String citizenIdHash;
+
+    @Column(name = "citizen_id_masked", length = 20)
+    private String citizenIdMasked;
 
     @Column(name = "phone_number", nullable = false, length = 500)
     private String phoneNumber;
 
+    @Column(name = "phone_number_hash", length = 64)
+    private String phoneNumberHash;
+
+    @Column(name = "phone_number_masked", length = 20)
+    private String phoneNumberMasked;
+
     @Column(name = "address", nullable = false)
     private String address;
 
-    @Column(name = "health_insurance_number", length = 500, unique = true)
+    @Column(name = "health_insurance_number", length = 500)
     private String healthInsuranceNumber;
+
+    @Column(name = "health_insurance_number_hash", length = 64)
+    private String healthInsuranceNumberHash;
 
     @Column(name = "emergency_contact_name", nullable = false, length = 100)
     private String emergencyContactName;
 
     @Column(name = "emergency_contact_phone", nullable = false, length = 500)
     private String emergencyContactPhone;
+
+    @Column(name = "emergency_contact_phone_masked", length = 20)
+    private String emergencyContactPhoneMasked;
 
     @Builder.Default
     @Column(name = "registration_date", nullable = false)

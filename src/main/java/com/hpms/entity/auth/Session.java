@@ -39,4 +39,12 @@ public class Session {
 
     @Column(name = "revoke_at")
     private Instant revokeAt;
+
+    /** Token family shared by every session rotated from one login; {@code null} means the id is the family. */
+    @Column(name = "family_id", length = 50)
+    private String familyId;
+
+    /** Set when a refresh replaced this session; presenting a rotated session again signals token reuse. */
+    @Column(name = "rotated_at")
+    private Instant rotatedAt;
 }

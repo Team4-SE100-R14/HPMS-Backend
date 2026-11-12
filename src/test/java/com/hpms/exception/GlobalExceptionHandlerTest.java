@@ -1,7 +1,7 @@
 package com.hpms.exception;
 
-import com.hpms.dto.response.BaseResponse;
-import com.hpms.dto.response.PaginationMeta;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.dto.response.common.PaginationMeta;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

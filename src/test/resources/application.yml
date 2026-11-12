@@ -11,3 +11,18 @@ spring:
   flyway:
     enabled: false
 
+app:
+  security:
+    # jwt-secret, mfa-encryption-key and the pii keys are generated per test run by
+    # com.hpms.support.TestSecretsInitializer (see META-INF/spring.factories): no keys in the repository.
+    cookie-secure: true
+    # Tests run without a Redis server.
+    token-revocation-store: memory
+    rate-limit-store: memory
+    login-attempt-store: memory
+    mfa-session-store: memory
+
+management:
+  health:
+    redis:
+      enabled: false

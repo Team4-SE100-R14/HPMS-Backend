@@ -96,15 +96,56 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | MALFORMED_REQUEST | SYS_011 | Malformed or unreadable request payload |
 | UNSUPPORTED_MEDIA_TYPE | SYS_012 | Unsupported media type |
 
+## Authentication & MFA (`AuthErrorCode`)
+
+| Enum Name | Code | HTTP | Message |
+|---|---|---|---|
+| INVALID_CREDENTIALS | AUTH_001 | 401 | Thông tin đăng nhập không hợp lệ (same for wrong password and unknown username) |
+| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (5 wrong passwords, 15 minutes) |
+| ACCOUNT_DISABLED | AUTH_003 | 403 | Tài khoản đã bị vô hiệu hóa |
+| MFA_SESSION_INVALID | AUTH_004 | 401 | MFA-pending session is missing, expired (10 min) or was cancelled |
+| MFA_CODE_INVALID | AUTH_005 | 401 | Mã xác thực không hợp lệ hoặc đã hết hạn |
+| MFA_ATTEMPTS_EXCEEDED | AUTH_006 | 401 | Nhập sai mã xác thực quá 3 lần; the MFA-pending session is cancelled |
+| MFA_ALREADY_ENROLLED | AUTH_007 | 409 | Account has already completed MFA setup |
+| MFA_NOT_ENROLLED | AUTH_008 | 409 | Account has not completed MFA setup |
+| MFA_SETUP_NOT_STARTED | AUTH_009 | 400 | `/mfa/setup` was not called, or the temporary secret expired |
+| RECOVERY_CODE_INVALID | AUTH_010 | 401 | Mã khôi phục không hợp lệ hoặc đã dùng hết |
+| REFRESH_TOKEN_INVALID | AUTH_011 | 401 | Refresh token missing, unknown, expired, revoked or already rotated (reuse revokes the whole token family); the reason is never disclosed |
+| CURRENT_PASSWORD_INCORRECT | AUTH_012 | 400 | The current password given to change-password is wrong (repeated failures lock the account like failed logins, AUTH_002) |
+| NEW_PASSWORD_UNCHANGED | AUTH_013 | 400 | The new password equals the current one |
+
+## Account Management (`AccountErrorCode`)
+
+| Enum Name | Code | HTTP | Message |
+|---|---|---|---|
+| STAFF_NOT_FOUND | ACC_001 | 404 | Không tìm thấy nhân viên |
+| PHONE_ALREADY_USED | ACC_002 | 409 | Phone number already belongs to another staff member (found through the blind index) |
+| CITIZEN_ID_ALREADY_USED | ACC_003 | 409 | Citizen id already belongs to another staff member |
+| ROLE_NOT_ALLOWED | ACC_004 | 400 | Only DOCTOR, NURSE, PARACLINICAL_TECHNICIAN and RECEPTIONIST accounts can be created |
+| DEPARTMENT_NOT_FOUND | ACC_005 | 400 | A department code does not exist or is inactive |
+| SELF_MANAGEMENT_FORBIDDEN | ACC_006 | 403 | An administrator cannot lock, reset the password of, or reset the MFA of their own account; the refusal is audited |
+| ACCOUNT_ALREADY_LOCKED | ACC_007 | 409 | Tài khoản đã bị khoá |
+| ACCOUNT_NOT_LOCKED | ACC_008 | 409 | Tài khoản không ở trạng thái bị khoá |
+| STAFF_HAS_NO_ACCOUNT | ACC_009 | 409 | The staff profile has no login account |
+| NOTHING_TO_UPDATE | ACC_010 | 400 | An update request with no changeable field |
+| REASON_TOO_SHORT | ACC_011 | 400 | The MFA reset justification is shorter than 10 characters |
+| REGISTRATION_REJECTED | ACC_012 | 422 | Patient self-registration: the code, citizen id or date of birth does not match a record, or the record already has an account. One answer for every case, so nothing can be learned from it |
+| TOO_MANY_ATTEMPTS | ACC_013 | 429 | Too many self-registration attempts for the patient code or from the address |
+| PATIENT_HAS_NO_ACCOUNT | ACC_015 | 409 | The patient record exists but the patient has not opened a login yet, so there is nothing to lock or reset |
+| RATE_LIMITER_UNAVAILABLE | ACC_014 | 503 | The attempt counter (Redis) cannot be reached, so the request is refused instead of going unchecked |
+
 ## Patient & Health Booklet (`PatientErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| PATIENT_NOT_FOUND | PAT_001 | Patient record not found |
+| PATIENT_NOT_FOUND | PAT_001 | Patient record not found (HTTP 404) |
 | CITIZEN_ID_ALREADY_EXISTS | PAT_002 | Citizen ID is already registered |
 | HEALTH_BOOKLET_NOT_FOUND | PAT_003 | Personal health booklet not found |
 | HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Health booklet already initialized for patient |
 | HEALTH_BOOKLET_LOCKED | PAT_005 | Health booklet is archived or locked for editing |
+| PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; every refusal is audited) |
+| PII_VALUE_NOT_SET | PAT_007 | The patient has no value for the requested attribute (HTTP 404) |
+| PII_DECRYPTION_FAILED | PAT_008 | The stored value could not be decrypted; deliberately generic, the cause is only in the server log and the audit trail (HTTP 500) |
 | INVALID_BLOOD_TYPE | PAT_006 | Invalid blood type provided |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
