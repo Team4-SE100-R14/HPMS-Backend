@@ -1,5 +1,6 @@
-package com.hpms.controller.account;
+package com.hpms.integration.account;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
@@ -21,11 +22,8 @@ import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -48,11 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Staff account management end to end over HTTP (H2, full Spring context): real tokens, real PII protection,
  * real sessions and real audit rows.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class AdminStaffAccountIntegrationTest {
-
-    @Autowired private MockMvc mockMvc;
+class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private PiiProtector protector;
     @Autowired private PasswordEncoder passwordEncoder;

@@ -1,5 +1,6 @@
-package com.hpms.controller.account;
+package com.hpms.integration.account;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
@@ -16,10 +17,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -41,14 +39,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Administrators looking after patients' logins, end to end over HTTP: the patient opens an account and signs in
  * for real, the administrator locks it or resets a credential, and the effect on the patient is checked.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class AdminPatientAccountIntegrationTest {
+class AdminPatientAccountIntegrationTest extends AbstractIntegrationTest {
 
     private static final LocalDate DATE_OF_BIRTH = LocalDate.of(1995, 7, 4);
     private static final String PASSWORD = "Patient#Pass123";
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private PiiProtector protector;
     @Autowired private PatientRepository patientRepository;

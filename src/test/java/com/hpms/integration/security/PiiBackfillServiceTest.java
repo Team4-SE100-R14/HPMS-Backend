@@ -1,5 +1,8 @@
-package com.hpms.service.security.pii;
+package com.hpms.integration.security;
 
+import com.hpms.integration.AbstractIntegrationTest;
+import com.hpms.service.security.pii.PiiBackfillService;
+import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.patient.Patient;
 import com.hpms.enums.PiiField;
@@ -8,15 +11,13 @@ import com.hpms.repository.patient.PatientRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
-class PiiBackfillServiceTest {
+class PiiBackfillServiceTest extends AbstractIntegrationTest {
 
     @Autowired private PiiBackfillService backfill;
     @Autowired private PiiProtector protector;

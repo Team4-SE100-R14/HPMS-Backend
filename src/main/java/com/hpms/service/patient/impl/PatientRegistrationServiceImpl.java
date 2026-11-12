@@ -98,7 +98,7 @@ public class PatientRegistrationServiceImpl implements PatientRegistrationServic
         String patientId = codeGenerator.next(PatientConstants.PATIENT_CODE_PREFIX);
         Patient patient = patientRepository.saveAndFlush(Patient.builder()
                 .patientId(patientId)
-                .fullName(request.fullName().strip().replaceAll("\\s+", " "))
+                .fullName(TextUtil.collapseWhitespace(request.fullName()))
                 .dateOfBirth(request.dateOfBirth())
                 .gender(request.gender())
                 .citizenId(citizenId.ciphertext()).citizenIdHash(citizenId.hash())

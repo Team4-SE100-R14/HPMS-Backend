@@ -1,5 +1,6 @@
-package com.hpms.controller.auth;
+package com.hpms.integration.auth;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.repository.auth.DepartmentRepository;
@@ -11,10 +12,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -35,13 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The temporary-password lifecycle through the real HTTP endpoints: an administrator creates an account, the
  * user signs in (password, MFA enrolment), is held to changing the password, and then signs in normally.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class PasswordChangeIntegrationTest {
+class PasswordChangeIntegrationTest extends AbstractIntegrationTest {
 
     private static final String NEW_PASSWORD = "Brand#New456";
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private UserAccountRepository userRepository;
     @Autowired private DepartmentRepository departmentRepository;

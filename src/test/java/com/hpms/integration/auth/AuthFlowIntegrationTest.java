@@ -1,5 +1,6 @@
-package com.hpms.controller.auth;
+package com.hpms.integration.auth;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.Session;
@@ -21,10 +22,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -49,15 +47,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * End-to-end login flow (H2, full Spring context) against accounts that use the same BCrypt hash
  * and password as the development seed ({@code db/seed/02_seed_role_accounts.sql}).
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class AuthFlowIntegrationTest {
+class AuthFlowIntegrationTest extends AbstractIntegrationTest {
 
     /** BCrypt hash of the seed password "Password@123" (see db/seed/README.md). */
     private static final String SEED_HASH = "$2a$10$p/pL5zuIfQxh81CgOjFDqO4rmzMHRZj.gHzWnofFITPvg8tYJ7Zo.";
     private static final String SEED_PASSWORD = "Password@123";
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private UserAccountRepository userRepository;
     @Autowired private MedicalStaffRepository medicalStaffRepository;
     @Autowired private PatientRepository patientRepository;

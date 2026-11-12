@@ -1,5 +1,6 @@
-package com.hpms.controller.auth;
+package com.hpms.integration.auth;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.repository.analytics.SystemAuditLogRepository;
@@ -13,10 +14,7 @@ import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -31,15 +29,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Through the real filter chain, controller, service and (H2) database. */
-@SpringBootTest
-@AutoConfigureMockMvc
-class MfaRecoveryCodeIntegrationTest {
+class MfaRecoveryCodeIntegrationTest extends AbstractIntegrationTest {
 
     private static final String SEED_HASH = "$2a$10$p/pL5zuIfQxh81CgOjFDqO4rmzMHRZj.gHzWnofFITPvg8tYJ7Zo.";
     private static final String PASSWORD = "Password@123";
     private static final String URL = "/api/v1/auth/mfa/recovery-codes/regenerate";
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private UserAccountRepository userRepository;
     @Autowired private MfaRecoveryCodeRepository recoveryCodeRepository;
     @Autowired private SystemAuditLogRepository auditLogRepository;

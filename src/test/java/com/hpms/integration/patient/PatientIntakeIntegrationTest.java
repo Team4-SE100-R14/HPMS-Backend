@@ -1,5 +1,6 @@
-package com.hpms.controller.patient;
+package com.hpms.integration.patient;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.dto.request.patient.RegisterPatientRequest;
 import com.hpms.dto.response.patient.PatientRegisteredResponse;
 import com.hpms.entity.analytics.SystemAuditLog;
@@ -16,10 +17,7 @@ import com.hpms.service.security.token.JwtTokenService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDate;
@@ -43,9 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * real tokens, real PII encryption and real audit rows. The citizen-ID and insurance UNIQUE constraints exist only
  * in the Flyway schema, so races on them are covered by the PostgreSQL run, not here.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class PatientIntakeIntegrationTest {
+class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
 
     private static final String CODE_PATTERN = "^BN-\\d{2}-\\d{4,}$";
     private static final String RECORD_PATTERN = "^HSSK-\\d{2}-\\d{4,}$";
@@ -56,8 +52,6 @@ class PatientIntakeIntegrationTest {
     private final String phone = "090" + digits(7);
     private final String emergencyPhone = "091" + digits(7);
     private final String name = "Nguyễn Văn " + UUID.randomUUID().toString().replaceAll("[^a-f]", "").substring(0, 6);
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private PiiProtector protector;
     @Autowired private PatientRepository patientRepository;
@@ -65,7 +59,6 @@ class PatientIntakeIntegrationTest {
     @Autowired private UserAccountRepository userRepository;
     @Autowired private SystemAuditLogRepository auditLogRepository;
     @Autowired private PatientRegistrationService registrationService;
-    @Autowired private org.springframework.core.env.Environment environment;
 
     // ------------------------------------------------------------------
     // Registration
@@ -222,9 +215,6 @@ class PatientIntakeIntegrationTest {
     @Test
     @DisplayName("Racing registrations with one citizen ID: one wins, the rest get the duplicate error")
     void raceOnSameCitizenIdHasOneWinner() throws Exception {
-        // The UNIQUE constraint that settles the race exists only in the Flyway schema (PostgreSQL run)
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                environment.getProperty("spring.flyway.enabled", Boolean.class, false));
         int threads = 6;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CountDownLatch start = new CountDownLatch(1);
