@@ -9,18 +9,19 @@ This document describes the testing strategy, frameworks, and best practices for
 We adopt a layered testing approach to ensure high test coverage and fast feedback loops (*vòng lặp phản hồi nhanh*):
 
 ```
-       /  End-to-End Tests  \       (@SpringBootTest - Full Context)
-      /   Controller Tests   \      (@WebMvcTest - Slice testing)
-     /    Repository Tests    \     (@DataJpaTest - DB Queries & Constraints)
-    /        Unit Tests        \    (JUnit 5 + Mockito - Service logic)
+       /  Integration Tests  \      (@SpringBootTest + Testcontainers: real PostgreSQL and Redis)
+      /   Controller Slices   \     (@WebMvcTest: routing, JSON, validation, security rules)
+     /        Unit Tests       \    (JUnit 5 + Mockito: services, utilities)
 ```
 
-| Test Type | Target Layer | Annotation / Tool | Speed | Purpose |
+| Test Type | Where | Annotation / Tool | Needs Docker | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Unit Test** | Service, Utilities | JUnit 5 + Mockito | Fastest | Test business logic, clinical rules, and validation in isolation. |
-| **Controller Slice** | Controller | `@WebMvcTest` + MockMvc | Fast | Verify endpoint routing, JSON serialization, and `@Valid` constraints. |
-| **Data Slice** | Repository | `@DataJpaTest` | Medium | Test custom JPA queries, entity mappings, and database constraints. |
-| **Integration** | E2E Flows | `@SpringBootTest` | Slower | Validate cross-layer integration and application bootstrap. |
+| **Unit Test** | `service/**`, `util/**`, `config/**` | JUnit 5 + Mockito | No | Business logic, clinical rules and validation in isolation. |
+| **Controller Slice** | `controller/**` | `@ControllerSliceTest` (`@WebMvcTest` + the real `SecurityConfig`) | No | Routing, status codes, JSON, `@Valid` constraints and who may call each route. Services are mocked. |
+| **Integration** | `integration/**` | `AbstractIntegrationTest` (`@SpringBootTest` + Testcontainers) | **Yes** | Full flows over HTTP against the database and cache production uses. |
+
+**A test that starts the whole application is an integration test and lives in `integration/`, never in `controller/`.**
+`controller/**` holds only slice tests.
 
 ---
 
@@ -84,51 +85,52 @@ class HealthBookletServiceTest {
 
 ---
 
-## 4. Writing Controller Slice Tests (`@WebMvcTest`)
+## 4. Writing Controller Slice Tests
 
-Test HTTP status codes, JSON payload binding, and validation without loading the full Spring container:
+Annotate the class with `@ControllerSliceTest(TheController.class)` (see `com.hpms.support`). It loads Spring MVC and the
+real `SecurityConfig`, so URL rules and `@PreAuthorize` run as in production. Mock the controller's services with
+`@MockitoBean` and authenticate with `TestTokens` (`access(role)`, `mfaPending()`, `passwordChangeOnly(role)`).
+Assert only web-layer behaviour: status codes, JSON, validation (and that a rejected request never reaches the service),
+headers such as `Cache-Control`, and which roles get 403 or 401. Business rules belong in service and integration tests.
 
 ```java
-@WebMvcTest(HealthBookletController.class)
-class HealthBookletControllerTest {
+@ControllerSliceTest(PatientIntakeController.class)
+class PatientIntakeControllerTest {
 
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private ObjectMapper objectMapper;
-
-    @MockitoBean
-    private HealthBookletService service;
+    @Autowired private MockMvc mockMvc;
+    @MockitoBean private PatientSearchService searchService;
+    @MockitoBean private PatientRegistrationService registrationService;
 
     @Test
-    @DisplayName("POST /api/v1/health-booklets returns 201 Created on valid request")
-    void shouldCreateHealthBookletSuccessfully() throws Exception {
-        CreateHealthBookletRequest request = new CreateHealthBookletRequest(1L, "A+", List.of());
-        HealthBookletResponse response = new HealthBookletResponse(100L, 1L, "A+", List.of(), LocalDateTime.now());
+    @DisplayName("Search with malformed values should be a 400 and never reach the service")
+    void searchValidation() throws Exception {
+        mockMvc.perform(post("/api/v1/patients/search").with(TestTokens.access(Role.RECEPTIONIST))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"citizenId\":\"123\"}"))
+                .andExpect(status().isBadRequest());
 
-        when(service.create(any())).thenReturn(response);
-
-        mockMvc.perform(post("/api/v1/health-booklets")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.id").value(100L))
-            .andExpect(jsonPath("$.bloodType").value("A+"));
-    }
-
-    @Test
-    @DisplayName("POST /api/v1/health-booklets returns 400 Bad Request when validation fails")
-    void shouldFailWhenRequiredFieldsAreMissing() throws Exception {
-        CreateHealthBookletRequest invalidRequest = new CreateHealthBookletRequest(null, "", null);
-
-        mockMvc.perform(post("/api/v1/health-booklets")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(invalidRequest)))
-            .andExpect(status().isBadRequest());
+        verifyNoInteractions(searchService);
     }
 }
 ```
+
+---
+
+## 4a. Writing Integration Tests
+
+Extend `com.hpms.integration.AbstractIntegrationTest` and put the class under `src/test/java/com/hpms/integration/`.
+
+- **Real infrastructure, not H2.** The base class points the application at a PostgreSQL 16 container and a Redis 7
+  container (Testcontainers). Flyway applies the real migrations and Hibernate only validates the schema, so
+  constraints such as the `UNIQUE` blind-index columns behave as in production.
+- **Containers start once per test run** and are shared by every integration test (`com.hpms.support.TestContainers`).
+  Do not declare containers in a test class, and do not add per-class `@TestPropertySource` or `@MockitoBean` overrides
+  unless needed: each distinct configuration costs a new Spring context.
+- **Clean data for every test.** After each test `IntegrationTestCleaner` truncates every table (except Flyway's
+  history) and flushes Redis on its own autocommit connection, outside any transaction. Tests therefore need no
+  `@Transactional` rollback and must create their own data; nothing, including migration seed rows, survives.
+  Reuse `IntegrationTestCleaner` anywhere else a reset is needed.
+- Tests that cannot use the shared context (for example `DatabaseMigrationTest`, which migrates fresh databases)
+  can use `TestContainers` directly.
 
 ---
 
@@ -145,9 +147,14 @@ class HealthBookletControllerTest {
 
 ## 6. Test Execution Commands
 
-Run all tests:
+Run all tests (Docker must be running: the integration tests start PostgreSQL and Redis containers):
 ```bash
-mvn test
+./mvnw test
+```
+
+Run only the fast tests that need no Docker:
+```bash
+./mvnw test -Dtest='!com.hpms.integration.**'
 ```
 
 Run a specific test class:

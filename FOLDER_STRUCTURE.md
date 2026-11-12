@@ -14,7 +14,7 @@ Backend/
 │   ├── controller/           → REST API controllers (@RestController), one sub-package per domain
 │   │   ├── auth/             → Login, MFA, refresh, logout, password, recovery codes
 │   │   ├── account/          → Staff and patient account management
-│   │   └── patient/          → Patient data (unmask) and front-desk intake (search, register)
+│   │   └── patient/          → Patient data (unmask) and front-desk intake (search, detail, register)
 │   ├── dto/
 │   │   ├── request/          → Incoming request records with validation rules (auth/, account/, patient/)
 │   │   └── response/         → Outgoing response records (common/, auth/, account/, patient/)
@@ -26,14 +26,18 @@ Backend/
 │   ├── service/              → Business logic, clinical rules, and transactions
 │   │   ├── auth/             → Auth, session, password, recovery codes (interface here, impl/ beside it)
 │   │   ├── account/          → Staff and patient accounts, code generation
-│   │   ├── patient/          → Patient data services
+│   │   ├── patient/          → Patient data services and the patient detail cache (cache/, impl/ beside it)
 │   │   └── security/         → Cross-cutting security: audit/, token/, lockout/, mfa/, ratelimit/,
 │   │                           notification/, password/, pii/ (each with impl/ for implementations)
 │   ├── util/                 → Pure helper functions and unit calculators
 │   └── HpmsBackendApplication.java → Application entry point
 ├── src/main/resources/
 │   └── application.yml       → Configuration properties (ports, actuator)
-├── src/test/java/com/hpms/   → Unit, slice, and integration test suites
+├── src/test/java/com/hpms/   → Test suites
+│   ├── controller/           → @WebMvcTest controller slice tests (no Docker)
+│   ├── service/, util/, ...  → Unit tests (Mockito)
+│   ├── integration/          → Full-context tests on Testcontainers PostgreSQL and Redis (AbstractIntegrationTest)
+│   └── support/              → Shared test helpers (containers, data cleaner, test tokens, slice annotation)
 ├── Dockerfile                → Multi-stage build and Temurin JRE runtime image
 ├── docker-compose.yml        → Local container orchestration
 ├── Makefile                  → Simple up/down management targets
