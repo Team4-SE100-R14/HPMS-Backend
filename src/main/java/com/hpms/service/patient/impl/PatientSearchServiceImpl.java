@@ -14,6 +14,8 @@ import com.hpms.service.patient.PatientSearchService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
+import com.hpms.util.SqlLikeUtil;
+import com.hpms.util.TextUtil;
 import com.hpms.util.VietnameseText;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -46,9 +48,9 @@ public class PatientSearchServiceImpl implements PatientSearchService {
     @Override
     @Transactional
     public List<PatientSummaryResponse> search(SearchPatientRequest request, String actorUserId) {
-        String citizenId = blankToNull(request.citizenId());
-        String phoneNumber = blankToNull(request.phoneNumber());
-        String fullName = normalizeName(request.fullName());
+        String citizenId = TextUtil.blankToNull(request.citizenId());
+        String phoneNumber = TextUtil.blankToNull(request.phoneNumber());
+        String fullName = TextUtil.collapseWhitespace(request.fullName());
         LocalDate dateOfBirth = request.dateOfBirth();
 
         PatientSearchCriterion criterion = criterionOf(citizenId, phoneNumber, fullName, dateOfBirth);
@@ -95,26 +97,9 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                 : PatientSearchCriterion.INVALID;
     }
 
-    /**
-     * {@code %name%} in the accent-free search form, with the user's own {@code %}, {@code _} and escape
-     * characters made literal.
-     */
+    /** The name in its accent-free search form as a {@code LIKE} pattern, with typed wildcards made literal. */
     private static String likePattern(String name) {
-        char escape = PatientConstants.LIKE_ESCAPE;
-        String literal = VietnameseText.toSearchForm(name)
-                .replace(String.valueOf(escape), "" + escape + escape)
-                .replace("%", "" + escape + "%")
-                .replace("_", "" + escape + "_");
-        return "%" + literal + "%";
-    }
-
-    private static String normalizeName(String name) {
-        String value = blankToNull(name);
-        return value == null ? null : value.replaceAll("\\s+", " ");
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.strip();
+        return SqlLikeUtil.containsPattern(VietnameseText.toSearchForm(name), PatientConstants.LIKE_ESCAPE);
     }
 
     private static PatientSummaryResponse toResponse(PatientSearchRow row) {

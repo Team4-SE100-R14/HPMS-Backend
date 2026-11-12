@@ -20,6 +20,7 @@ import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.service.security.pii.ProtectedPii;
 import com.hpms.util.AuditJson;
+import com.hpms.util.TextUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,7 +31,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.Locale;
 
 /**
  * Registers a patient and the lifetime health record in one transaction, so a patient never exists without a
@@ -86,7 +86,7 @@ public class PatientRegistrationServiceImpl implements PatientRegistrationServic
     private PatientRegisteredResponse registerOnce(RegisterPatientRequest request, String actorUserId) {
         ProtectedPii citizenId = protector.protect(PiiField.CITIZEN_ID, request.citizenId());
         ProtectedPii insurance = protector.protect(PiiField.HEALTH_INSURANCE_NUMBER,
-                normalizeInsurance(request.healthInsuranceNumber()));
+                TextUtil.normalizeCode(request.healthInsuranceNumber()));
         ProtectedPii phone = protector.protect(PiiField.PHONE_NUMBER, request.phoneNumber());
         ProtectedPii emergencyPhone = protector.protect(PiiField.EMERGENCY_CONTACT_PHONE,
                 request.emergencyContactPhone());
@@ -104,7 +104,7 @@ public class PatientRegistrationServiceImpl implements PatientRegistrationServic
                 .citizenId(citizenId.ciphertext()).citizenIdHash(citizenId.hash())
                 .citizenIdMasked(citizenId.masked())
                 .phoneNumber(phone.ciphertext()).phoneNumberHash(phone.hash()).phoneNumberMasked(phone.masked())
-                .address(blankToNull(request.address()))
+                .address(TextUtil.blankToNull(request.address()))
                 .healthInsuranceNumber(insurance.ciphertext()).healthInsuranceNumberHash(insurance.hash())
                 .emergencyContactName(request.emergencyContactName().strip())
                 .emergencyContactPhone(emergencyPhone.ciphertext())
@@ -147,23 +147,14 @@ public class PatientRegistrationServiceImpl implements PatientRegistrationServic
     }
 
     private AppException conflictOrElse(RegisterPatientRequest request, DataIntegrityViolationException cause) {
-        String citizenIdHash = protector.searchHash(PiiField.CITIZEN_ID, blankToNull(request.citizenId()));
+        String citizenIdHash = protector.searchHash(PiiField.CITIZEN_ID, TextUtil.blankToNull(request.citizenId()));
         String insuranceHash = protector.searchHash(PiiField.HEALTH_INSURANCE_NUMBER,
-                normalizeInsurance(request.healthInsuranceNumber()));
+                TextUtil.normalizeCode(request.healthInsuranceNumber()));
         try {
             transaction.executeWithoutResult(status -> requireNoConflict(citizenIdHash, insuranceHash));
         } catch (AppException conflict) {
             return conflict;
         }
         return new AppException(SystemErrorCode.DATABASE_ERROR, cause);
-    }
-
-    private static String normalizeInsurance(String value) {
-        String stripped = blankToNull(value);
-        return stripped == null ? null : stripped.toUpperCase(Locale.ROOT);
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.strip();
     }
 }
