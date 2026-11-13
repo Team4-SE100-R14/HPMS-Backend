@@ -13,7 +13,6 @@ public final class PropertyKeys {
     public static final String LOGIN_ATTEMPT_STORE = "app.security.login-attempt-store";
     public static final String MFA_SESSION_STORE = "app.security.mfa-session-store";
     public static final String TOKEN_REVOCATION_STORE = "app.security.token-revocation-store";
-    public static final String PATIENT_DETAIL_CACHE_STORE = "app.cache.patient-detail-store";
     public static final String PII_BACKFILL_ON_STARTUP = "app.security.pii.backfill-on-startup";
 
     /** Value of a {@code *-store} property that keeps the state in the application's memory. */

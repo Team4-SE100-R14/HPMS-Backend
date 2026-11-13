@@ -1,13 +1,11 @@
 package com.hpms.service.patient.cache.impl;
 
 import com.hpms.constant.PatientConstants;
-import com.hpms.constant.PropertyKeys;
 import com.hpms.constant.RedisKeys;
 import com.hpms.dto.response.patient.PatientDetailResponse;
 import com.hpms.service.patient.cache.PatientDetailCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -18,13 +16,13 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * {@link PatientDetailCache} shared by every node through Redis: one JSON string per patient that expires by itself.
- * Redis failures are logged (at most once per interval) and treated as a cache miss, so an outage slows the lookup
- * down but never breaks it.
+ * {@link PatientDetailCache} kept in Redis (Amazon ElastiCache for Redis in production, through the same
+ * {@code spring.data.redis.*} connection every other Redis feature uses): one JSON string per patient that expires by
+ * itself, shared by every node and visible to operators with ordinary Redis tools. There is deliberately no
+ * in-process copy. Redis failures are logged (at most once per interval) and treated as a cache miss, so an outage
+ * slows the lookup down but never breaks it.
  */
 @Component
-@ConditionalOnProperty(name = PropertyKeys.PATIENT_DETAIL_CACHE_STORE, havingValue = PropertyKeys.STORE_REDIS,
-        matchIfMissing = true)
 public class RedisPatientDetailCache implements PatientDetailCache {
 
     private static final Logger log = LoggerFactory.getLogger(RedisPatientDetailCache.class);
