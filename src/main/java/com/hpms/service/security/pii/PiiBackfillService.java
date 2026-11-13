@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,12 +24,15 @@ import java.util.function.Consumer;
 
 /**
  * Brings rows written before PII protection existed (seed data, the receptionist migration) up to the
- * current format: plaintext becomes ciphertext, and the blind-index and masked columns are filled. It also fills
- * the accent-free name column used by patient lookup ({@code full_name_search}).
+ * current format: plaintext becomes ciphertext and the blind-index columns are filled. It also fills the
+ * accent-free name column used by patient lookup ({@code full_name_search}) and encrypts the address columns.
  *
  * <p>Idempotent: a value that already decrypts keeps its ciphertext, so running it again changes
  * nothing. A stored value that does not decrypt is taken to be plaintext, which is safe because real
  * ciphertext is always far longer than any identifier.
+ *
+ * <p>Addresses are encrypted with plain SQL rather than through the entities: the entity converter hands back the
+ * plaintext either way, so a row that merely needs encrypting looks unchanged to the persistence layer.
  */
 @Service
 public class PiiBackfillService {
@@ -36,11 +40,11 @@ public class PiiBackfillService {
     private static final Logger log = LoggerFactory.getLogger(PiiBackfillService.class);
     private static final int PAGE_SIZE = 100;
 
-    /** Number of rows that were changed. */
-    public record Result(int patientsUpdated, int staffUpdated) {
+    /** Number of rows that were changed, per table; addresses are counted over both tables. */
+    public record Result(int patientsUpdated, int staffUpdated, int addressesUpdated) {
     }
 
-    private record Resolved(String ciphertext, String hash, String masked) {
+    private record Resolved(String ciphertext, String hash) {
     }
 
     /** Outcome of one page: rows changed, and whether another page follows. */
@@ -50,15 +54,18 @@ public class PiiBackfillService {
     private final PatientRepository patientRepository;
     private final MedicalStaffRepository staffRepository;
     private final PiiProtector protector;
+    private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
 
     public PiiBackfillService(PatientRepository patientRepository,
                               MedicalStaffRepository staffRepository,
                               PiiProtector protector,
+                              JdbcTemplate jdbc,
                               PlatformTransactionManager transactionManager) {
         this.patientRepository = patientRepository;
         this.staffRepository = staffRepository;
         this.protector = protector;
+        this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -82,8 +89,10 @@ public class PiiBackfillService {
                 break;
             }
         }
-        log.info("PII backfill finished: {} patient row(s) and {} staff row(s) updated", patients, staff);
-        return new Result(patients, staff);
+        int addresses = encryptAddresses("patient", "patient_id") + encryptAddresses("medical_staff", "staff_id");
+        log.info("PII backfill finished: {} patient row(s), {} staff row(s) and {} address(es) updated",
+                patients, staff, addresses);
+        return new Result(patients, staff, addresses);
     }
 
     private PageOutcome backfillPatients(int pageNumber) {
@@ -94,12 +103,10 @@ public class PiiBackfillService {
             Resolved citizenId = resolve(PiiField.CITIZEN_ID, p.getCitizenId());
             dirty |= update(p.getCitizenId(), citizenId.ciphertext(), p::setCitizenId);
             dirty |= update(p.getCitizenIdHash(), citizenId.hash(), p::setCitizenIdHash);
-            dirty |= update(p.getCitizenIdMasked(), citizenId.masked(), p::setCitizenIdMasked);
 
             Resolved phone = resolve(PiiField.PHONE_NUMBER, p.getPhoneNumber());
             dirty |= update(p.getPhoneNumber(), phone.ciphertext(), p::setPhoneNumber);
             dirty |= update(p.getPhoneNumberHash(), phone.hash(), p::setPhoneNumberHash);
-            dirty |= update(p.getPhoneNumberMasked(), phone.masked(), p::setPhoneNumberMasked);
 
             Resolved insurance = resolve(PiiField.HEALTH_INSURANCE_NUMBER, p.getHealthInsuranceNumber());
             dirty |= update(p.getHealthInsuranceNumber(), insurance.ciphertext(), p::setHealthInsuranceNumber);
@@ -107,8 +114,6 @@ public class PiiBackfillService {
 
             Resolved emergency = resolve(PiiField.EMERGENCY_CONTACT_PHONE, p.getEmergencyContactPhone());
             dirty |= update(p.getEmergencyContactPhone(), emergency.ciphertext(), p::setEmergencyContactPhone);
-            dirty |= update(p.getEmergencyContactPhoneMasked(), emergency.masked(), p::setEmergencyContactPhoneMasked);
-
             dirty |= update(p.getFullNameSearch(), VietnameseText.toSearchForm(p.getFullName()),
                     p::setFullNameSearch);
 
@@ -128,12 +133,10 @@ public class PiiBackfillService {
             Resolved citizenId = resolve(PiiField.CITIZEN_ID, s.getCitizenId());
             dirty |= update(s.getCitizenId(), citizenId.ciphertext(), s::setCitizenId);
             dirty |= update(s.getCitizenIdHash(), citizenId.hash(), s::setCitizenIdHash);
-            dirty |= update(s.getCitizenIdMasked(), citizenId.masked(), s::setCitizenIdMasked);
 
             Resolved phone = resolve(PiiField.PHONE_NUMBER, s.getPhoneNumber());
             dirty |= update(s.getPhoneNumber(), phone.ciphertext(), s::setPhoneNumber);
             dirty |= update(s.getPhoneNumberHash(), phone.hash(), s::setPhoneNumberHash);
-            dirty |= update(s.getPhoneNumberMasked(), phone.masked(), s::setPhoneNumberMasked);
 
             if (dirty) {
                 changed.add(s);
@@ -143,10 +146,46 @@ public class PiiBackfillService {
         return new PageOutcome(changed.size(), page.hasNext());
     }
 
-    /** What the three stored forms of a value should be, whether it is still plaintext or already protected. */
+    /**
+     * Encrypts, in place, every address of the table that is still plaintext. The table and column names are
+     * fixed strings of this class, never user input.
+     */
+    private int encryptAddresses(String table, String idColumn) {
+        int updated = 0;
+        String after = "";
+        while (true) {
+            String lastId = after;
+            List<String[]> rows = jdbc.query(
+                    "SELECT " + idColumn + ", address FROM " + table + " WHERE address IS NOT NULL AND " + idColumn
+                            + " > ? ORDER BY " + idColumn + " LIMIT ?",
+                    (rs, i) -> new String[] {rs.getString(1), rs.getString(2)}, lastId, PAGE_SIZE);
+            if (rows.isEmpty()) {
+                return updated;
+            }
+            for (String[] row : rows) {
+                if (!isEncrypted(row[1])) {
+                    jdbc.update("UPDATE " + table + " SET address = ? WHERE " + idColumn + " = ?",
+                            protector.encrypt(row[1]), row[0]);
+                    updated++;
+                }
+                after = row[0];
+            }
+        }
+    }
+
+    private boolean isEncrypted(String stored) {
+        try {
+            protector.reveal(stored);
+            return true;
+        } catch (PiiDecryptionException plaintext) {
+            return false;
+        }
+    }
+
+    /** What the stored forms of a value should be, whether it is still plaintext or already protected. */
     private Resolved resolve(PiiField field, String stored) {
         if (stored == null || stored.isBlank()) {
-            return new Resolved(stored, null, null);
+            return new Resolved(stored, null);
         }
         String plaintext;
         String ciphertext;
@@ -160,8 +199,7 @@ public class PiiBackfillService {
         if (field.isMasked() && !PiiMasker.isWellFormed(field, plaintext.strip())) {
             log.warn("A stored {} does not have the expected format and will be shown fully masked", field);
         }
-        ProtectedPii protectedValue = protector.protect(field, plaintext);
-        return new Resolved(ciphertext, protectedValue.hash(), protectedValue.masked());
+        return new Resolved(ciphertext, protector.protect(field, plaintext).hash());
     }
 
     private static boolean update(String current, String next, Consumer<String> setter) {

@@ -147,8 +147,8 @@ public class StaffAccountServiceImpl implements StaffAccountService {
                 .address(request.address().strip())
                 .role(request.role())
                 .department(departments.get(departmentCodes.get(0)))
-                .citizenId(citizenId.ciphertext()).citizenIdHash(citizenId.hash()).citizenIdMasked(citizenId.masked())
-                .phoneNumber(phone.ciphertext()).phoneNumberHash(phone.hash()).phoneNumberMasked(phone.masked())
+                .citizenId(citizenId.ciphertext()).citizenIdHash(citizenId.hash())
+                .phoneNumber(phone.ciphertext()).phoneNumberHash(phone.hash())
                 .build();
         saveStaff(staff);
         assignDepartments(staff, departments.values());
@@ -212,7 +212,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
         if (request.address() != null) {
             String address = request.address().strip();
             if (!address.equals(staff.getAddress())) {
-                diff.change("address", staff.getAddress(), address);
+                diff.changed("address"); // the address is PII: the audit trail says it changed, not what it was
                 staff.setAddress(address);
             }
         }
@@ -226,7 +226,6 @@ public class StaffAccountServiceImpl implements StaffAccountService {
                         });
                 staff.setPhoneNumber(phone.ciphertext());
                 staff.setPhoneNumberHash(phone.hash());
-                staff.setPhoneNumberMasked(phone.masked());
                 diff.changed("phoneNumber");
             }
         }
@@ -242,7 +241,6 @@ public class StaffAccountServiceImpl implements StaffAccountService {
                 }
                 staff.setCitizenId(citizenId.ciphertext());
                 staff.setCitizenIdHash(citizenId.hash());
-                staff.setCitizenIdMasked(citizenId.masked());
                 diff.changed("citizenId");
             }
         }
@@ -367,12 +365,14 @@ public class StaffAccountServiceImpl implements StaffAccountService {
                         Collectors.mapping(sd -> sd.getDepartment().getDepartmentCode(), Collectors.toList())));
     }
 
-    private static StaffAccountResponse toResponse(MedicalStaff staff, List<String> departmentCodes) {
+    private StaffAccountResponse toResponse(MedicalStaff staff, List<String> departmentCodes) {
         UserAccount account = staff.getAccount();
         String status = account == null ? "NO_ACCOUNT" : AccountStatus.of(Boolean.TRUE.equals(account.getIsActive())).name();
         return new StaffAccountResponse(
                 staff.getStaffId(), staff.getFullName(), staff.getDateOfBirth(), staff.getGender(), staff.getAddress(),
-                staff.getRole(), status, departmentCodes, staff.getCitizenIdMasked(), staff.getPhoneNumberMasked(),
+                staff.getRole(), status, departmentCodes,
+                protector.maskedView(PiiField.CITIZEN_ID, staff.getCitizenId()),
+                protector.maskedView(PiiField.PHONE_NUMBER, staff.getPhoneNumber()),
                 account != null && Boolean.TRUE.equals(account.getMfaEnrolled()),
                 account == null || account.getRecoveryCodeRemaining() == null ? 0 : account.getRecoveryCodeRemaining(),
                 account != null && Boolean.TRUE.equals(account.getMustChangePassword()),

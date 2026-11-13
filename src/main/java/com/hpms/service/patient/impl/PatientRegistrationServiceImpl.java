@@ -17,6 +17,7 @@ import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.patient.PatientRegistrationService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.pii.PiiMasker;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.service.security.pii.ProtectedPii;
 import com.hpms.util.AuditJson;
@@ -102,13 +103,11 @@ public class PatientRegistrationServiceImpl implements PatientRegistrationServic
                 .dateOfBirth(request.dateOfBirth())
                 .gender(request.gender())
                 .citizenId(citizenId.ciphertext()).citizenIdHash(citizenId.hash())
-                .citizenIdMasked(citizenId.masked())
-                .phoneNumber(phone.ciphertext()).phoneNumberHash(phone.hash()).phoneNumberMasked(phone.masked())
+                .phoneNumber(phone.ciphertext()).phoneNumberHash(phone.hash())
                 .address(TextUtil.blankToNull(request.address()))
                 .healthInsuranceNumber(insurance.ciphertext()).healthInsuranceNumberHash(insurance.hash())
                 .emergencyContactName(request.emergencyContactName().strip())
                 .emergencyContactPhone(emergencyPhone.ciphertext())
-                .emergencyContactPhoneMasked(emergencyPhone.masked())
                 .registrationDate(today)
                 .createdAt(clock.instant())
                 .updatedAt(clock.instant())
@@ -133,8 +132,10 @@ public class PatientRegistrationServiceImpl implements PatientRegistrationServic
         log.info("Patient {} registered by user ID: {}", patientId, actorUserId);
 
         return new PatientRegisteredResponse(new PatientSummaryResponse(patientId, recordId, patient.getFullName(),
-                patient.getDateOfBirth(), patient.getGender(), patient.getCitizenIdMasked(),
-                patient.getPhoneNumberMasked(), patient.getRegistrationDate()), phoneShared);
+                patient.getDateOfBirth(), patient.getGender(),
+                PiiMasker.mask(PiiField.CITIZEN_ID, TextUtil.blankToNull(request.citizenId())),
+                PiiMasker.mask(PiiField.PHONE_NUMBER, request.phoneNumber()), patient.getRegistrationDate()),
+                phoneShared);
     }
 
     private void requireNoConflict(String citizenIdHash, String insuranceHash) {

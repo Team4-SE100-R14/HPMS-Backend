@@ -40,7 +40,7 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should encrypt plaintext patient rows and fill their blind indexes and masked copies")
+    @DisplayName("Should encrypt plaintext patient rows and fill their blind indexes")
     void protectsPlaintextPatients() {
         String suffix = digits();
         Patient seeded = plaintextPatient(suffix);
@@ -59,9 +59,10 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
         assertThat(after.getPhoneNumberHash()).isEqualTo(protector.searchHash(PiiField.PHONE_NUMBER, phone));
         assertThat(after.getHealthInsuranceNumberHash())
                 .isEqualTo(protector.searchHash(PiiField.HEALTH_INSURANCE_NUMBER, "DN47" + suffix));
-        assertThat(after.getCitizenIdMasked()).isEqualTo(citizenId.substring(0, 3) + "xxxxxx" + citizenId.substring(9));
-        assertThat(after.getPhoneNumberMasked()).isEqualTo(phone.substring(0, 3) + "xxxx" + phone.substring(7));
-        assertThat(after.getEmergencyContactPhoneMasked()).startsWith("090").contains("x");
+        assertThat(protector.maskedView(PiiField.CITIZEN_ID, after.getCitizenId()))
+                .isEqualTo(citizenId.substring(0, 3) + "xxxxxx" + citizenId.substring(9));
+        assertThat(protector.maskedView(PiiField.PHONE_NUMBER, after.getPhoneNumber()))
+                .isEqualTo(phone.substring(0, 3) + "xxxx" + phone.substring(7));
     }
 
     @Test
@@ -81,8 +82,10 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
         assertThat(protector.reveal(after.getPhoneNumber())).isEqualTo("0902" + suffix);
         assertThat(after.getCitizenIdHash()).isEqualTo(protector.searchHash(PiiField.CITIZEN_ID, "001082" + suffix));
         assertThat(after.getPhoneNumberHash()).isEqualTo(protector.searchHash(PiiField.PHONE_NUMBER, "0902" + suffix));
-        assertThat(after.getCitizenIdMasked()).isEqualTo("001xxxxxx" + suffix.substring(3));
-        assertThat(after.getPhoneNumberMasked()).isEqualTo("090xxxx" + suffix.substring(3));
+        assertThat(protector.maskedView(PiiField.CITIZEN_ID, after.getCitizenId()))
+                .isEqualTo("001xxxxxx" + suffix.substring(3));
+        assertThat(protector.maskedView(PiiField.PHONE_NUMBER, after.getPhoneNumber()))
+                .isEqualTo("090xxxx" + suffix.substring(3));
     }
 
     @Test
@@ -103,7 +106,7 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should repair missing hash and masked copies of a value that is already encrypted")
+    @DisplayName("Should repair the missing hash of a value that is already encrypted")
     void fillsMissingDerivedColumns() {
         String suffix = digits();
         Patient seeded = plaintextPatient(suffix);
@@ -116,7 +119,8 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
         Patient after = patientRepository.findById(seeded.getPatientId()).orElseThrow();
         assertThat(after.getCitizenId()).isEqualTo(ciphertext);
         assertThat(after.getCitizenIdHash()).isNotNull();
-        assertThat(after.getCitizenIdMasked()).isEqualTo("079xxxxxx" + suffix.substring(3));
+        assertThat(protector.maskedView(PiiField.CITIZEN_ID, after.getCitizenId()))
+                .isEqualTo("079xxxxxx" + suffix.substring(3));
     }
 
     @Test
@@ -133,9 +137,8 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
         Patient after = patientRepository.findById(seeded.getPatientId()).orElseThrow();
         assertThat(after.getCitizenId()).isNull();
         assertThat(after.getCitizenIdHash()).isNull();
-        assertThat(after.getCitizenIdMasked()).isNull();
         assertThat(protector.reveal(after.getPhoneNumber())).isEqualTo("12345");
-        assertThat(after.getPhoneNumberMasked()).isEqualTo("xxxxx");
+        assertThat(protector.maskedView(PiiField.PHONE_NUMBER, after.getPhoneNumber())).isEqualTo("xxxxx");
     }
 
     @Test
@@ -153,5 +156,61 @@ class PiiBackfillServiceTest extends AbstractIntegrationTest {
 
         assertThat(patientRepository.findById(seeded.getPatientId()).orElseThrow().getFullNameSearch())
                 .isEqualTo("nguyen van dat");
+    }
+
+    @Test
+    @DisplayName("Should encrypt addresses that were written in the clear, in both tables, and only once")
+    void encryptsPlaintextAddresses() {
+        // Everything else is already protected, so the address is the only thing the backfill has to fix
+        String phone = "0905" + digits();
+        var protectedPhone = protector.protect(PiiField.PHONE_NUMBER, phone);
+        String emergency = protector.protect(PiiField.EMERGENCY_CONTACT_PHONE, "0906" + digits()).ciphertext();
+        Patient patient = patientRepository.save(Patient.builder()
+                .patientId("pat_" + digits()).fullName("Seed Patient").dateOfBirth(LocalDate.of(1995, 7, 4))
+                .gender("MALE").phoneNumber(protectedPhone.ciphertext()).phoneNumberHash(protectedPhone.hash())
+                .emergencyContactName("Sarah").emergencyContactPhone(emergency).address("placeholder").build());
+        var staffPhone = protector.protect(PiiField.PHONE_NUMBER, "0902" + digits());
+        MedicalStaff staff = staffRepository.save(MedicalStaff.builder()
+                .staffId("stf_" + digits() + UUID.randomUUID()).fullName("Seed Doctor")
+                .dateOfBirth(LocalDate.of(1982, 8, 20)).gender("MALE").phoneNumber(staffPhone.ciphertext())
+                .phoneNumberHash(staffPhone.hash()).address("placeholder").role("DOCTOR").build());
+        // The way seed SQL writes them: straight into the column, bypassing the entity
+        jdbc.update("UPDATE patient SET address = ? WHERE patient_id = ?", "24 Riverside Avenue", patient.getPatientId());
+        jdbc.update("UPDATE medical_staff SET address = ? WHERE staff_id = ?", "45 Clinical Way", staff.getStaffId());
+
+        PiiBackfillService.Result first = backfill.run();
+
+        String storedPatient = jdbc.queryForObject("SELECT address FROM patient WHERE patient_id = ?", String.class,
+                patient.getPatientId());
+        String storedStaff = jdbc.queryForObject("SELECT address FROM medical_staff WHERE staff_id = ?", String.class,
+                staff.getStaffId());
+        assertThat(first.addressesUpdated()).isEqualTo(2);
+        assertThat(storedPatient).isNotEqualTo("24 Riverside Avenue");
+        assertThat(storedStaff).isNotEqualTo("45 Clinical Way");
+        assertThat(protector.reveal(storedPatient)).isEqualTo("24 Riverside Avenue");
+        assertThat(protector.reveal(storedStaff)).isEqualTo("45 Clinical Way");
+        // the entities still read the plaintext
+        assertThat(patientRepository.findById(patient.getPatientId()).orElseThrow().getAddress())
+                .isEqualTo("24 Riverside Avenue");
+        assertThat(staffRepository.findById(staff.getStaffId()).orElseThrow().getAddress()).isEqualTo("45 Clinical Way");
+
+        assertThat(backfill.run().addressesUpdated()).isZero();
+        assertThat(jdbc.queryForObject("SELECT address FROM patient WHERE patient_id = ?", String.class,
+                patient.getPatientId())).isEqualTo(storedPatient);
+    }
+
+    @Test
+    @DisplayName("Saving an entity should always encrypt its address")
+    void entitiesNeverStoreAnAddressInTheClear() {
+        Patient patient = patientRepository.save(Patient.builder()
+                .patientId("pat_" + digits()).fullName("Seed Patient").dateOfBirth(LocalDate.of(1995, 7, 4))
+                .gender("MALE").phoneNumber("0905000000").address("12 Secret Street")
+                .emergencyContactName("Sarah").emergencyContactPhone("0906000000").build());
+
+        String stored = jdbc.queryForObject("SELECT address FROM patient WHERE patient_id = ?", String.class,
+                patient.getPatientId());
+
+        assertThat(stored).doesNotContain("Secret");
+        assertThat(protector.reveal(stored)).isEqualTo("12 Secret Street");
     }
 }

@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 17;
+    private static final int MIGRATION_COUNT = 18;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -120,6 +120,35 @@ class DatabaseMigrationTest {
                     .isInstanceOf(SQLException.class);
             stmt.execute(patient.formatted("p4", "NULL"));
             stmt.execute(patient.formatted("p5", "NULL"));
+        }
+    }
+
+    @Test
+    @DisplayName("Should keep existing rows, widen the address column and drop the partly hidden copies of PII")
+    void shouldDropMaskedColumnsFromExistingData() throws Exception {
+        String url = newDatabase();
+        Flyway.configure().dataSource(url, TestContainers.postgres().getUsername(), TestContainers.postgres().getPassword())
+                .locations("classpath:db/migration").target("20261111100000").load().migrate();
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            stmt.execute("INSERT INTO patient (patient_id, full_name, date_of_birth, gender, phone_number, "
+                    + "citizen_id_masked, phone_number_masked, emergency_contact_name, emergency_contact_phone, address) "
+                    + "VALUES ('p1', 'Nguyen A', DATE '1990-01-01', 'MALE', 'enc', '079xxxxxx123', '090xxxx567', "
+                    + "'B', 'enc', '24 Riverside Avenue')");
+        }
+
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            var columns = stmt.executeQuery("SELECT column_name FROM information_schema.columns "
+                    + "WHERE table_name IN ('patient', 'medical_staff') AND column_name LIKE '%masked%'");
+            assertThat(columns.next()).as("no *_masked column is left").isFalse();
+
+            var row = stmt.executeQuery("SELECT address FROM patient WHERE patient_id = 'p1'");
+            row.next();
+            assertThat(row.getString(1)).isEqualTo("24 Riverside Avenue");
+
+            // room for the ciphertext of the longest allowed address
+            stmt.execute("UPDATE patient SET address = '" + "x".repeat(500) + "' WHERE patient_id = 'p1'");
         }
     }
 

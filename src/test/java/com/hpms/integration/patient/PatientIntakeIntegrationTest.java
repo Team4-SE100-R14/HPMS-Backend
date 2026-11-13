@@ -51,7 +51,7 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
     private final String citizenId = "079" + digits(9);
     private final String phone = "090" + digits(7);
     private final String emergencyPhone = "091" + digits(7);
-    private final String name = "Nguyễn Văn " + UUID.randomUUID().toString().replaceAll("[^a-f]", "").substring(0, 6);
+    private final String name = "Nguyễn Văn " + letters(6);
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private PiiProtector protector;
     @Autowired private PatientRepository patientRepository;
@@ -91,7 +91,8 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
         assertThat(protector.reveal(saved.getEmergencyContactPhone())).isEqualTo(emergencyPhone);
         assertThat(saved.getCitizenIdHash()).isEqualTo(protector.searchHash(PiiField.CITIZEN_ID, citizenId));
         assertThat(saved.getPhoneNumberHash()).isEqualTo(protector.searchHash(PiiField.PHONE_NUMBER, phone));
-        assertThat(saved.getEmergencyContactPhoneMasked()).isEqualTo(masked(emergencyPhone));
+        assertThat(protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, saved.getEmergencyContactPhone()))
+                .isEqualTo(masked(emergencyPhone));
         assertThat(saved.getFullName()).isEqualTo(name);
         assertThat(healthRecordRepository.findById(recordId).orElseThrow().getPatient().getPatientId())
                 .isEqualTo(patientId);
@@ -440,6 +441,15 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
 
     private String token(String role) {
         return tokenFor(account(role));
+    }
+
+    /** Lower-case letters only (a name has no digits), different on every call. */
+    private static String letters(int length) {
+        StringBuilder letters = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            letters.append((char) ('a' + ThreadLocalRandom.current().nextInt(26)));
+        }
+        return letters.toString();
     }
 
     private static String masked(String value) {

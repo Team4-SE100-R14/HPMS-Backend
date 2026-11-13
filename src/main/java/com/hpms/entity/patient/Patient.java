@@ -2,6 +2,7 @@ package com.hpms.entity.patient;
 
 import lombok.*;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.entity.converter.PiiStringConverter;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -36,15 +37,12 @@ public class Patient {
     @Column(name = "gender", nullable = false, length = 10)
     private String gender;
 
-    // PII columns hold ciphertext; *_hash are HMAC blind indexes, *_masked are display values.
+    // PII columns hold ciphertext and *_hash are HMAC blind indexes. Nothing in the clear is derived from them.
     @Column(name = "citizen_id", length = 500)
     private String citizenId;
 
     @Column(name = "citizen_id_hash", length = 64)
     private String citizenIdHash;
-
-    @Column(name = "citizen_id_masked", length = 20)
-    private String citizenIdMasked;
 
     @Column(name = "phone_number", nullable = false, length = 500)
     private String phoneNumber;
@@ -52,10 +50,9 @@ public class Patient {
     @Column(name = "phone_number_hash", length = 64)
     private String phoneNumberHash;
 
-    @Column(name = "phone_number_masked", length = 20)
-    private String phoneNumberMasked;
-
-    @Column(name = "address")
+    /** Encrypted at rest by {@link PiiStringConverter}; the entity holds the plaintext. */
+    @Convert(converter = PiiStringConverter.class)
+    @Column(name = "address", length = 500)
     private String address;
 
     @Column(name = "health_insurance_number", length = 500)
@@ -69,9 +66,6 @@ public class Patient {
 
     @Column(name = "emergency_contact_phone", nullable = false, length = 500)
     private String emergencyContactPhone;
-
-    @Column(name = "emergency_contact_phone_masked", length = 20)
-    private String emergencyContactPhoneMasked;
 
     @Builder.Default
     @Column(name = "registration_date", nullable = false)

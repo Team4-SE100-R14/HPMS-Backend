@@ -4,7 +4,8 @@ import java.time.LocalDate;
 
 /**
  * One row of a patient lookup: the patient's display data and the code of their health record, read in a single
- * query. Only masked identity values are selected, so no ciphertext is loaded by a search.
+ * query. {@code citizenId} and {@code phoneNumber} are the stored ciphertext and never leave the service: it turns
+ * them into their partly hidden form before anything is returned.
  */
 public record PatientSearchRow(
         String patientId,
@@ -12,8 +13,8 @@ public record PatientSearchRow(
         String fullName,
         LocalDate dateOfBirth,
         String gender,
-        String citizenIdMasked,
-        String phoneNumberMasked,
+        String citizenId,
+        String phoneNumber,
         LocalDate registrationDate
 ) {
 }

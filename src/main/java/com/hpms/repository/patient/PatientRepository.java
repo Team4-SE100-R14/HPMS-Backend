@@ -25,7 +25,7 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
 
     String SEARCH_SELECT = "select new com.hpms.repository.patient.PatientSearchRow("
             + "p.patientId, h.recordId, p.fullName, p.dateOfBirth, p.gender, "
-            + "p.citizenIdMasked, p.phoneNumberMasked, p.registrationDate) "
+            + "p.citizenId, p.phoneNumber, p.registrationDate) "
             + "from Patient p left join HealthRecord h on h.patient = p ";
 
     /** Lookup by the blind index of the citizen ID (see {@code PiiBlindIndex}). */
@@ -49,8 +49,8 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
 
     /** Display data of one patient for the detail view; empty when the code is unknown. */
     @Query("select new com.hpms.repository.patient.PatientDetailRow("
-            + "p.patientId, h.recordId, p.fullName, p.dateOfBirth, p.gender, p.citizenIdMasked, "
-            + "p.phoneNumberMasked, p.emergencyContactName, p.emergencyContactPhoneMasked, p.registrationDate) "
+            + "p.patientId, h.recordId, p.fullName, p.dateOfBirth, p.gender, p.citizenId, "
+            + "p.phoneNumber, p.emergencyContactName, p.emergencyContactPhone, p.registrationDate) "
             + "from Patient p left join HealthRecord h on h.patient = p where p.patientId = :patientId")
     Optional<PatientDetailRow> findDetailByPatientId(@Param("patientId") String patientId);
 }

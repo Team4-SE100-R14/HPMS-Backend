@@ -81,7 +81,7 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                         .put("criterion", criterion.name())
                         .put("resultCount", String.valueOf(rows.size()))
                         .build());
-        return rows.stream().map(PatientSearchServiceImpl::toResponse).toList();
+        return rows.stream().map(this::toResponse).toList();
     }
 
     /** Not read-only for the same reason as {@link #search}: the audit entry is written in this transaction. */
@@ -107,8 +107,12 @@ public class PatientSearchServiceImpl implements PatientSearchService {
             throw new AppException(PatientErrorCode.PATIENT_NOT_FOUND);
         }
         PatientDetailResponse detail = new PatientDetailResponse(row.patientId(), row.healthRecordId(),
-                row.fullName(), row.dateOfBirth(), row.gender(), row.citizenIdMasked(), row.phoneNumberMasked(),
-                row.emergencyContactName(), row.emergencyContactPhoneMasked(), row.registrationDate());
+                row.fullName(), row.dateOfBirth(), row.gender(),
+                protector.maskedView(PiiField.CITIZEN_ID, row.citizenId()),
+                protector.maskedView(PiiField.PHONE_NUMBER, row.phoneNumber()),
+                row.emergencyContactName(),
+                protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, row.emergencyContactPhone()),
+                row.registrationDate());
         detailCache.put(detail);
         return detail;
     }
@@ -137,8 +141,9 @@ public class PatientSearchServiceImpl implements PatientSearchService {
         return SqlLikeUtil.containsPattern(VietnameseText.toSearchForm(name), PatientConstants.LIKE_ESCAPE);
     }
 
-    private static PatientSummaryResponse toResponse(PatientSearchRow row) {
+    private PatientSummaryResponse toResponse(PatientSearchRow row) {
         return new PatientSummaryResponse(row.patientId(), row.healthRecordId(), row.fullName(), row.dateOfBirth(),
-                row.gender(), row.citizenIdMasked(), row.phoneNumberMasked(), row.registrationDate());
+                row.gender(), protector.maskedView(PiiField.CITIZEN_ID, row.citizenId()),
+                protector.maskedView(PiiField.PHONE_NUMBER, row.phoneNumber()), row.registrationDate());
     }
 }
