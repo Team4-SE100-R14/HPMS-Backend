@@ -1,6 +1,6 @@
 package com.hpms.entity.auth;
 
-import com.hpms.entity.converter.PiiStringConverter;
+import com.hpms.converter.PiiStringConverter;
 import lombok.*;
 import jakarta.persistence.*;
 import java.time.Instant;

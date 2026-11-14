@@ -1,4 +1,4 @@
-package com.hpms.entity.converter;
+package com.hpms.converter;
 
 import com.hpms.exception.PiiDecryptionException;
 import com.hpms.service.security.pii.PiiCipher;

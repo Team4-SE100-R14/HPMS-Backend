@@ -2,7 +2,7 @@ package com.hpms.entity.patient;
 
 import lombok.*;
 import com.hpms.entity.auth.UserAccount;
-import com.hpms.entity.converter.PiiStringConverter;
+import com.hpms.converter.PiiStringConverter;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;

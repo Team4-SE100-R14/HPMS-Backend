@@ -30,6 +30,7 @@ Backend/
 │   │   └── security/         → Cross-cutting security: audit/, token/, lockout/, mfa/, ratelimit/,
 │   │                           notification/, password/, pii/ (each with impl/ for implementations)
 │   ├── util/                 → Pure helper functions and unit calculators
+│   ├── converter/            → JPA AttributeConverters (for example PiiStringConverter, which encrypts a column)
 │   └── HpmsBackendApplication.java → Application entry point
 ├── src/main/resources/
 │   └── application.yml       → Configuration properties (ports, actuator)
