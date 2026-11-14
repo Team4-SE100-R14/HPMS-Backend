@@ -1,5 +1,6 @@
-package com.hpms.controller.account;
+package com.hpms.integration.account;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
@@ -11,11 +12,8 @@ import com.hpms.service.security.pii.PiiProtector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -33,14 +31,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Patient self-registration end to end over HTTP (H2, full Spring context), with no token, as a patient at home
  * would call it, followed by a real sign-in with the new account.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class PatientRegistrationIntegrationTest {
+class PatientRegistrationIntegrationTest extends AbstractIntegrationTest {
 
     private static final LocalDate DATE_OF_BIRTH = LocalDate.of(1995, 7, 4);
     private static final String PASSWORD = "Patient#Pass123";
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private PiiProtector protector;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private PatientRepository patientRepository;

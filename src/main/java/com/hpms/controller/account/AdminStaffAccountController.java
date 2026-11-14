@@ -14,6 +14,7 @@ import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.service.account.StaffAccountService;
+import com.hpms.util.TextUtil;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -77,8 +78,8 @@ public class AdminStaffAccountController {
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + AccountConstants.MAX_PAGE_SIZE);
         }
         Page<StaffAccountResponse> result = staffAccountService.list(
-                new StaffAccountService.Query(blankToNull(role), blankToNull(status), blankToNull(departmentCode),
-                        blankToNull(text)),
+                new StaffAccountService.Query(TextUtil.blankToNull(role), TextUtil.blankToNull(status), TextUtil.blankToNull(departmentCode),
+                        TextUtil.blankToNull(text)),
                 PageRequest.of(page, size));
         PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
                 result.getTotalPages(), result.hasNext(), result.hasPrevious());
@@ -128,9 +129,5 @@ public class AdminStaffAccountController {
             @Valid @RequestBody AccountReasonRequest request) {
         staffAccountService.resetMfa(staffId, request.reason(), jwt.getSubject());
         return ResponseEntity.ok(BaseResponse.ok("Đã đặt lại xác thực 2 bước. Người dùng sẽ đăng ký lại ở lần đăng nhập tiếp theo"));
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.strip();
     }
 }

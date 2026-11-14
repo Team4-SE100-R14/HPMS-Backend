@@ -20,24 +20,42 @@ class PiiProtectorTest {
     }
 
     @Test
-    @DisplayName("Should produce the ciphertext, blind index and masked text in one call")
-    void protectsAMaskedField() {
+    @DisplayName("Should produce the ciphertext and the blind index in one call, and nothing else to store")
+    void protectsAField() {
         ProtectedPii result = protector.protect(PiiField.CITIZEN_ID, " 079095000123 ");
 
         assertThat(result.ciphertext()).isNotBlank().doesNotContain("079095000123");
         assertThat(result.hash()).hasSize(64);
-        assertThat(result.masked()).isEqualTo("079xxxxxx123");
         assertThat(protector.reveal(result.ciphertext())).isEqualTo("079095000123");
     }
 
     @Test
-    @DisplayName("Should leave the masked text empty for fields that are never shown masked")
-    void skipsMaskForInsuranceNumber() {
-        ProtectedPii result = protector.protect(PiiField.HEALTH_INSURANCE_NUMBER, "DN479095000005");
+    @DisplayName("The masked view should be worked out from the stored ciphertext")
+    void maskedViewOfCiphertext() {
+        String stored = protector.protect(PiiField.CITIZEN_ID, "079095000123").ciphertext();
 
-        assertThat(result.ciphertext()).isNotNull();
-        assertThat(result.hash()).isNotNull();
-        assertThat(result.masked()).isNull();
+        assertThat(protector.maskedView(PiiField.CITIZEN_ID, stored)).isEqualTo("079xxxxxx123");
+        assertThat(protector.maskedView(PiiField.PHONE_NUMBER,
+                protector.protect(PiiField.PHONE_NUMBER, "0901234567").ciphertext())).isEqualTo("090xxxx567");
+    }
+
+    @Test
+    @DisplayName("A row written before protection should still be shown masked, and null stays null")
+    void maskedViewOfLegacyAndNull() {
+        assertThat(protector.maskedView(PiiField.CITIZEN_ID, "079095000123")).isEqualTo("079xxxxxx123");
+        assertThat(protector.maskedView(PiiField.CITIZEN_ID, null)).isNull();
+        // a malformed value is hidden completely rather than partly
+        assertThat(protector.maskedView(PiiField.PHONE_NUMBER, "12345")).isEqualTo("xxxxx");
+    }
+
+    @Test
+    @DisplayName("Encrypt should round-trip and leave null alone")
+    void encrypt() {
+        String stored = protector.encrypt("24 Riverside Avenue");
+
+        assertThat(stored).isNotEqualTo("24 Riverside Avenue");
+        assertThat(protector.reveal(stored)).isEqualTo("24 Riverside Avenue");
+        assertThat(protector.encrypt(null)).isNull();
     }
 
     @Test

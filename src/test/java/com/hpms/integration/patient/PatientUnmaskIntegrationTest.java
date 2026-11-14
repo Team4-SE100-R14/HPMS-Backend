@@ -1,5 +1,6 @@
-package com.hpms.controller.patient;
+package com.hpms.integration.patient;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
@@ -22,10 +23,7 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -45,17 +43,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Unmask end to end over HTTP (H2, full Spring context): real tokens, real PII encryption, real audit rows.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-class PatientUnmaskIntegrationTest {
+class PatientUnmaskIntegrationTest extends AbstractIntegrationTest {
 
     // JUnit builds a new instance per test, so every test gets its own values. They must be unique because
     // the blind-index columns are UNIQUE in the real schema (Flyway), even where this H2 schema does not enforce it.
     private final String citizenId = "079" + randomDigits(9);
     private final String phone = "090" + randomDigits(7);
     private final String emergencyPhone = "091" + randomDigits(7);
-
-    @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private TokenRevocationStore revocationStore;
     @Autowired private PiiProtector protector;

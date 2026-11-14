@@ -1,10 +1,11 @@
-package com.hpms.service.account;
+package com.hpms.integration.account;
 
+import com.hpms.integration.AbstractIntegrationTest;
+import com.hpms.service.account.CodeGenerator;
 import com.hpms.constant.AccountConstants;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -25,8 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The counter against a real database and real transactions (H2 in the default run, PostgreSQL when the
  * datasource is overridden).
  */
-@SpringBootTest
-class CodeGeneratorConcurrencyTest {
+class CodeGeneratorConcurrencyTest extends AbstractIntegrationTest {
 
     @Autowired private CodeGenerator generator;
     @Autowired private com.hpms.repository.auth.CodeSequenceRepository sequences;

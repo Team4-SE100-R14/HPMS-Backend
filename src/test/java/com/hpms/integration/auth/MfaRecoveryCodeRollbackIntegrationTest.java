@@ -1,5 +1,6 @@
-package com.hpms.controller.auth;
+package com.hpms.integration.auth;
 
+import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.repository.auth.MfaRecoveryCodeRepository;
@@ -11,7 +12,6 @@ import com.hpms.util.TotpUtil;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Instant;
@@ -23,8 +23,7 @@ import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.Mockito.doThrow;
 
 /** If saving the new codes fails, the old ones must survive: the delete is rolled back with it. */
-@SpringBootTest
-class MfaRecoveryCodeRollbackIntegrationTest {
+class MfaRecoveryCodeRollbackIntegrationTest extends AbstractIntegrationTest {
 
     private static final String SEED_HASH = "$2a$10$p/pL5zuIfQxh81CgOjFDqO4rmzMHRZj.gHzWnofFITPvg8tYJ7Zo.";
 

@@ -26,14 +26,14 @@ public class JsonAuthErrorHandler implements AuthenticationEntryPoint, AccessDen
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
         write(response, HttpStatus.UNAUTHORIZED, SystemErrorCode.UNAUTHORIZED,
-                "Unauthorized: Authentication required");
+                SystemErrorCode.UNAUTHORIZED.message());
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException {
         write(response, HttpStatus.FORBIDDEN, SystemErrorCode.FORBIDDEN,
-                "Access denied: Insufficient permissions to access this resource");
+                SystemErrorCode.FORBIDDEN.message());
     }
 
     private static void write(HttpServletResponse response, HttpStatus status,

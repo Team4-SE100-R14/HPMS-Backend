@@ -2,9 +2,11 @@ package com.hpms.entity.patient;
 
 import lombok.*;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.converter.PiiStringConverter;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
+import com.hpms.util.VietnameseText;
 
 /**
  * Patient master demographic profile.
@@ -25,21 +27,22 @@ public class Patient {
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;
 
+    /** Lower case, accent-free copy of {@code fullName} for searching; kept in step by {@link #updateSearchColumns()}. */
+    @Column(name = "full_name_search", length = 100)
+    private String fullNameSearch;
+
     @Column(name = "date_of_birth", nullable = false)
     private LocalDate dateOfBirth;
 
     @Column(name = "gender", nullable = false, length = 10)
     private String gender;
 
-    // PII columns hold ciphertext; *_hash are HMAC blind indexes, *_masked are display values.
+    // PII columns hold ciphertext and *_hash are HMAC blind indexes. Nothing in the clear is derived from them.
     @Column(name = "citizen_id", length = 500)
     private String citizenId;
 
     @Column(name = "citizen_id_hash", length = 64)
     private String citizenIdHash;
-
-    @Column(name = "citizen_id_masked", length = 20)
-    private String citizenIdMasked;
 
     @Column(name = "phone_number", nullable = false, length = 500)
     private String phoneNumber;
@@ -47,10 +50,9 @@ public class Patient {
     @Column(name = "phone_number_hash", length = 64)
     private String phoneNumberHash;
 
-    @Column(name = "phone_number_masked", length = 20)
-    private String phoneNumberMasked;
-
-    @Column(name = "address", nullable = false)
+    /** Encrypted at rest by {@link PiiStringConverter}; the entity holds the plaintext. */
+    @Convert(converter = PiiStringConverter.class)
+    @Column(name = "address", length = 500)
     private String address;
 
     @Column(name = "health_insurance_number", length = 500)
@@ -64,9 +66,6 @@ public class Patient {
 
     @Column(name = "emergency_contact_phone", nullable = false, length = 500)
     private String emergencyContactPhone;
-
-    @Column(name = "emergency_contact_phone_masked", length = 20)
-    private String emergencyContactPhoneMasked;
 
     @Builder.Default
     @Column(name = "registration_date", nullable = false)
@@ -83,4 +82,10 @@ public class Patient {
     @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
+
+    @PrePersist
+    @PreUpdate
+    void updateSearchColumns() {
+        this.fullNameSearch = VietnameseText.toSearchForm(fullName);
+    }
 }

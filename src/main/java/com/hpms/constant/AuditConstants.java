@@ -18,6 +18,7 @@ public final class AuditConstants {
     public static final String ACTION_AUTO_LOCK = "AUTO_LOCK";
     public static final String ACTION_LOGOUT = "LOGOUT";
     public static final String ACTION_UNMASK = "UNMASK";
+    public static final String ACTION_VIEW = "VIEW";
 
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
@@ -27,6 +28,7 @@ public final class AuditConstants {
     public static final String ENTITY_STAFF_ACCOUNT = "staff_account";
     public static final String ENTITY_PATIENT_ACCOUNT = "patient_account";
     public static final String ENTITY_PATIENT = "patient";
+    public static final String ENTITY_PATIENT_SEARCH = "patient.search";
 
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";
