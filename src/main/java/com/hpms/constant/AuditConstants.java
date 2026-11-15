@@ -30,6 +30,10 @@ public final class AuditConstants {
     public static final String ENTITY_PATIENT = "patient";
     public static final String ENTITY_PATIENT_SEARCH = "patient.search";
 
+    // data_entity: clinical encounter
+    public static final String ENTITY_ENCOUNTER = "clinical_encounter";
+    public static final String ENTITY_ADDENDUM = "clinical_addendum";
+
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";
     public static final String ENTITY_PASSWORD_CHANGE = "auth.password.change";
