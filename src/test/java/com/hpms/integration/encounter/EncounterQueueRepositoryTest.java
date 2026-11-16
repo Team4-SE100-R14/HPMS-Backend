@@ -12,6 +12,7 @@ import com.hpms.repository.consultation.UnidentifiedCodeRedRow;
 import com.hpms.repository.consultation.impl.JdbcQueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
+import com.hpms.repository.patient.PatientSearchRow;
 import com.hpms.service.security.pii.PiiCipher;
 import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import com.hpms.support.TestContainers;
@@ -351,5 +352,26 @@ class EncounterQueueRepositoryTest {
         assertThat(encounters.findCodeRedForUpdate("PK-F-1")).isPresent();
         assertThat(encounters.findCodeRedForUpdate("PK-F-2")).isEmpty();
         assertThat(encounters.findCodeRedForUpdate("PK-F-9")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A temporary patient is found by none of the three lookups, an ordinary one is")
+    void temporaryPatientsAreNotSearchable() {
+        LocalDate birth = LocalDate.of(1900, 1, 1);
+        patients.save(Patient.builder().patientId("BN-S-1").fullName("CODE RED - 0001").dateOfBirth(birth)
+                .gender("OTHER").phoneNumber("enc").phoneNumberHash("phone-hash").citizenIdHash("citizen-hash")
+                .emergencyContactName("B").emergencyContactPhone("enc").isTemporary(true).build());
+        patients.save(Patient.builder().patientId("BN-S-2").fullName("CODE RED - 0002").dateOfBirth(birth)
+                .gender("OTHER").phoneNumber("enc").phoneNumberHash("phone-hash").citizenIdHash("citizen-hash2")
+                .emergencyContactName("B").emergencyContactPhone("enc").build());
+        patients.flush();
+
+        assertThat(patients.searchByNameAndBirthDate("%code red%", birth, PageRequest.of(0, 20)))
+                .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
+        assertThat(patients.searchByPhoneNumberHash("phone-hash", PageRequest.of(0, 20)))
+                .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
+        assertThat(patients.searchByCitizenIdHash("citizen-hash", PageRequest.of(0, 20))).isEmpty();
+        assertThat(patients.searchByCitizenIdHash("citizen-hash2", PageRequest.of(0, 20)))
+                .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
     }
 }
