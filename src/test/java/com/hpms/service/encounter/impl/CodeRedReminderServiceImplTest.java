@@ -48,7 +48,7 @@ class CodeRedReminderServiceImplTest {
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         // identity due 12 hours after the visit begins, reminder 1 hour before
         service = new CodeRedReminderServiceImpl(reminders, notifier,
-                new CodeRedProperties(Duration.ofHours(12), Duration.ofHours(1)),
+                new CodeRedProperties(Duration.ofHours(12), Duration.ofHours(1), Duration.ofMinutes(30)),
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 

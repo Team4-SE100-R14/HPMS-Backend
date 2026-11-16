@@ -58,11 +58,12 @@ app:
       backfill-on-startup: ${PII_BACKFILL_ON_STARTUP:false}
   encounter:
     # Code Red: the identity of the temporary patient is due this long after the visit starts; the front desk is
-    # reminded once, this long before. Nothing is deleted or locked when the time is up.
+    # reminded once, this long before; the check runs every check-interval, which must not be longer than
+    # reminder-before. Nothing is deleted or locked when the time is up.
     code-red:
       identity-ttl: ${CODE_RED_IDENTITY_TTL:PT12H}
       reminder-before: ${CODE_RED_REMINDER_BEFORE:PT1H}
-      check-interval: ${CODE_RED_CHECK_INTERVAL:PT1M}
+      check-interval: ${CODE_RED_CHECK_INTERVAL:PT30M}
       reminder-enabled: ${CODE_RED_REMINDER_ENABLED:true}
 
 # -------------------------------------------------------------------

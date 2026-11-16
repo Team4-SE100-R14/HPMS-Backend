@@ -81,7 +81,7 @@ class CodeRedIdentityServiceImplTest {
                 .thenAnswer(call -> new ProtectedPii("enc:" + call.getArgument(1), "hash:" + call.getArgument(1)));
         when(protector.protect(any(PiiField.class), eq(null))).thenReturn(ProtectedPii.EMPTY);
         service = new CodeRedIdentityServiceImpl(encounterRepository, patientRepository, protector, detailCache,
-                audit, new CodeRedProperties(Duration.ofHours(12), Duration.ofHours(1)),
+                audit, new CodeRedProperties(Duration.ofHours(12), Duration.ofHours(1), Duration.ofMinutes(30)),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
