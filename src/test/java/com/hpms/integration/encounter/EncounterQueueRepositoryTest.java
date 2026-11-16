@@ -8,6 +8,7 @@ import com.hpms.entity.patient.Patient;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.EncounterQueueRow;
+import com.hpms.repository.consultation.UnidentifiedCodeRedRow;
 import com.hpms.repository.consultation.impl.JdbcQueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
@@ -305,5 +306,50 @@ class EncounterQueueRepositoryTest {
         assertThat(queue.getContent().get(0).patientTemporary()).isTrue();
         assertThat(queue.getContent().get(1).codeRed()).isFalse();
         assertThat(queue.getContent().get(1).patientTemporary()).isFalse();
+    }
+
+    @Test
+    @DisplayName("The Code Red visits still waiting for an identity are listed oldest first; identified and ordinary ones are not")
+    void unidentifiedCodeRedVisitsAreListedOldestFirst() {
+        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
+        Instant older = Instant.parse("2026-11-17T01:00:00Z");
+        Instant newer = Instant.parse("2026-11-17T02:00:00Z");
+        Patient first = patient("BN-U-1", "CODE RED - 0001");
+        first.setIsTemporary(true);
+        Patient second = patient("BN-U-2", "CODE RED - 0002");
+        second.setIsTemporary(true);
+        Patient identified = patient("BN-U-3", "Nguyễn Văn An");
+        visit("PK-U-1", first, emergency, "EMERGENCY", 1, 1, DAY, "WAITING", newer).setIsCodeRed(true);
+        visit("PK-U-2", second, emergency, "EMERGENCY", 1, 2, DAY, "WAITING", older).setIsCodeRed(true);
+        visit("PK-U-3", identified, emergency, "EMERGENCY", 1, 3, DAY, "COMPLETED", older).setIsCodeRed(true);
+        visit("PK-U-4", patient("BN-U-4", "Bệnh nhân thường"), emergency, "EMERGENCY", 1, 4, DAY, "WAITING", older);
+        encounters.flush();
+
+        Page<UnidentifiedCodeRedRow> unidentified = encounters.findUnidentifiedCodeRed(PageRequest.of(0, 20));
+
+        assertThat(unidentified.getContent()).extracting(UnidentifiedCodeRedRow::encounterId)
+                .containsExactly("PK-U-2", "PK-U-1");
+        assertThat(unidentified.getContent().get(0)).satisfies(row -> {
+            assertThat(row.patientId()).isEqualTo("BN-U-2");
+            assertThat(row.temporaryName()).isEqualTo("CODE RED - 0002");
+            assertThat(row.patientCondition()).isEqualTo("Sốt cao");
+            assertThat(row.createdAt()).isEqualTo(older);
+        });
+        assertThat(unidentified.getTotalElements()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Only a Code Red visit can be fetched to enter an identity")
+    void findsOnlyCodeRedVisitsForUpdate() {
+        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
+        Instant at = Instant.parse("2026-11-17T01:00:00Z");
+        visit("PK-F-1", patient("BN-F-1", "CODE RED - 0001"), emergency, "EMERGENCY", 1, 1, DAY, "WAITING", at)
+                .setIsCodeRed(true);
+        visit("PK-F-2", patient("BN-F-2", "Bệnh nhân thường"), emergency, "EMERGENCY", 1, 2, DAY, "WAITING", at);
+        encounters.flush();
+
+        assertThat(encounters.findCodeRedForUpdate("PK-F-1")).isPresent();
+        assertThat(encounters.findCodeRedForUpdate("PK-F-2")).isEmpty();
+        assertThat(encounters.findCodeRedForUpdate("PK-F-9")).isEmpty();
     }
 }

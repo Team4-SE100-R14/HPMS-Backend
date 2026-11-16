@@ -5,13 +5,17 @@ import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.PatientConstants;
 import com.hpms.dto.request.encounter.CodeRedRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
+import com.hpms.dto.request.patient.RegisterPatientRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.encounter.CodeRedResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
+import com.hpms.dto.response.encounter.UnidentifiedCodeRedResponse;
+import com.hpms.dto.response.patient.PatientSummaryResponse;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
+import com.hpms.service.encounter.CodeRedIdentityService;
 import com.hpms.service.encounter.CodeRedService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
@@ -28,7 +32,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -51,13 +57,16 @@ public class EncounterController {
     private final EncounterQueueService queueService;
     private final EncounterQueueStream queueStream;
     private final CodeRedService codeRedService;
+    private final CodeRedIdentityService identityService;
 
     public EncounterController(EncounterIntakeService intakeService, EncounterQueueService queueService,
-                               EncounterQueueStream queueStream, CodeRedService codeRedService) {
+                               EncounterQueueStream queueStream, CodeRedService codeRedService,
+                               CodeRedIdentityService identityService) {
         this.intakeService = intakeService;
         this.queueService = queueService;
         this.queueStream = queueStream;
         this.codeRedService = codeRedService;
+        this.identityService = identityService;
     }
 
     /** Puts a patient in the queue of the department that follows from the classification and takes the next number. */
@@ -85,6 +94,43 @@ public class EncounterController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.created("Đã kích hoạt Code Red", started));
+    }
+
+    /** Code Red visits whose patient has not been identified yet, the oldest first. */
+    @GetMapping("/code-red/unidentified")
+    @PreAuthorize(EncounterConstants.CODE_RED_STARTERS)
+    public ResponseEntity<BaseResponse<List<UnidentifiedCodeRedResponse>>> unidentified(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "" + EncounterConstants.DEFAULT_PAGE_SIZE) int size) {
+        if (page < 0 || size < 1 || size > EncounterConstants.MAX_PAGE_SIZE) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Trang phải từ 0 và kích thước trang từ 1 đến " + EncounterConstants.MAX_PAGE_SIZE);
+        }
+
+        Page<UnidentifiedCodeRedResponse> result = identityService.listUnidentified(viewerOf(jwt),
+                PageRequest.of(page, size));
+        PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.okPaged("Danh sách ca Code Red chưa rõ danh tính", result.getContent(), meta));
+    }
+
+    /**
+     * Enters the real identity of the patient of a Code Red visit. The identity must meet the rules of a registration;
+     * the visit keeps its place in the queue.
+     */
+    @PutMapping("/code-red/{encounterId}/identity")
+    @PreAuthorize(PatientConstants.RECEPTIONIST_ONLY)
+    public ResponseEntity<BaseResponse<PatientSummaryResponse>> completeIdentity(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String encounterId,
+            @Valid @RequestBody RegisterPatientRequest request) {
+        PatientSummaryResponse patient = identityService.completeIdentity(encounterId, request, jwt.getSubject());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Đã bổ sung danh tính bệnh nhân", patient));
     }
 
     /**
