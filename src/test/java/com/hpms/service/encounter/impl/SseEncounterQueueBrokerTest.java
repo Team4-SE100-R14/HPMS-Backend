@@ -1,5 +1,6 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.dto.response.encounter.IdentityDueResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
 import com.hpms.service.encounter.QueueEventBuffer;
@@ -322,5 +323,38 @@ class SseEncounterQueueBrokerTest {
         broker.subscribe(nurseOf("DEP_EMERGENCY"), in(900), "0");
 
         assertThat(emitters.get(0).frames()).anyMatch(frame -> frame.contains("PK-9") && frame.contains("CODE_RED"));
+    }
+
+    // ---------------- identity reminder ----------------
+
+    private static IdentityDueResponse due(String encounterId) {
+        return new IdentityDueResponse(encounterId, "BN-26-0450", "CODE RED - 26-0450", NOW.plusSeconds(1800), 30);
+    }
+
+    @Test
+    @DisplayName("A receptionist and a nurse of the emergency department are reminded; a nurse of another department, a doctor are not")
+    void theReminderReachesOnlyThoseWhoCanAct() {
+        broker.subscribe(receptionist(), in(900), null);
+        broker.subscribe(nurseOf("DEP_EMERGENCY"), in(900), null);
+        broker.subscribe(nurseOf("DEP_OUTPATIENT"), in(900), null);
+        broker.subscribe(new QueueViewer("usr_d", "DOCTOR", Set.of("DEP_EMERGENCY")), in(900), null);
+
+        broker.identityDue(due("PK-5"));
+
+        assertThat(emitters.get(0).frames()).anyMatch(frame -> frame.contains("PK-5")
+                && frame.contains("CODE_RED_IDENTITY_DUE"));
+        assertThat(emitters.get(1).frames()).anyMatch(frame -> frame.contains("PK-5"));
+        assertThat(emitters.get(2).frames()).noneMatch(frame -> frame.contains("PK-5"));
+        assertThat(emitters.get(3).frames()).noneMatch(frame -> frame.contains("PK-5"));
+    }
+
+    @Test
+    @DisplayName("The reminder is not kept for replay and carries no id, so a screen that connects later does not get it")
+    void theReminderIsNotReplayed() {
+        broker.subscribe(receptionist(), in(900), null);
+        broker.identityDue(due("PK-5"));
+
+        assertThat(emitters.get(0).frames()).noneMatch(frame -> frame.contains("PK-5") && frame.contains("id:"));
+        assertThat(buffer.replay(List.of("DEP_EMERGENCY"), 0)).isEmpty();
     }
 }

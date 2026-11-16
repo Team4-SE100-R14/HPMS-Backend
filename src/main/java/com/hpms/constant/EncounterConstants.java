@@ -51,11 +51,14 @@ public final class EncounterConstants {
     /** Name of the event that tells a screen a Code Red patient was put at the head of its queue. */
     public static final String CODE_RED_STREAM_EVENT_NAME = "CODE_RED";
 
+    /** Name of the event that reminds the front desk that the identity of a Code Red patient is about to be due. */
+    public static final String IDENTITY_DUE_STREAM_EVENT_NAME = "CODE_RED_IDENTITY_DUE";
+
     /** One user may start this many Code Red visits within the window; a button pressed by mistake or in a loop stops here. */
     public static final int CODE_RED_MAX_PER_WINDOW = 5;
     public static final Duration CODE_RED_WINDOW = Duration.ofMinutes(10);
 
-    /** A Code Red patient is called {@code CODE RED - 0450}, the number being the last part of the patient code. */
+    /** A Code Red patient is called {@code CODE RED - 26-0450}: the year and the number of the patient code. */
     public static final String CODE_RED_NAME_PREFIX = "CODE RED - ";
 
     /** What a temporary patient carries in the columns that cannot be empty, until the identity is entered. */

@@ -8,6 +8,8 @@ import com.hpms.entity.patient.Patient;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.EncounterQueueRow;
+import com.hpms.repository.consultation.CodeRedReminderRepository.DueIdentity;
+import com.hpms.repository.consultation.impl.JdbcCodeRedReminderRepository;
 import com.hpms.repository.consultation.UnidentifiedCodeRedRow;
 import com.hpms.repository.consultation.impl.JdbcQueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
@@ -373,5 +375,39 @@ class EncounterQueueRepositoryTest {
         assertThat(patients.searchByCitizenIdHash("citizen-hash", PageRequest.of(0, 20))).isEmpty();
         assertThat(patients.searchByCitizenIdHash("citizen-hash2", PageRequest.of(0, 20)))
                 .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
+    }
+
+    @Test
+    @DisplayName("The reminder picks a Code Red visit once: later, identified and ordinary visits are left alone")
+    void claimsAVisitForAReminderOnce() {
+        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
+        Instant now = Instant.parse("2026-11-17T08:00:00Z");
+        Patient due = patient("BN-R-1", "CODE RED - 26-0001");
+        due.setIsTemporary(true);
+        Patient later = patient("BN-R-2", "CODE RED - 26-0002");
+        later.setIsTemporary(true);
+        Patient identified = patient("BN-R-3", "Nguyễn Văn An");
+        visit("PK-R-1", due, emergency, "EMERGENCY", 1, 1, DAY, "WAITING", now.minusSeconds(40_000)).setIsCodeRed(true);
+        visit("PK-R-2", later, emergency, "EMERGENCY", 1, 2, DAY, "WAITING", now.minusSeconds(600)).setIsCodeRed(true);
+        visit("PK-R-3", identified, emergency, "EMERGENCY", 1, 3, DAY, "WAITING", now.minusSeconds(40_000))
+                .setIsCodeRed(true);
+        visit("PK-R-4", patient("BN-R-4", "Bệnh nhân thường"), emergency, "EMERGENCY", 1, 4, DAY, "WAITING",
+                now.minusSeconds(40_000));
+        encounters.flush();
+        JdbcCodeRedReminderRepository reminders = new JdbcCodeRedReminderRepository(jdbc);
+        Instant startedBefore = now.minusSeconds(39_600);
+
+        List<DueIdentity> first = reminders.claimDue(startedBefore, now);
+        List<DueIdentity> second = reminders.claimDue(startedBefore, now);
+
+        assertThat(first).extracting(DueIdentity::encounterId).containsExactly("PK-R-1");
+        assertThat(first.get(0).patientId()).isEqualTo("BN-R-1");
+        assertThat(first.get(0).temporaryName()).isEqualTo("CODE RED - 26-0001");
+        assertThat(first.get(0).startedAt()).isEqualTo(now.minusSeconds(40_000));
+        assertThat(second).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT identity_reminded_at FROM clinical_encounter WHERE encounter_id = 'PK-R-1'",
+                java.sql.Timestamp.class).toInstant()).isEqualTo(now);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM clinical_encounter WHERE identity_reminded_at IS NOT NULL",
+                Integer.class)).isEqualTo(1);
     }
 }

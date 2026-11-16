@@ -1,5 +1,6 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.IdentityDueResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 
 /**
@@ -16,4 +17,13 @@ public interface EncounterQueueNotifier {
      * @throws RuntimeException when the message could not be handed over
      */
     void queued(QueueItemResponse item);
+
+    /**
+     * Reminds the receptionists and the nurses of the emergency department that the identity of a Code Red patient is
+     * about to be due. Sent to the screens connected now and not kept for replay: a screen that connects later reads
+     * the due time from the list of visits without an identity.
+     *
+     * @throws RuntimeException when the message could not be handed over
+     */
+    void identityDue(IdentityDueResponse reminder);
 }
