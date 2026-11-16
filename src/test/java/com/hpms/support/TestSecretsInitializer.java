@@ -24,7 +24,11 @@ public class TestSecretsInitializer implements ApplicationContextInitializer<Con
                 "app.security.jwt-secret", randomBase64(random, 48),
                 "app.security.mfa-encryption-key", randomBase64(random, 32),
                 "app.security.pii.encryption-key", randomBase64(random, 32),
-                "app.security.pii.blind-index-key", randomBase64(random, 32));
+                "app.security.pii.blind-index-key", randomBase64(random, 32),
+                // file storage: tests never reach AWS (integration tests plug in FakeObjectStorage)
+                "app.storage.type", "fake",
+                "app.storage.bucket", "test-bucket",
+                "app.storage.key-prefix", "test");
     }
 
     private static String randomBase64(SecureRandom random, int bytes) {
