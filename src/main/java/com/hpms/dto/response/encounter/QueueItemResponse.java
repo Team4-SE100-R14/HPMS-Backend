@@ -4,32 +4,36 @@ import com.hpms.repository.consultation.EncounterQueueRow;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 
 /**
- * One waiting visit in a department's queue. It holds no citizen ID, phone number or address: queues are shown on
- * screens in public areas of the hospital.
+ * One waiting visit in a department's queue. A queue is shown on screens in public areas of the hospital, so it holds
+ * only what is needed to call the patient: no citizen ID, phone number or address, and the age instead of the date of
+ * birth.
+ *
+ * <p>{@code priorityLevel} says the classification (1 emergency, 2 any other visit); the department's name is for the
+ * screen to show from {@code departmentCode}.
  */
 public record QueueItemResponse(
         String encounterId,
         String patientId,
         String patientName,
-        LocalDate patientDateOfBirth,
+        int patientAge,
         String patientGender,
         String chiefComplaint,
-        String acuityCategory,
         Integer priorityLevel,
         Integer queueNumber,
+        LocalDate queueDate,
         String departmentCode,
-        String departmentName,
         String status,
-        Instant createdAt,
-        LocalDate queueDate
+        Instant createdAt
 ) {
 
-    public static QueueItemResponse from(EncounterQueueRow row) {
+    /** @param today the hospital's calendar day, the one the age is counted on */
+    public static QueueItemResponse from(EncounterQueueRow row, LocalDate today) {
         return new QueueItemResponse(row.encounterId(), row.patientId(), row.patientName(),
-                row.patientDateOfBirth(), row.patientGender(), row.chiefComplaint(), row.acuityCategory(),
-                row.priorityLevel(), row.queueNumber(), row.departmentCode(), row.departmentName(), row.status(),
-                row.createdAt(), row.queueDate());
+                Period.between(row.patientDateOfBirth(), today).getYears(), row.patientGender(), row.chiefComplaint(),
+                row.priorityLevel(), row.queueNumber(), row.queueDate(), row.departmentCode(), row.status(),
+                row.createdAt());
     }
 }

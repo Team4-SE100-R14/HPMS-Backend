@@ -179,6 +179,8 @@ class EncounterIntakeIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.data[0].patientId").value(emergency))
                 .andExpect(jsonPath("$.data[1].patientId").value(outpatient))
+                .andExpect(jsonPath("$.data[0].patientAge").isNumber())
+                .andExpect(jsonPath("$.data[0].patientDateOfBirth").doesNotExist())
                 .andExpect(jsonPath("$.data[0].citizenId").doesNotExist())
                 .andExpect(jsonPath("$.data[0].phoneNumber").doesNotExist());
 

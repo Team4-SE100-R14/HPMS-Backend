@@ -51,8 +51,8 @@ class EncounterControllerTest {
             "DEP_OUTPATIENT", "Khoa Khám ngoại trú", "NON_EMERGENCY", 2, 3, "WAITING",
             Instant.parse("2026-11-16T02:00:00Z"), false);
     private static final QueueItemResponse ITEM = new QueueItemResponse("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
-            LocalDate.of(1985, 8, 15), "MALE", "Sốt cao", "NON_EMERGENCY", 2, 3, "DEP_OUTPATIENT",
-            "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T02:00:00Z"), LocalDate.of(2026, 11, 16));
+            41, "MALE", "Sốt cao", 2, 3, LocalDate.of(2026, 11, 16), "DEP_OUTPATIENT", "WAITING",
+            Instant.parse("2026-11-16T02:00:00Z"));
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private EncounterIntakeService intakeService;
@@ -151,6 +151,11 @@ class EncounterControllerTest {
                 .andExpect(jsonPath("$.data[0].encounterId").value("PK-26-0001"))
                 .andExpect(jsonPath("$.data[0].queueNumber").value(3))
                 .andExpect(jsonPath("$.data[0].patientName").value("Nguyễn Văn An"))
+                .andExpect(jsonPath("$.data[0].patientAge").value(41))
+                .andExpect(jsonPath("$.data[0].status").value("WAITING"))
+                .andExpect(jsonPath("$.data[0].patientDateOfBirth").doesNotExist())
+                .andExpect(jsonPath("$.data[0].acuityCategory").doesNotExist())
+                .andExpect(jsonPath("$.data[0].departmentName").doesNotExist())
                 .andExpect(jsonPath("$.data[0].citizenId").doesNotExist())
                 .andExpect(jsonPath("$.data[0].phoneNumber").doesNotExist())
                 .andExpect(jsonPath("$.pagination.totalElements").value(1));

@@ -20,8 +20,10 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -48,7 +50,9 @@ class EncounterQueueServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new EncounterQueueServiceImpl(encounterRepository, audit);
+        // 20:30 UTC on 16 November is already 17 November in the hospital's time zone
+        service = new EncounterQueueServiceImpl(encounterRepository, audit,
+                Clock.fixed(Instant.parse("2026-11-16T20:30:00Z"), ZoneOffset.UTC));
         EncounterQueueRow row = new EncounterQueueRow("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
                 LocalDate.of(1985, 8, 15), "MALE", "Sốt cao", "NON_EMERGENCY", 2, 1, "DEP_OUTPATIENT",
                 "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17));
@@ -73,8 +77,34 @@ class EncounterQueueServiceImplTest {
             assertThat(item.encounterId()).isEqualTo("PK-26-0001");
             assertThat(item.queueNumber()).isEqualTo(1);
             assertThat(item.patientName()).isEqualTo("Nguyễn Văn An");
+            assertThat(item.patientAge()).isEqualTo(41);
+            assertThat(item.priorityLevel()).isEqualTo(2);
+            assertThat(item.queueDate()).isEqualTo(LocalDate.of(2026, 11, 17));
+            assertThat(item.status()).isEqualTo("WAITING");
         });
         verify(audit).record(eq("usr_r"), eq("VIEW"), eq("clinical_encounter.queue"), eq(null), anyString());
+    }
+
+    @Test
+    @DisplayName("The queue shows the age, counted on the hospital's day, and never the date of birth")
+    void showsTheAgeNotTheBirthDate() {
+        EncounterQueueRow birthdayToday = row("PK-1", LocalDate.of(1985, 11, 17));
+        EncounterQueueRow birthdayTomorrow = row("PK-2", LocalDate.of(1985, 11, 18));
+        when(encounterRepository.findQueue(any(), anyString(), any()))
+                .thenReturn(new PageImpl<>(List.of(birthdayToday, birthdayTomorrow), PAGE, 2));
+
+        Page<QueueItemResponse> page = service.list(new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
+
+        // the hospital's day is 17 November 2026
+        assertThat(page.getContent()).extracting(QueueItemResponse::patientAge).containsExactly(41, 40);
+        assertThat(QueueItemResponse.class.getRecordComponents()).extracting(c -> c.getName())
+                .doesNotContain("patientDateOfBirth", "citizenId", "phoneNumber", "address");
+    }
+
+    private static EncounterQueueRow row(String encounterId, LocalDate dateOfBirth) {
+        return new EncounterQueueRow(encounterId, "BN-26-0001", "Nguyễn Văn An", dateOfBirth, "MALE", "Sốt cao",
+                "NON_EMERGENCY", 2, 1, "DEP_OUTPATIENT", "Khoa Khám ngoại trú", "WAITING",
+                Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17));
     }
 
     @Test

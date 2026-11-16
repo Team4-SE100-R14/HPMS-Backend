@@ -1,5 +1,6 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.constant.AccountConstants;
 import com.hpms.constant.AuditConstants;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.enums.EncounterStatus;
@@ -16,6 +17,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -24,10 +27,13 @@ public class EncounterQueueServiceImpl implements EncounterQueueService {
 
     private final ClinicalEncounterRepository encounterRepository;
     private final AccountAuditRecorder audit;
+    private final Clock clock;
 
-    public EncounterQueueServiceImpl(ClinicalEncounterRepository encounterRepository, AccountAuditRecorder audit) {
+    public EncounterQueueServiceImpl(ClinicalEncounterRepository encounterRepository, AccountAuditRecorder audit,
+                                     Clock clock) {
         this.encounterRepository = encounterRepository;
         this.audit = audit;
+        this.clock = clock;
     }
 
     /**
@@ -51,9 +57,10 @@ public class EncounterQueueServiceImpl implements EncounterQueueService {
             return Page.empty(pageable);
         }
 
+        LocalDate today = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
         Page<QueueItemResponse> page = encounterRepository
                 .findQueue(wanted, EncounterStatus.WAITING.name(), pageable)
-                .map(QueueItemResponse::from);
+                .map(row -> QueueItemResponse.from(row, today));
 
         audit.record(viewer.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE, null,
                 AuditJson.object()
