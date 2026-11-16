@@ -1,0 +1,22 @@
+package com.hpms.service.encounter;
+
+import java.util.Collection;
+import java.util.List;
+
+/**
+ * Remembers the last events of each queue for a short time, so that a screen whose connection dropped is sent what it
+ * missed. It is a convenience and never the source of truth: the queue itself is read from the database.
+ */
+public interface QueueEventBuffer {
+
+    /**
+     * Gives the event its id and remembers it. Failing to remember is logged and does not fail the call (the screens
+     * connected now still receive the event); failing to hand out an id does.
+     *
+     * @throws RuntimeException when no id could be assigned
+     */
+    QueueStreamEvent append(EncounterQueuedEvent event);
+
+    /** Remembered events of these departments with an id above {@code afterId}, oldest first; empty if unavailable. */
+    List<QueueStreamEvent> replay(Collection<String> departments, long afterId);
+}

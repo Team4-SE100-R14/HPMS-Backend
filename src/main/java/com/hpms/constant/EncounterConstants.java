@@ -1,5 +1,7 @@
 package com.hpms.constant;
 
+import java.time.Duration;
+
 /**
  * Policy values for the reception of a visit (UC-ADM-03): classification, queue and numbering.
  */
@@ -30,6 +32,20 @@ public final class EncounterConstants {
     /** Page sizes of a queue listing. */
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 100;
+
+    /** Name of the event that tells a screen a patient joined its queue. */
+    public static final String STREAM_EVENT_NAME = "ENCOUNTER_QUEUED";
+
+    /**
+     * A screen that reconnects with {@code Last-Event-ID} is sent what it missed, from the last events of each
+     * department: at most this many, and none older than the window. What the buffer no longer holds is read again
+     * from the queue in the database.
+     */
+    public static final int REPLAY_BUFFER_SIZE = 500;
+    public static final Duration REPLAY_WINDOW = Duration.ofMinutes(5);
+
+    /** A comment sent now and then keeps proxies from closing a stream that has nothing to say. */
+    public static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(15);
 
     /** Roles that may read a queue; a nurse or a doctor only sees the queues of their own departments. */
     public static final String QUEUE_VIEWERS = "hasAnyRole('RECEPTIONIST', 'NURSE', 'DOCTOR')";

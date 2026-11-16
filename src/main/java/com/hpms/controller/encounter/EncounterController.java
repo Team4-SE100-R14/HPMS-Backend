@@ -12,12 +12,14 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
+import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.encounter.QueueViewer;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,9 +27,11 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 
@@ -42,10 +46,13 @@ public class EncounterController {
 
     private final EncounterIntakeService intakeService;
     private final EncounterQueueService queueService;
+    private final EncounterQueueStream queueStream;
 
-    public EncounterController(EncounterIntakeService intakeService, EncounterQueueService queueService) {
+    public EncounterController(EncounterIntakeService intakeService, EncounterQueueService queueService,
+                               EncounterQueueStream queueStream) {
         this.intakeService = intakeService;
         this.queueService = queueService;
+        this.queueStream = queueStream;
     }
 
     /** Puts a patient in the queue of the department that follows from the classification and takes the next number. */
@@ -60,6 +67,24 @@ public class EncounterController {
                 .body(BaseResponse.created("Tiếp nhận thành công", queued));
     }
 
+    /**
+     * Real-time channel of the queues the caller may read (Server-Sent Events). The client sends its bearer token and,
+     * when it reconnects, the id of the last event it received; the stream ends when the token expires. Anything the
+     * client may have missed is read again from {@code /queue}.
+     */
+    @GetMapping(path = "/queue/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PreAuthorize(EncounterConstants.QUEUE_VIEWERS)
+    public ResponseEntity<SseEmitter> stream(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
+        SseEmitter emitter = queueStream.subscribe(viewerOf(jwt), jwt.getExpiresAt(), lastEventId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                // tell a reverse proxy not to hold the events back
+                .header("X-Accel-Buffering", "no")
+                .body(emitter);
+    }
+
     /** Waiting visits of today, in calling order, read from the database. */
     @GetMapping("/queue")
     @PreAuthorize(EncounterConstants.QUEUE_VIEWERS)
@@ -72,16 +97,20 @@ public class EncounterController {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + EncounterConstants.MAX_PAGE_SIZE);
         }
-        List<String> departments = jwt.getClaimAsStringList(AuthConstants.CLAIM_DEPARTMENT_IDS);
-        QueueViewer viewer = new QueueViewer(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_ROLE),
-                departments == null ? List.of() : departments);
 
-        Page<QueueItemResponse> result = queueService.list(viewer,
+        Page<QueueItemResponse> result = queueService.list(viewerOf(jwt),
                 department == null || department.isBlank() ? null : department.strip(), PageRequest.of(page, size));
         PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.okPaged("Danh sách chờ khám", result.getContent(), meta));
+    }
+
+    /** The caller as the queue rules see them: user, role and the departments of the token. */
+    private static QueueViewer viewerOf(Jwt jwt) {
+        List<String> departments = jwt.getClaimAsStringList(AuthConstants.CLAIM_DEPARTMENT_IDS);
+        return new QueueViewer(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_ROLE),
+                departments == null ? List.of() : departments);
     }
 }

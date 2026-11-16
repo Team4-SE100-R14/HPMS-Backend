@@ -2,15 +2,14 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AccountConstants;
 import com.hpms.constant.AuditConstants;
-import com.hpms.constant.EncounterConstants;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.enums.EncounterStatus;
-import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.ReceptionQueues;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.data.domain.Page;
@@ -21,15 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 
 @Service
 public class EncounterQueueServiceImpl implements EncounterQueueService {
-
-    /** The queues of the reception, in the order a receptionist sees them. */
-    private static final List<String> RECEPTION_QUEUES =
-            List.of(EncounterConstants.DEPARTMENT_EMERGENCY, EncounterConstants.DEPARTMENT_OUTPATIENT);
 
     private final ClinicalEncounterRepository encounterRepository;
     private final AccountAuditRecorder audit;
@@ -49,7 +43,7 @@ public class EncounterQueueServiceImpl implements EncounterQueueService {
     @Override
     @Transactional
     public Page<QueueItemResponse> list(QueueViewer viewer, String departmentCode, Pageable pageable) {
-        Set<String> visible = visibleQueues(viewer);
+        Set<String> visible = ReceptionQueues.visibleTo(viewer);
         Set<String> wanted = new LinkedHashSet<>(visible);
         if (departmentCode != null) {
             if (!visible.contains(departmentCode)) {
@@ -74,22 +68,5 @@ public class EncounterQueueServiceImpl implements EncounterQueueService {
                         .put("resultCount", String.valueOf(page.getNumberOfElements()))
                         .build());
         return page;
-    }
-
-    /** A receptionist sees every reception queue; a nurse or a doctor only the ones their token names. */
-    private static Set<String> visibleQueues(QueueViewer viewer) {
-        if (Role.RECEPTIONIST.is(viewer.role())) {
-            return new LinkedHashSet<>(RECEPTION_QUEUES);
-        }
-        if (Role.NURSE.is(viewer.role()) || Role.DOCTOR.is(viewer.role())) {
-            Set<String> own = new LinkedHashSet<>();
-            for (String queue : RECEPTION_QUEUES) {
-                if (viewer.departmentIds() != null && viewer.departmentIds().contains(queue)) {
-                    own.add(queue);
-                }
-            }
-            return own;
-        }
-        throw new AppException(EncounterErrorCode.QUEUE_DEPARTMENT_FORBIDDEN);
     }
 }

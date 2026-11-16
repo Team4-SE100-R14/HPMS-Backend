@@ -8,6 +8,7 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
+import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.encounter.QueueViewer;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
@@ -21,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -35,7 +37,9 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ControllerSliceTest(EncounterController.class)
@@ -53,6 +57,7 @@ class EncounterControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private EncounterIntakeService intakeService;
     @MockitoBean private EncounterQueueService queueService;
+    @MockitoBean private EncounterQueueStream queueStream;
 
     // ------------------------------------------------------------------
     // Reception
@@ -204,5 +209,48 @@ class EncounterControllerTest {
                     .andExpect(status().isBadRequest());
         }
         verifyNoInteractions(queueService);
+    }
+
+    // ------------------------------------------------------------------
+    // Real-time stream
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("A nurse opens the stream: an event stream that proxies must not buffer, with her departments and the last event id")
+    void stream() throws Exception {
+        when(queueStream.subscribe(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
+
+        mockMvc.perform(get("/api/v1/encounters/queue/stream").header("Last-Event-ID", "41")
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY")))
+                .andExpect(request().asyncStarted())
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("X-Accel-Buffering", "no"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
+
+        ArgumentCaptor<QueueViewer> viewer = ArgumentCaptor.forClass(QueueViewer.class);
+        verify(queueStream).subscribe(viewer.capture(), any(), eq("41"));
+        assertThat(viewer.getValue().role()).isEqualTo("NURSE");
+        assertThat(viewer.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
+    }
+
+    @Test
+    @DisplayName("Receptionists, nurses and doctors may open the stream; an admin, a patient and a technician may not")
+    void whoMayOpenTheStream() throws Exception {
+        when(queueStream.subscribe(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
+
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.DOCTOR)) {
+            mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                            .with(TestTokens.access(role, "DEP_OUTPATIENT")))
+                    .andExpect(request().asyncStarted());
+        }
+        for (Role role : List.of(Role.ADMIN, Role.PATIENT, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                            .with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized());
     }
 }
