@@ -20,6 +20,7 @@ public record EncounterQueueRow(
         String departmentCode,
         String departmentName,
         String status,
-        Instant createdAt
+        Instant createdAt,
+        LocalDate queueDate
 ) {
 }

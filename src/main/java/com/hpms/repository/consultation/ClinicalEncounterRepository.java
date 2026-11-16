@@ -1,14 +1,19 @@
 package com.hpms.repository.consultation;
 
 import com.hpms.entity.consultation.ClinicalEncounter;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
-import java.time.LocalDate;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 
 public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncounter, String> {
 
@@ -25,20 +30,33 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     boolean existsByPatient_PatientIdAndStatusIn(String patientId, Collection<String> statuses);
 
     /**
-     * The visits of the given departments with the given status on one reception day, in calling order: the lowest
-     * priority number first, then the order of arrival within it.
+     * Visits that are not finished and were received before the cutoff, oldest first, locked for update. A row that
+     * another transaction holds is skipped, not waited for, so several application nodes can run the automatic lock
+     * at the same time without handling the same visit twice.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    @Query("select e from ClinicalEncounter e where e.status <> :finished and e.examDateTime < :cutoff "
+            + "order by e.examDateTime")
+    List<ClinicalEncounter> findExpiredForLock(@Param("finished") String finished, @Param("cutoff") Instant cutoff,
+                                               Pageable pageable);
+
+    /**
+     * The visits of the given departments with the given status, in calling order: the lowest priority number first,
+     * then the earlier reception day, then the order of arrival within the day. A visit that waited past midnight
+     * therefore stays in the queue, ahead of today's visits of the same priority, until it is called or locked
+     * automatically after 24 hours.
      */
     @Query(value = "select new com.hpms.repository.consultation.EncounterQueueRow("
             + "e.encounterId, p.patientId, p.fullName, p.dateOfBirth, p.gender, e.chiefComplaint, "
             + "e.acuityCategory, e.priorityLevel, e.queueNumber, d.departmentCode, d.departmentName, "
-            + "e.status, e.createdAt) "
+            + "e.status, e.createdAt, e.queueDate) "
             + "from ClinicalEncounter e join e.patient p join e.department d "
-            + "where d.departmentCode in :departments and e.queueDate = :day and e.status = :status "
-            + "order by e.priorityLevel, e.queueNumber",
+            + "where d.departmentCode in :departments and e.status = :status "
+            + "order by e.priorityLevel, e.queueDate, e.queueNumber",
             countQuery = "select count(e) from ClinicalEncounter e join e.department d "
-                    + "where d.departmentCode in :departments and e.queueDate = :day and e.status = :status")
+                    + "where d.departmentCode in :departments and e.status = :status")
     Page<EncounterQueueRow> findQueue(@Param("departments") Collection<String> departments,
-                                      @Param("day") LocalDate day,
                                       @Param("status") String status,
                                       Pageable pageable);
 }

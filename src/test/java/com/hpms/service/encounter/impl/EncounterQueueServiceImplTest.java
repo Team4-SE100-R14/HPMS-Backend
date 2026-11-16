@@ -20,10 +20,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -50,26 +48,23 @@ class EncounterQueueServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        // 20:30 UTC on 16 November is 17 November in the hospital's time zone
-        service = new EncounterQueueServiceImpl(encounterRepository, audit,
-                Clock.fixed(Instant.parse("2026-11-16T20:30:00Z"), ZoneOffset.UTC));
+        service = new EncounterQueueServiceImpl(encounterRepository, audit);
         EncounterQueueRow row = new EncounterQueueRow("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
                 LocalDate.of(1985, 8, 15), "MALE", "Sốt cao", "NON_EMERGENCY", 2, 1, "DEP_OUTPATIENT",
-                "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T20:00:00Z"));
-        when(encounterRepository.findQueue(any(), any(), anyString(), any()))
+                "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17));
+        when(encounterRepository.findQueue(any(), anyString(), any()))
                 .thenReturn(new PageImpl<>(List.of(row), PAGE, 1));
     }
 
     @SuppressWarnings("unchecked")
     private Collection<String> departmentsQueried() {
         ArgumentCaptor<Collection<String>> departments = ArgumentCaptor.forClass(Collection.class);
-        verify(encounterRepository).findQueue(departments.capture(), eq(LocalDate.of(2026, 11, 17)),
-                eq("WAITING"), eq(PAGE));
+        verify(encounterRepository).findQueue(departments.capture(), eq("WAITING"), eq(PAGE));
         return departments.getValue();
     }
 
     @Test
-    @DisplayName("A receptionist sees both queues, waiting visits of the hospital's today")
+    @DisplayName("A receptionist sees both queues: every waiting visit, whatever day it was received")
     void receptionistSeesBothQueues() {
         Page<QueueItemResponse> page = service.list(new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
 
@@ -106,7 +101,7 @@ class EncounterQueueServiceImplTest {
         assertThatThrownBy(() -> service.list(nurse, "DEP_OUTPATIENT", PAGE))
                 .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ENC_005"));
 
-        verify(encounterRepository, never()).findQueue(any(), any(), anyString(), any());
+        verify(encounterRepository, never()).findQueue(any(), anyString(), any());
         verify(audit).recordRefusal(eq("usr_n"), eq("VIEW"), eq("clinical_encounter.queue"), eq(null), anyString());
     }
 
@@ -117,7 +112,7 @@ class EncounterQueueServiceImplTest {
                 PAGE);
 
         assertThat(page.getContent()).isEmpty();
-        verify(encounterRepository, never()).findQueue(any(), any(), anyString(), any());
+        verify(encounterRepository, never()).findQueue(any(), anyString(), any());
     }
 
     @Test
@@ -127,6 +122,6 @@ class EncounterQueueServiceImplTest {
             assertThatThrownBy(() -> service.list(new QueueViewer("usr_x", role, Set.of("DEP_EMERGENCY")), null, PAGE))
                     .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ENC_005"));
         }
-        verify(encounterRepository, never()).findQueue(any(), any(), anyString(), any());
+        verify(encounterRepository, never()).findQueue(any(), anyString(), any());
     }
 }

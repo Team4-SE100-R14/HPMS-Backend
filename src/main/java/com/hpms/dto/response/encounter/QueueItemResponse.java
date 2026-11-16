@@ -22,13 +22,14 @@ public record QueueItemResponse(
         String departmentCode,
         String departmentName,
         String status,
-        Instant createdAt
+        Instant createdAt,
+        LocalDate queueDate
 ) {
 
     public static QueueItemResponse from(EncounterQueueRow row) {
         return new QueueItemResponse(row.encounterId(), row.patientId(), row.patientName(),
                 row.patientDateOfBirth(), row.patientGender(), row.chiefComplaint(), row.acuityCategory(),
                 row.priorityLevel(), row.queueNumber(), row.departmentCode(), row.departmentName(), row.status(),
-                row.createdAt());
+                row.createdAt(), row.queueDate());
     }
 }

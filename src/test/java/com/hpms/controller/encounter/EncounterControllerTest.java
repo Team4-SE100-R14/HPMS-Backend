@@ -52,7 +52,7 @@ class EncounterControllerTest {
             Instant.parse("2026-11-16T02:00:00Z"), false);
     private static final QueueItemResponse ITEM = new QueueItemResponse("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
             LocalDate.of(1985, 8, 15), "MALE", "Sốt cao", "NON_EMERGENCY", 2, 3, "DEP_OUTPATIENT",
-            "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T02:00:00Z"));
+            "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T02:00:00Z"), LocalDate.of(2026, 11, 16));
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private EncounterIntakeService intakeService;
