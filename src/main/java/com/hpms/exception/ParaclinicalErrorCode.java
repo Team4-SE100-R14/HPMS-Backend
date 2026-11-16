@@ -13,7 +13,11 @@ public enum ParaclinicalErrorCode implements BaseErrorCode {
     ENCOUNTER_NOT_IN_PROGRESS("CLS_003",
             "Chỉ chỉ định cận lâm sàng được cho lượt khám đang ở trạng thái Đang khám", HttpStatus.CONFLICT),
     SERVICE_NOT_AVAILABLE("CLS_004",
-            "Có dịch vụ cận lâm sàng không tồn tại hoặc đã ngừng sử dụng", HttpStatus.UNPROCESSABLE_ENTITY);
+            "Có dịch vụ cận lâm sàng không tồn tại hoặc đã ngừng sử dụng", HttpStatus.UNPROCESSABLE_ENTITY),
+    DETAIL_NOT_FOUND("CLS_005", "Không tìm thấy dịch vụ cận lâm sàng", HttpStatus.NOT_FOUND),
+    TECHNICIAN_ONLY("CLS_006", "Chỉ Kỹ thuật viên CLS mới có quyền tiếp nhận dịch vụ", HttpStatus.FORBIDDEN),
+    DETAIL_NOT_PENDING("CLS_007",
+            "Dịch vụ không còn ở trạng thái chờ thực hiện nên không thể tiếp nhận", HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

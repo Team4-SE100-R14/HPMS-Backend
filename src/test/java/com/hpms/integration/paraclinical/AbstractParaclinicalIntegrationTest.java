@@ -12,6 +12,7 @@ import com.hpms.repository.analytics.SystemAuditLogRepository;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.auth.UserAccountRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.paraclinical.ParaclinicalServiceRepository;
 import com.hpms.service.security.token.JwtTokenService;
@@ -46,6 +47,7 @@ abstract class AbstractParaclinicalIntegrationTest extends AbstractIntegrationTe
     @Autowired protected MedicalStaffRepository staffRepository;
     @Autowired protected ClinicalEncounterRepository encounterRepository;
     @Autowired protected ParaclinicalOrderRepository orderRepository;
+    @Autowired protected ParaclinicalOrderDetailRepository detailRepository;
     @Autowired protected ParaclinicalServiceRepository serviceRepository;
     @Autowired protected SystemAuditLogRepository auditLogRepository;
     @Autowired protected EntityManager entityManager;
@@ -155,6 +157,23 @@ abstract class AbstractParaclinicalIntegrationTest extends AbstractIntegrationTe
     protected String orderOf(Staff doctor, String encounterId, String... serviceCodes) throws Exception {
         placeOrder(doctor, encounterId, "Nghi ngờ viêm phổi", serviceCodes);
         return orderRepository.findByEncounterId(encounterId).orElseThrow().getOrderId();
+    }
+
+    /** The codes of the order's service lines, in the order they were requested. */
+    protected List<String> detailIds(String orderId) {
+        return inTransaction(() -> detailRepository.findByOrderId(orderId).stream()
+                .map(detail -> detail.getDetailId()).toList());
+    }
+
+    protected ResultActions accept(Staff who, String detailId) throws Exception {
+        return mockMvc.perform(post("/api/v1/paraclinical/details/" + detailId + "/accept")
+                .header("Authorization", "Bearer " + who.token()));
+    }
+
+    /** {@code query} is the query string without the question mark, for example {@code type=IMAGING}. */
+    protected ResultActions worklist(Staff who, String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/paraclinical/worklist" + (query.isEmpty() ? "" : "?" + query))
+                .header("Authorization", "Bearer " + who.token()));
     }
 
     protected List<SystemAuditLog> audits(String action, String targetId) {

@@ -21,6 +21,12 @@ public interface ParaclinicalOrderRepository extends JpaRepository<ParaclinicalO
 
     boolean existsByEncounterEncounterId(String encounterId);
 
+    /** Same lock as {@link #findByIdForUpdate}, found from one of the order's service lines. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from ParaclinicalOrder o where o.orderId = "
+            + "(select d.order.orderId from ParaclinicalOrderDetail d where d.detailId = :detailId)")
+    Optional<ParaclinicalOrder> findByDetailIdForUpdate(@Param("detailId") String detailId);
+
     /**
      * Loads the order and locks its row until the transaction ends. Everything that changes one of its service
      * lines goes through this lock, so two technicians finishing the last two lines at the same moment cannot

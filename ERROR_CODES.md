@@ -216,3 +216,6 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ORDER_ALREADY_EXISTS | CLS_002 | Lượt khám đã có phiếu chỉ định cận lâm sàng, không thể tạo thêm phiếu thứ hai (HTTP 409) |
 | ENCOUNTER_NOT_IN_PROGRESS | CLS_003 | Chỉ chỉ định cận lâm sàng được cho lượt khám đang ở trạng thái Đang khám (HTTP 409) |
 | SERVICE_NOT_AVAILABLE | CLS_004 | Có dịch vụ cận lâm sàng không tồn tại hoặc đã ngừng sử dụng (HTTP 422) |
+| DETAIL_NOT_FOUND | CLS_005 | Không tìm thấy dịch vụ cận lâm sàng (HTTP 404) |
+| TECHNICIAN_ONLY | CLS_006 | Chỉ Kỹ thuật viên CLS mới có quyền tiếp nhận dịch vụ (HTTP 403) |
+| DETAIL_NOT_PENDING | CLS_007 | Dịch vụ không còn ở trạng thái chờ thực hiện nên không thể tiếp nhận (HTTP 409) |

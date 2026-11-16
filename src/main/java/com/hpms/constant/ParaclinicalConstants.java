@@ -21,6 +21,10 @@ public final class ParaclinicalConstants {
     /** Most services one order may hold: far above any real consultation, it only bounds a hostile request. */
     public static final int MAX_SERVICES_PER_ORDER = 30;
 
+    /** Page size limits of the technician worklist. */
+    public static final int WORKLIST_DEFAULT_PAGE_SIZE = 20;
+    public static final int WORKLIST_MAX_PAGE_SIZE = 100;
+
     /** Authorisation expressions; the role names are {@code Role.DOCTOR} and {@code Role.PARACLINICAL_TECHNICIAN}. */
     public static final String DOCTOR_ONLY = "hasRole('DOCTOR')";
     public static final String TECHNICIAN_ONLY = "hasRole('PARACLINICAL_TECHNICIAN')";
