@@ -1,5 +1,6 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.config.CodeRedProperties;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.EncounterConstants;
 import com.hpms.dto.request.patient.RegisterPatientRequest;
@@ -43,6 +44,7 @@ public class CodeRedIdentityServiceImpl implements CodeRedIdentityService {
     private final PiiProtector protector;
     private final PatientDetailCache detailCache;
     private final AccountAuditRecorder audit;
+    private final CodeRedProperties properties;
     private final Clock clock;
 
     public CodeRedIdentityServiceImpl(ClinicalEncounterRepository encounterRepository,
@@ -50,12 +52,14 @@ public class CodeRedIdentityServiceImpl implements CodeRedIdentityService {
                                       PiiProtector protector,
                                       PatientDetailCache detailCache,
                                       AccountAuditRecorder audit,
+                                      CodeRedProperties properties,
                                       Clock clock) {
         this.encounterRepository = encounterRepository;
         this.patientRepository = patientRepository;
         this.protector = protector;
         this.detailCache = detailCache;
         this.audit = audit;
+        this.properties = properties;
         this.clock = clock;
     }
 
@@ -74,7 +78,7 @@ public class CodeRedIdentityServiceImpl implements CodeRedIdentityService {
 
         Instant now = clock.instant();
         Page<UnidentifiedCodeRedResponse> page = encounterRepository.findUnidentifiedCodeRed(pageable)
-                .map(row -> UnidentifiedCodeRedResponse.from(row, now));
+                .map(row -> UnidentifiedCodeRedResponse.from(row, now, properties.identityTtl()));
 
         audit.record(viewer.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE, null,
                 AuditJson.object()

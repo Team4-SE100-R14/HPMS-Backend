@@ -1,5 +1,6 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.config.CodeRedProperties;
 import com.hpms.dto.request.patient.RegisterPatientRequest;
 import com.hpms.dto.response.encounter.UnidentifiedCodeRedResponse;
 import com.hpms.dto.response.patient.PatientSummaryResponse;
@@ -31,6 +32,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -79,7 +81,8 @@ class CodeRedIdentityServiceImplTest {
                 .thenAnswer(call -> new ProtectedPii("enc:" + call.getArgument(1), "hash:" + call.getArgument(1)));
         when(protector.protect(any(PiiField.class), eq(null))).thenReturn(ProtectedPii.EMPTY);
         service = new CodeRedIdentityServiceImpl(encounterRepository, patientRepository, protector, detailCache,
-                audit, Clock.fixed(NOW, ZoneOffset.UTC));
+                audit, new CodeRedProperties(Duration.ofHours(12), Duration.ofHours(1)),
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static RegisterPatientRequest identity() {
@@ -206,6 +209,9 @@ class CodeRedIdentityServiceImplTest {
             assertThat(item.temporaryName()).isEqualTo("CODE RED - 0450");
             assertThat(item.patientCondition()).isEqualTo("Ngưng tim");
             assertThat(item.waitingHours()).isEqualTo(4);
+            // started 03:30, due 12 hours later; it is 08:00, so not overdue yet
+            assertThat(item.identityDueAt()).isEqualTo(Instant.parse("2026-11-17T15:30:00Z"));
+            assertThat(item.overdue()).isFalse();
         });
         verify(audit).record(eq("usr_r"), eq("VIEW"), eq("clinical_encounter.queue"), eq(null), anyString());
     }
@@ -223,5 +229,22 @@ class CodeRedIdentityServiceImplTest {
         assertRefusedWith(() -> service.listUnidentified(
                 new QueueViewer("usr_d", "DOCTOR", Set.of("DEP_OUTPATIENT")), PAGE), "ENC_005");
         assertRefusedWith(() -> service.listUnidentified(new QueueViewer("usr_a", "ADMIN", Set.of()), PAGE), "ENC_005");
+    }
+
+    @Test
+    @DisplayName("A case that has waited longer than the time allowed is shown as overdue and stays in the list")
+    void anOverdueCaseStaysInTheList() {
+        UnidentifiedCodeRedRow old = new UnidentifiedCodeRedRow("PK-26-0100", "BN-26-0400", "CODE RED - 26-0400", 1,
+                LocalDate.of(2026, 11, 16), "WAITING", "Hôn mê sâu", Instant.parse("2026-11-16T10:00:00Z"));
+        when(encounterRepository.findUnidentifiedCodeRed(PAGE)).thenReturn(new PageImpl<>(List.of(old), PAGE, 1));
+
+        Page<UnidentifiedCodeRedResponse> page = service.listUnidentified(
+                new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), PAGE);
+
+        assertThat(page.getContent()).singleElement().satisfies(item -> {
+            assertThat(item.identityDueAt()).isEqualTo(Instant.parse("2026-11-16T22:00:00Z"));
+            assertThat(item.overdue()).isTrue();
+            assertThat(item.waitingHours()).isEqualTo(22);
+        });
     }
 }

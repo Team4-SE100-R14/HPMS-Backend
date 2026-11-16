@@ -372,7 +372,7 @@ class EncounterControllerTest {
     void unidentifiedList() throws Exception {
         UnidentifiedCodeRedResponse item = new UnidentifiedCodeRedResponse("PK-26-0103", "BN-26-0450",
                 "CODE RED - 0450", 3, LocalDate.of(2026, 11, 16), "WAITING", "Ngưng tim",
-                Instant.parse("2026-11-16T02:41:07Z"), 5);
+                Instant.parse("2026-11-16T02:41:07Z"), 5, Instant.parse("2026-11-16T14:41:07Z"), false);
         when(identityService.listUnidentified(any(QueueViewer.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
 
@@ -382,6 +382,8 @@ class EncounterControllerTest {
                 .andExpect(jsonPath("$.data[0].encounterId").value("PK-26-0103"))
                 .andExpect(jsonPath("$.data[0].temporaryName").value("CODE RED - 0450"))
                 .andExpect(jsonPath("$.data[0].waitingHours").value(5))
+                .andExpect(jsonPath("$.data[0].identityDueAt").value("2026-11-16T14:41:07Z"))
+                .andExpect(jsonPath("$.data[0].overdue").value(false))
                 .andExpect(jsonPath("$.pagination.totalElements").value(1));
     }
 
