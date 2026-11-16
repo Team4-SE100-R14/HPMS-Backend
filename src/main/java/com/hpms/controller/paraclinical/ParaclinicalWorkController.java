@@ -2,24 +2,34 @@ package com.hpms.controller.paraclinical;
 
 import com.hpms.constant.ParaclinicalConstants;
 import com.hpms.controller.NoStoreResponses;
+import com.hpms.dto.request.paraclinical.AbortUploadRequest;
+import com.hpms.dto.request.paraclinical.CompleteUploadRequest;
+import com.hpms.dto.request.paraclinical.InitiateUploadRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
+import com.hpms.dto.response.paraclinical.AttachmentDownloadResponse;
+import com.hpms.dto.response.paraclinical.InitiateUploadResponse;
+import com.hpms.dto.response.paraclinical.MediaAttachmentResponse;
 import com.hpms.dto.response.paraclinical.ParaclinicalDetailUpdateResponse;
 import com.hpms.dto.response.paraclinical.WorklistItemResponse;
 import com.hpms.enums.ParaclinicalServiceType;
 import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
+import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,7 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * The technician's side of paraclinical work: the worklist and intake (UC-CLS-02). Every route carries patient data,
+ * The technician's side of paraclinical work: the worklist and intake (UC-CLS-02) and result files (UC-CLS-03). Every route carries patient data,
  * so none is cached.
  *
  * <p>The worklist is closed to every other role by the URL rule. Intake is not: the service decides who may take a
@@ -39,9 +49,12 @@ import java.util.List;
 public class ParaclinicalWorkController {
 
     private final ParaclinicalWorkflowService workflowService;
+    private final ParaclinicalAttachmentService attachmentService;
 
-    public ParaclinicalWorkController(ParaclinicalWorkflowService workflowService) {
+    public ParaclinicalWorkController(ParaclinicalWorkflowService workflowService,
+                                      ParaclinicalAttachmentService attachmentService) {
         this.workflowService = workflowService;
+        this.attachmentService = attachmentService;
     }
 
     @GetMapping("/worklist")
@@ -68,5 +81,48 @@ public class ParaclinicalWorkController {
         ParaclinicalDetailUpdateResponse accepted = workflowService.accept(detailId, jwt.getSubject());
         return NoStoreResponses.of(ResponseEntity.ok())
                 .body(BaseResponse.ok("Đã tiếp nhận dịch vụ cận lâm sàng", accepted));
+    }
+
+    // ------------------------------------------------------------------
+    // Result files (UC-CLS-03): the browser uploads straight to the object store
+    // ------------------------------------------------------------------
+
+    @PostMapping("/details/{detailId}/attachments/initiate")
+    public ResponseEntity<BaseResponse<InitiateUploadResponse>> initiateUpload(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
+            @Valid @RequestBody InitiateUploadRequest request) {
+        InitiateUploadResponse upload = attachmentService.initiate(detailId, request, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã cấp đường dẫn tải tệp lên", upload));
+    }
+
+    @PostMapping("/details/{detailId}/attachments/complete")
+    public ResponseEntity<BaseResponse<MediaAttachmentResponse>> completeUpload(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
+            @Valid @RequestBody CompleteUploadRequest request) {
+        MediaAttachmentResponse attachment = attachmentService.complete(detailId, request, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã đính kèm tệp kết quả", attachment));
+    }
+
+    @PostMapping("/details/{detailId}/attachments/abort")
+    public ResponseEntity<BaseResponse<Void>> abortUpload(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
+            @Valid @RequestBody AbortUploadRequest request) {
+        attachmentService.abort(detailId, request, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã hủy phiên tải tệp lên"));
+    }
+
+    @DeleteMapping("/details/{detailId}/attachments/{attachmentId}")
+    public ResponseEntity<BaseResponse<Void>> deleteAttachment(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId, @PathVariable String attachmentId) {
+        attachmentService.delete(detailId, attachmentId, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã xóa tệp đính kèm"));
+    }
+
+    @GetMapping("/attachments/{attachmentId}/download-url")
+    public ResponseEntity<BaseResponse<AttachmentDownloadResponse>> downloadUrl(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String attachmentId) {
+        AttachmentDownloadResponse download = attachmentService.downloadUrl(attachmentId, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đường dẫn xem tệp đính kèm", download));
     }
 }

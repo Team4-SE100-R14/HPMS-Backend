@@ -21,6 +21,16 @@ public final class ParaclinicalConstants {
     /** Most services one order may hold: far above any real consultation, it only bounds a hostile request. */
     public static final int MAX_SERVICES_PER_ORDER = 30;
 
+    /** Folder of result files in the object store: {@code <prefix>/paraclinical/<detailId>/<uuid>.<ext>}. */
+    public static final String MEDIA_AREA = "paraclinical";
+    /** Most files one service line may carry, and the longest file name kept. */
+    public static final int MAX_FILES_PER_DETAIL = 20;
+    public static final int FILE_NAME_MAX = 255;
+    /** S3 numbers the parts of a multipart upload 1 to 10,000. */
+    public static final int MAX_UPLOAD_PARTS = 10_000;
+    /** Prefix of a generated attachment id. */
+    public static final String ATTACHMENT_ID_PREFIX = "att_";
+
     /** Page size limits of the technician worklist. */
     public static final int WORKLIST_DEFAULT_PAGE_SIZE = 20;
     public static final int WORKLIST_MAX_PAGE_SIZE = 100;

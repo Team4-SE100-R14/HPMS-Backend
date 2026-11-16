@@ -219,3 +219,17 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | DETAIL_NOT_FOUND | CLS_005 | Không tìm thấy dịch vụ cận lâm sàng (HTTP 404) |
 | TECHNICIAN_ONLY | CLS_006 | Chỉ Kỹ thuật viên CLS mới có quyền tiếp nhận dịch vụ (HTTP 403) |
 | DETAIL_NOT_PENDING | CLS_007 | Dịch vụ không còn ở trạng thái chờ thực hiện nên không thể tiếp nhận (HTTP 409) |
+| DETAIL_NOT_PROCESSING | CLS_008 | Chỉ nhập kết quả hoặc đính kèm tệp cho dịch vụ đang thực hiện (HTTP 409) |
+| RESULT_REQUIRED | CLS_009 | Phải nhập ít nhất một kết quả định lượng hoặc kết luận mô tả trước khi lưu (HTTP 422) |
+| DOCTOR_CANNOT_EDIT_RESULT | CLS_010 | Bác sĩ không được phép sửa kết quả do Kỹ thuật viên nhập (HTTP 403) |
+| NOT_ASSIGNED_TECHNICIAN | CLS_011 | Dịch vụ này do kỹ thuật viên khác tiếp nhận (HTTP 403) |
+| FILE_TYPE_NOT_SUPPORTED | CLS_012 | Định dạng tệp không được hỗ trợ. Chỉ nhận tệp PDF, JPEG, PNG và ảnh DICOM (HTTP 422) |
+| FILE_TOO_LARGE | CLS_013 | Tệp vượt quá dung lượng tối đa cho phép {X} MB; {X} được điền theo loại tệp (HTTP 422) |
+| ORDER_FILES_TOO_LARGE | CLS_014 | Tổng dung lượng các tệp của phiếu không được vượt quá {X} MB (HTTP 422) |
+| FILE_NOT_UPLOADED | CLS_015 | Không tìm thấy tệp đã tải lên. Vui lòng tải lại tệp (HTTP 422) |
+| FILE_KEY_INVALID | CLS_016 | Mã tệp tải lên không hợp lệ (HTTP 400) |
+| FILE_CONTENT_MISMATCH | CLS_017 | Nội dung tệp không đúng với định dạng được khai báo; tệp bị xóa khỏi kho lưu trữ (HTTP 422) |
+| ATTACHMENT_NOT_FOUND | CLS_018 | Không tìm thấy tệp đính kèm (HTTP 404) |
+| TOO_MANY_FILES | CLS_019 | Mỗi dịch vụ chỉ được đính kèm tối đa 20 tệp (HTTP 422) |
+| FILE_ALREADY_ATTACHED | CLS_020 | Tệp này đã được đính kèm (HTTP 409) |
+| RESULT_TECHNICIAN_ONLY | CLS_021 | Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên (HTTP 403) |

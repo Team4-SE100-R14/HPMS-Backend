@@ -17,7 +17,30 @@ public enum ParaclinicalErrorCode implements BaseErrorCode {
     DETAIL_NOT_FOUND("CLS_005", "Không tìm thấy dịch vụ cận lâm sàng", HttpStatus.NOT_FOUND),
     TECHNICIAN_ONLY("CLS_006", "Chỉ Kỹ thuật viên CLS mới có quyền tiếp nhận dịch vụ", HttpStatus.FORBIDDEN),
     DETAIL_NOT_PENDING("CLS_007",
-            "Dịch vụ không còn ở trạng thái chờ thực hiện nên không thể tiếp nhận", HttpStatus.CONFLICT);
+            "Dịch vụ không còn ở trạng thái chờ thực hiện nên không thể tiếp nhận", HttpStatus.CONFLICT),
+    DETAIL_NOT_PROCESSING("CLS_008",
+            "Chỉ nhập kết quả hoặc đính kèm tệp cho dịch vụ đang thực hiện", HttpStatus.CONFLICT),
+    RESULT_REQUIRED("CLS_009",
+            "Phải nhập ít nhất một kết quả định lượng hoặc kết luận mô tả trước khi lưu", HttpStatus.UNPROCESSABLE_ENTITY),
+    DOCTOR_CANNOT_EDIT_RESULT("CLS_010",
+            "Bác sĩ không được phép sửa kết quả do Kỹ thuật viên nhập", HttpStatus.FORBIDDEN),
+    NOT_ASSIGNED_TECHNICIAN("CLS_011",
+            "Dịch vụ này do kỹ thuật viên khác tiếp nhận", HttpStatus.FORBIDDEN),
+    FILE_TYPE_NOT_SUPPORTED("CLS_012",
+            "Định dạng tệp không được hỗ trợ. Chỉ nhận tệp PDF, JPEG, PNG và ảnh DICOM", HttpStatus.UNPROCESSABLE_ENTITY),
+    FILE_TOO_LARGE("CLS_013", "Tệp vượt quá dung lượng tối đa cho phép", HttpStatus.UNPROCESSABLE_ENTITY),
+    ORDER_FILES_TOO_LARGE("CLS_014",
+            "Tổng dung lượng các tệp của phiếu vượt quá giới hạn cho phép", HttpStatus.UNPROCESSABLE_ENTITY),
+    FILE_NOT_UPLOADED("CLS_015",
+            "Không tìm thấy tệp đã tải lên. Vui lòng tải lại tệp", HttpStatus.UNPROCESSABLE_ENTITY),
+    FILE_KEY_INVALID("CLS_016", "Mã tệp tải lên không hợp lệ", HttpStatus.BAD_REQUEST),
+    FILE_CONTENT_MISMATCH("CLS_017",
+            "Nội dung tệp không đúng với định dạng được khai báo", HttpStatus.UNPROCESSABLE_ENTITY),
+    ATTACHMENT_NOT_FOUND("CLS_018", "Không tìm thấy tệp đính kèm", HttpStatus.NOT_FOUND),
+    TOO_MANY_FILES("CLS_019", "Mỗi dịch vụ chỉ được đính kèm tối đa 20 tệp", HttpStatus.UNPROCESSABLE_ENTITY),
+    FILE_ALREADY_ATTACHED("CLS_020", "Tệp này đã được đính kèm", HttpStatus.CONFLICT),
+    RESULT_TECHNICIAN_ONLY("CLS_021",
+            "Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên", HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;

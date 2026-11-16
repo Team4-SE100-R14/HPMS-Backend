@@ -40,6 +40,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -51,6 +52,8 @@ public class S3ObjectStorage implements ObjectStorage {
 
     private static final Logger log = LoggerFactory.getLogger(S3ObjectStorage.class);
     private static final int HASH_BUFFER_BYTES = 64 * 1024;
+    private static final Set<String> REJECTED_COMPLETION =
+            Set.of("InvalidPart", "InvalidPartOrder", "NoSuchUpload", "EntityTooSmall");
 
     private final S3Client s3;
     private final S3Presigner presigner;
@@ -93,10 +96,21 @@ public class S3ObjectStorage implements ObjectStorage {
         List<CompletedPart> completed = parts.stream()
                 .map(part -> CompletedPart.builder().partNumber(part.partNumber()).eTag(part.eTag()).build())
                 .toList();
-        call(() -> s3.completeMultipartUpload(CompleteMultipartUploadRequest.builder()
-                .bucket(bucket).key(key).uploadId(uploadId)
-                .multipartUpload(CompletedMultipartUpload.builder().parts(completed).build())
-                .build()));
+        call(() -> {
+            try {
+                return s3.completeMultipartUpload(CompleteMultipartUploadRequest.builder()
+                        .bucket(bucket).key(key).uploadId(uploadId)
+                        .multipartUpload(CompletedMultipartUpload.builder().parts(completed).build())
+                        .build());
+            } catch (S3Exception e) {
+                // wrong part list or ETags, or an upload that no longer exists: what the browser sent, not an outage
+                if (e.awsErrorDetails() != null && REJECTED_COMPLETION.contains(e.awsErrorDetails().errorCode())) {
+                    throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                            "Phiên tải lên không hợp lệ hoặc đã hết hạn. Vui lòng tải lại tệp");
+                }
+                throw e;
+            }
+        });
     }
 
     @Override

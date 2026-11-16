@@ -12,6 +12,7 @@ public final class AuditConstants {
     // action_type
     public static final String ACTION_ADD = "ADD";
     public static final String ACTION_UPDATE = "UPDATE";
+    public static final String ACTION_DELETE = "DELETE";
     public static final String ACTION_LOCK = "LOCK";
     public static final String ACTION_RESET_MFA = "RESET_MFA";
     public static final String ACTION_LOGIN = "LOGIN";
