@@ -281,4 +281,29 @@ class EncounterQueueRepositoryTest {
             jdbc.update("DELETE FROM queue_counter WHERE queue_date = ?", java.sql.Date.valueOf(day));
         }
     }
+
+    // ---------------- code red ----------------
+
+    @Test
+    @DisplayName("A Code Red visit comes first, ahead of an emergency that arrived earlier, and a temporary patient is flagged")
+    void aCodeRedVisitComesFirst() {
+        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
+        Instant at = Instant.parse("2026-11-17T01:00:00Z");
+        visit("PK-C-1", patient("BN-C-1", "Cấp cứu 1"), emergency, "EMERGENCY", 1, 1, DAY, "WAITING", at);
+        visit("PK-C-2", patient("BN-C-2", "Cấp cứu 2"), emergency, "EMERGENCY", 1, 2, DAY, "WAITING", at);
+        Patient unknown = patient("BN-C-3", "CODE RED - 0003");
+        unknown.setIsTemporary(true);
+        ClinicalEncounter codeRed = visit("PK-C-3", unknown, emergency, "EMERGENCY", 1, 3, DAY, "WAITING", at);
+        codeRed.setIsCodeRed(true);
+        encounters.flush();
+
+        Page<EncounterQueueRow> queue = encounters.findQueue(Set.of("DEP_EMERGENCY"), "WAITING", PageRequest.of(0, 20));
+
+        assertThat(queue.getContent()).extracting(EncounterQueueRow::encounterId)
+                .containsExactly("PK-C-3", "PK-C-1", "PK-C-2");
+        assertThat(queue.getContent().get(0).codeRed()).isTrue();
+        assertThat(queue.getContent().get(0).patientTemporary()).isTrue();
+        assertThat(queue.getContent().get(1).codeRed()).isFalse();
+        assertThat(queue.getContent().get(1).patientTemporary()).isFalse();
+    }
 }

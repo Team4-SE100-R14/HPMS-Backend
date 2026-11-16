@@ -3,13 +3,16 @@ package com.hpms.controller.encounter;
 import com.hpms.constant.AuthConstants;
 import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.PatientConstants;
+import com.hpms.dto.request.encounter.CodeRedRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
+import com.hpms.dto.response.encounter.CodeRedResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
+import com.hpms.service.encounter.CodeRedService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
@@ -47,12 +50,14 @@ public class EncounterController {
     private final EncounterIntakeService intakeService;
     private final EncounterQueueService queueService;
     private final EncounterQueueStream queueStream;
+    private final CodeRedService codeRedService;
 
     public EncounterController(EncounterIntakeService intakeService, EncounterQueueService queueService,
-                               EncounterQueueStream queueStream) {
+                               EncounterQueueStream queueStream, CodeRedService codeRedService) {
         this.intakeService = intakeService;
         this.queueService = queueService;
         this.queueStream = queueStream;
+        this.codeRedService = codeRedService;
     }
 
     /** Puts a patient in the queue of the department that follows from the classification and takes the next number. */
@@ -65,6 +70,21 @@ public class EncounterController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.created("Tiếp nhận thành công", queued));
+    }
+
+    /**
+     * Puts a patient in a life-threatening state at the head of the emergency queue before anyone has asked who they
+     * are. The only input is the patient's condition; the patient, the visit and the numbers are created here.
+     */
+    @PostMapping("/code-red")
+    @PreAuthorize(EncounterConstants.CODE_RED_STARTERS)
+    public ResponseEntity<BaseResponse<CodeRedResponse>> codeRed(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CodeRedRequest request) {
+        CodeRedResponse started = codeRedService.activate(request, viewerOf(jwt));
+        return ResponseEntity.status(201)
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.created("Đã kích hoạt Code Red", started));
     }
 
     /**

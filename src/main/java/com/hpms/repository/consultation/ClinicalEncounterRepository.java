@@ -24,17 +24,17 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     boolean existsByPatient_PatientIdAndStatusIn(String patientId, Collection<String> statuses);
 
     /**
-     * The visits of the given departments with the given status, in calling order: the lowest priority number first,
-     * then the earlier reception day, then the order of arrival within the day. A visit that waited past midnight
+     * The visits of the given departments with the given status, in calling order: a Code Red visit first, then the
+     * lowest priority number, then the earlier reception day, then the order of arrival within the day. A visit that waited past midnight
      * therefore stays in the queue, ahead of today's visits of the same priority, until it is called.
      */
     @Query(value = "select new com.hpms.repository.consultation.EncounterQueueRow("
             + "e.encounterId, p.patientId, p.fullName, p.dateOfBirth, p.gender, e.chiefComplaint, "
             + "e.acuityCategory, e.priorityLevel, e.queueNumber, d.departmentCode, d.departmentName, "
-            + "e.status, e.createdAt, e.queueDate) "
+            + "e.status, e.createdAt, e.queueDate, p.isTemporary, e.isCodeRed) "
             + "from ClinicalEncounter e join e.patient p join e.department d "
             + "where d.departmentCode in :departments and e.status = :status "
-            + "order by e.priorityLevel, e.queueDate, e.queueNumber",
+            + "order by e.isCodeRed desc, e.priorityLevel, e.queueDate, e.queueNumber",
             countQuery = "select count(e) from ClinicalEncounter e join e.department d "
                     + "where d.departmentCode in :departments and e.status = :status")
     Page<EncounterQueueRow> findQueue(@Param("departments") Collection<String> departments,

@@ -55,7 +55,8 @@ class EncounterQueueServiceImplTest {
                 Clock.fixed(Instant.parse("2026-11-16T20:30:00Z"), ZoneOffset.UTC));
         EncounterQueueRow row = new EncounterQueueRow("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
                 LocalDate.of(1985, 8, 15), "MALE", "Sốt cao", "NON_EMERGENCY", 2, 1, "DEP_OUTPATIENT",
-                "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17));
+                "Khoa Khám ngoại trú", "WAITING", Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17),
+                false, false);
         when(encounterRepository.findQueue(any(), anyString(), any()))
                 .thenReturn(new PageImpl<>(List.of(row), PAGE, 1));
     }
@@ -101,10 +102,29 @@ class EncounterQueueServiceImplTest {
                 .doesNotContain("patientDateOfBirth", "citizenId", "phoneNumber", "address");
     }
 
+    @Test
+    @DisplayName("The age and gender of a temporary patient are not shown, because the stored values are placeholders")
+    void hidesThePlaceholdersOfATemporaryPatient() {
+        EncounterQueueRow codeRed = new EncounterQueueRow("PK-26-0103", "BN-26-0450", "CODE RED - 0450",
+                LocalDate.of(1900, 1, 1), "OTHER", "Ngưng tim", "EMERGENCY", 1, 3, "DEP_EMERGENCY", "Khoa Cấp cứu",
+                "WAITING", Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17), true, true);
+        when(encounterRepository.findQueue(any(), anyString(), any()))
+                .thenReturn(new PageImpl<>(List.of(codeRed), PAGE, 1));
+
+        Page<QueueItemResponse> page = service.list(new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
+
+        assertThat(page.getContent()).singleElement().satisfies(item -> {
+            assertThat(item.codeRed()).isTrue();
+            assertThat(item.patientName()).isEqualTo("CODE RED - 0450");
+            assertThat(item.patientAge()).isNull();
+            assertThat(item.patientGender()).isNull();
+        });
+    }
+
     private static EncounterQueueRow row(String encounterId, LocalDate dateOfBirth) {
         return new EncounterQueueRow(encounterId, "BN-26-0001", "Nguyễn Văn An", dateOfBirth, "MALE", "Sốt cao",
                 "NON_EMERGENCY", 2, 1, "DEP_OUTPATIENT", "Khoa Khám ngoại trú", "WAITING",
-                Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17));
+                Instant.parse("2026-11-16T20:00:00Z"), LocalDate.of(2026, 11, 17), false, false);
     }
 
     @Test

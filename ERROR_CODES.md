@@ -160,6 +160,10 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | QUEUE_DEPARTMENT_UNAVAILABLE | ENC_003 | Khoa tiếp nhận hiện không khả dụng. Vui lòng liên hệ Quản trị viên (HTTP 503; khoa Cấp cứu hoặc Ngoại trú thiếu hoặc đã ngừng hoạt động) |
 | QUEUE_BUSY | ENC_004 | Hệ thống đang bận do nhiều lượt tiếp nhận cùng lúc. Vui lòng thử lại sau ít phút (HTTP 503; đã thử 3 lần) |
 | QUEUE_DEPARTMENT_FORBIDDEN | ENC_005 | Bạn không có quyền xem hàng đợi của khoa này (HTTP 403; điều dưỡng và bác sĩ chỉ xem hàng đợi của khoa mình) |
+| CODE_RED_RATE_LIMITED | ENC_006 | Bạn đã kích hoạt Code Red quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút (HTTP 429; tối đa 5 lần mỗi 10 phút cho mỗi người dùng) |
+| IDENTITY_ALREADY_COMPLETED | ENC_007 | Danh tính của bệnh nhân này đã được bổ sung trước đó (HTTP 409) |
+| CODE_RED_VISIT_NOT_FOUND | ENC_008 | Không tìm thấy lượt khám Code Red (HTTP 404) |
+| CODE_RED_FORBIDDEN | ENC_009 | Chỉ nhân viên tiếp đón hoặc điều dưỡng khoa Cấp cứu mới được kích hoạt Code Red (HTTP 403) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

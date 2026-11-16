@@ -141,7 +141,8 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     private static SseEmitter.SseEventBuilder eventOf(QueueStreamEvent streamEvent) {
         return SseEmitter.event()
                 .id(String.valueOf(streamEvent.id()))
-                .name(EncounterConstants.STREAM_EVENT_NAME)
+                .name(streamEvent.event().codeRed()
+                        ? EncounterConstants.CODE_RED_STREAM_EVENT_NAME : EncounterConstants.STREAM_EVENT_NAME)
                 .data(streamEvent.event(), MediaType.APPLICATION_JSON);
     }
 

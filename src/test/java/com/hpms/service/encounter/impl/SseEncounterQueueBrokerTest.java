@@ -66,7 +66,7 @@ class SseEncounterQueueBrokerTest {
 
     private static QueueItemResponse event(String encounterId, String department) {
         return new QueueItemResponse(encounterId, "BN-26-0001", "Nguyễn Văn An", 41, "MALE", "Sốt cao", 1, 4,
-                LocalDate.of(2026, 11, 16), department, "WAITING", NOW);
+                LocalDate.of(2026, 11, 16), department, "WAITING", NOW, false);
     }
 
     private Instant in(long seconds) {
@@ -291,5 +291,36 @@ class SseEncounterQueueBrokerTest {
                     .filter(e -> e.id() > afterId && departments.contains(e.event().departmentCode()))
                     .toList();
         }
+    }
+
+    // ---------------- code red ----------------
+
+    private static QueueItemResponse codeRedEvent(String encounterId) {
+        return new QueueItemResponse(encounterId, "BN-26-0450", "CODE RED - 0450", null, null, "Ngưng tim", 1, 4,
+                LocalDate.of(2026, 11, 16), "DEP_EMERGENCY", "WAITING", NOW, true);
+    }
+
+    @Test
+    @DisplayName("A Code Red visit is sent as its own event, so a screen can raise an alarm; others keep their name")
+    void codeRedIsItsOwnEvent() {
+        broker.subscribe(receptionist(), in(900), null);
+
+        broker.queued(codeRedEvent("PK-9"));
+        broker.queued(event("PK-1", "DEP_EMERGENCY"));
+
+        List<String> frames = emitters.get(0).frames();
+        assertThat(frames).anyMatch(frame -> frame.contains("PK-9") && frame.contains("CODE_RED"));
+        assertThat(frames).anyMatch(frame -> frame.contains("PK-1") && frame.contains("ENCOUNTER_QUEUED"));
+        assertThat(frames).noneMatch(frame -> frame.contains("PK-1") && frame.contains("CODE_RED"));
+    }
+
+    @Test
+    @DisplayName("A Code Red visit that a screen missed is replayed under the same event name")
+    void codeRedIsReplayedAsCodeRed() {
+        buffer.append(codeRedEvent("PK-9"));
+
+        broker.subscribe(nurseOf("DEP_EMERGENCY"), in(900), "0");
+
+        assertThat(emitters.get(0).frames()).anyMatch(frame -> frame.contains("PK-9") && frame.contains("CODE_RED"));
     }
 }

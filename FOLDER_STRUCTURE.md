@@ -28,7 +28,7 @@ Backend/
 │   │   ├── auth/             → Auth, session, password, recovery codes (interface here, impl/ beside it)
 │   │   ├── account/          → Staff and patient accounts, code generation
 │   │   ├── patient/          → Patient data services and the patient detail cache (cache/, impl/ beside it)
-│   │   ├── encounter/        → Visit reception: intake, queue reading (the database is the source of truth), SSE stream and its Redis replay buffer, automatic lock of unsigned visits (impl/ beside it)
+│   │   ├── encounter/        → Visit reception: intake, queue reading (the database is the source of truth), SSE stream and its Redis replay buffer, Code Red visits and their temporary patients (impl/ beside it)
 │   │   └── security/         → Cross-cutting security: audit/, token/, lockout/, mfa/, ratelimit/,
 │   │                           notification/, password/, pii/ (each with impl/ for implementations)
 │   ├── util/                 → Pure helper functions and unit calculators

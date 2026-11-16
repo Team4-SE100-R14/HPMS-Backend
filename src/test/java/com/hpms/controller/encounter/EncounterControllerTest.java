@@ -1,11 +1,14 @@
 package com.hpms.controller.encounter;
 
+import com.hpms.dto.request.encounter.CodeRedRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
+import com.hpms.dto.response.encounter.CodeRedResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.EncounterErrorCode;
+import com.hpms.service.encounter.CodeRedService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
@@ -52,12 +55,13 @@ class EncounterControllerTest {
             Instant.parse("2026-11-16T02:00:00Z"), false);
     private static final QueueItemResponse ITEM = new QueueItemResponse("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
             41, "MALE", "Sốt cao", 2, 3, LocalDate.of(2026, 11, 16), "DEP_OUTPATIENT", "WAITING",
-            Instant.parse("2026-11-16T02:00:00Z"));
+            Instant.parse("2026-11-16T02:00:00Z"), false);
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private EncounterIntakeService intakeService;
     @MockitoBean private EncounterQueueService queueService;
     @MockitoBean private EncounterQueueStream queueStream;
+    @MockitoBean private CodeRedService codeRedService;
 
     // ------------------------------------------------------------------
     // Reception
@@ -257,5 +261,94 @@ class EncounterControllerTest {
         }
         mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ------------------------------------------------------------------
+    // Code Red
+    // ------------------------------------------------------------------
+
+    private static final String CODE_RED_BODY = "{\"patientCondition\":\"Ngưng tim, ngưng thở tối khẩn\"}";
+    private static final CodeRedResponse CODE_RED = new CodeRedResponse("PK-26-0103", "BN-26-0450", "CODE RED - 0450",
+            "Ngưng tim, ngưng thở tối khẩn", "DEP_EMERGENCY", 3, 1, "WAITING",
+            Instant.parse("2026-11-16T02:41:07Z"), false);
+
+    @Test
+    @DisplayName("A receptionist starts a Code Red visit: 201 with the temporary patient and the place in the queue")
+    void codeRed() throws Exception {
+        when(codeRedService.activate(any(CodeRedRequest.class), any(QueueViewer.class))).thenReturn(CODE_RED);
+
+        mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
+                        .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.message").value("Đã kích hoạt Code Red"))
+                .andExpect(jsonPath("$.data.encounterId").value("PK-26-0103"))
+                .andExpect(jsonPath("$.data.temporaryName").value("CODE RED - 0450"))
+                .andExpect(jsonPath("$.data.departmentCode").value("DEP_EMERGENCY"))
+                .andExpect(jsonPath("$.data.priorityLevel").value(1))
+                .andExpect(jsonPath("$.data.notifyFailed").value(false));
+
+        ArgumentCaptor<QueueViewer> starter = ArgumentCaptor.forClass(QueueViewer.class);
+        verify(codeRedService).activate(eq(new CodeRedRequest("Ngưng tim, ngưng thở tối khẩn")), starter.capture());
+        assertThat(starter.getValue().userId()).isEqualTo(TestTokens.USER_ID);
+        assertThat(starter.getValue().role()).isEqualTo("RECEPTIONIST");
+    }
+
+    @Test
+    @DisplayName("A nurse may start a Code Red visit; the service checks her department")
+    void codeRedByANurse() throws Exception {
+        when(codeRedService.activate(any(CodeRedRequest.class), any(QueueViewer.class))).thenReturn(CODE_RED);
+
+        mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY"))
+                        .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<QueueViewer> starter = ArgumentCaptor.forClass(QueueViewer.class);
+        verify(codeRedService).activate(any(CodeRedRequest.class), starter.capture());
+        assertThat(starter.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
+    }
+
+    @Test
+    @DisplayName("A doctor, an admin, a patient and a technician cannot start a Code Red visit")
+    void codeRedIsForTheFrontLineOnly() throws Exception {
+        for (Role role : List.of(Role.DOCTOR, Role.ADMIN, Role.PATIENT, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(role))
+                            .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(codeRedService);
+    }
+
+    @Test
+    @DisplayName("Without a token a Code Red visit cannot be started")
+    void codeRedNeedsAToken() throws Exception {
+        mockMvc.perform(post("/api/v1/encounters/code-red").contentType(MediaType.APPLICATION_JSON)
+                        .content(CODE_RED_BODY))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(codeRedService);
+    }
+
+    @Test
+    @DisplayName("The condition of the patient is required: a missing, empty or too short one never reaches the service")
+    void codeRedValidation() throws Exception {
+        for (String body : new String[]{"{}", "{\"patientCondition\":\"\"}", "{\"patientCondition\":\"  \"}",
+                "{\"patientCondition\":\"ab\"}"}) {
+            mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(codeRedService);
+    }
+
+    @Test
+    @DisplayName("Starting too many Code Red visits is refused with ENC_006 and 429")
+    void codeRedRateLimited() throws Exception {
+        when(codeRedService.activate(any(CodeRedRequest.class), any(QueueViewer.class)))
+                .thenThrow(new AppException(EncounterErrorCode.CODE_RED_RATE_LIMITED));
+
+        mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
+                        .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.errorCode").value("ENC_006"));
     }
 }

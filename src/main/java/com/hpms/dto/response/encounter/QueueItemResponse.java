@@ -13,12 +13,15 @@ import java.time.Period;
  *
  * <p>{@code priorityLevel} says the classification (1 emergency, 2 any other visit); the department's name is for the
  * screen to show from {@code departmentCode}.
+ *
+ * <p>{@code codeRed} is true for a visit that entered through Code Red and is shown first. The age and gender of a
+ * patient whose identity is not known yet are {@code null}, because the stored values are placeholders.
  */
 public record QueueItemResponse(
         String encounterId,
         String patientId,
         String patientName,
-        int patientAge,
+        Integer patientAge,
         String patientGender,
         String chiefComplaint,
         Integer priorityLevel,
@@ -26,14 +29,16 @@ public record QueueItemResponse(
         LocalDate queueDate,
         String departmentCode,
         String status,
-        Instant createdAt
+        Instant createdAt,
+        boolean codeRed
 ) {
 
     /** @param today the hospital's calendar day, the one the age is counted on */
     public static QueueItemResponse from(EncounterQueueRow row, LocalDate today) {
-        return new QueueItemResponse(row.encounterId(), row.patientId(), row.patientName(),
-                Period.between(row.patientDateOfBirth(), today).getYears(), row.patientGender(), row.chiefComplaint(),
-                row.priorityLevel(), row.queueNumber(), row.queueDate(), row.departmentCode(), row.status(),
-                row.createdAt());
+        Integer age = row.patientTemporary() ? null : Period.between(row.patientDateOfBirth(), today).getYears();
+        String gender = row.patientTemporary() ? null : row.patientGender();
+        return new QueueItemResponse(row.encounterId(), row.patientId(), row.patientName(), age, gender,
+                row.chiefComplaint(), row.priorityLevel(), row.queueNumber(), row.queueDate(), row.departmentCode(),
+                row.status(), row.createdAt(), row.codeRed());
     }
 }
