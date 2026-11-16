@@ -78,6 +78,11 @@ public class ClinicalEncounter {
     @Column(name = "queue_date")
     private LocalDate queueDate;
 
+    /** The visit entered through Code Red; stays true after the patient's identity is completed. */
+    @Builder.Default
+    @Column(name = "is_code_red", nullable = false)
+    private Boolean isCodeRed = false;
+
     @Builder.Default
     @Column(name = "status", nullable = false, length = 30)
     private String status = "WAITING";

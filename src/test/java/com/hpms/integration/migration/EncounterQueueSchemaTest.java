@@ -236,4 +236,35 @@ class EncounterQueueSchemaTest {
             }
         }
     }
+
+    // ---------------- code red ----------------
+
+    @Test
+    @DisplayName("Patients and visits are ordinary until marked: both flags default to false")
+    void codeRedFlagsDefaultToFalse() throws Exception {
+        try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement()) {
+            insertEncounter(stmt, "PK-1", "p1", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 1, "2026-11-17", "WAITING");
+
+            ResultSet patient = stmt.executeQuery("SELECT is_temporary FROM patient WHERE patient_id = 'p1'");
+            patient.next();
+            assertThat(patient.getBoolean(1)).isFalse();
+            ResultSet encounter = stmt.executeQuery("SELECT is_code_red FROM clinical_encounter WHERE encounter_id = 'PK-1'");
+            encounter.next();
+            assertThat(encounter.getBoolean(1)).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("A Code Red visit is always an emergency visit")
+    void aCodeRedVisitIsAnEmergency() throws Exception {
+        try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement()) {
+            insertEncounter(stmt, "PK-1", "p1", "EMERGENCY", 1, "DEP_EMERGENCY", 1, "2026-11-17", "COMPLETED");
+            stmt.execute("UPDATE clinical_encounter SET is_code_red = TRUE WHERE encounter_id = 'PK-1'");
+
+            insertEncounter(stmt, "PK-2", "p2", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 1, "2026-11-17", "WAITING");
+            assertThatThrownBy(() -> stmt.execute(
+                    "UPDATE clinical_encounter SET is_code_red = TRUE WHERE encounter_id = 'PK-2'"))
+                    .isInstanceOf(SQLException.class);
+        }
+    }
 }
