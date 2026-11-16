@@ -267,4 +267,66 @@ class EncounterQueueSchemaTest {
                     .isInstanceOf(SQLException.class);
         }
     }
+
+    // ---------------- indexes follow the queries ----------------
+
+    private static String plan(Statement stmt, String query) throws SQLException {
+        StringBuilder plan = new StringBuilder();
+        try (ResultSet rows = stmt.executeQuery("EXPLAIN " + query)) {
+            while (rows.next()) {
+                plan.append(rows.getString(1)).append('\n');
+            }
+        }
+        return plan.toString();
+    }
+
+    @Test
+    @DisplayName("The queue query, in the order the queue is called, can be answered from idx_encounter_queue")
+    void theQueueIndexMatchesTheQueueQuery() throws Exception {
+        try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement()) {
+            insertEncounter(stmt, "PK-1", "p1", "EMERGENCY", 1, "DEP_EMERGENCY", 1, "2026-11-17", "WAITING");
+            // tables this small are read in full whatever the indexes; switching that off shows which index fits
+            stmt.execute("SET enable_seqscan = off");
+
+            String plan = plan(stmt, "SELECT encounter_id FROM clinical_encounter WHERE department_code = 'DEP_EMERGENCY' "
+                    + "AND status = 'WAITING' ORDER BY is_code_red DESC, priority_level, queue_date, queue_number");
+
+            assertThat(plan).contains("idx_encounter_queue");
+            assertThat(plan).doesNotContain("Sort");
+        }
+    }
+
+    @Test
+    @DisplayName("The list of Code Red visits, oldest first, can be answered from idx_encounter_code_red")
+    void theCodeRedIndexMatchesTheList() throws Exception {
+        try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement()) {
+            insertEncounter(stmt, "PK-1", "p1", "EMERGENCY", 1, "DEP_EMERGENCY", 1, "2026-11-17", "WAITING");
+            stmt.execute("UPDATE clinical_encounter SET is_code_red = TRUE");
+            // a bitmap scan would need a sort; with it off, the planner shows whether the index can give the order
+            stmt.execute("SET enable_seqscan = off");
+            stmt.execute("SET enable_bitmapscan = off");
+
+            String plan = plan(stmt, "SELECT encounter_id FROM clinical_encounter WHERE is_code_red "
+                    + "ORDER BY created_at, encounter_id");
+
+            assertThat(plan).contains("idx_encounter_code_red");
+            assertThat(plan).doesNotContain("Sort");
+        }
+    }
+
+    @Test
+    @DisplayName("The indexes hold only the rows they serve: waiting visits and Code Red visits")
+    void theIndexesArePartial() throws Exception {
+        try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement();
+             ResultSet rows = stmt.executeQuery("SELECT indexname, indexdef FROM pg_indexes "
+                     + "WHERE tablename = 'clinical_encounter' AND indexname IN ('idx_encounter_queue', "
+                     + "'idx_encounter_code_red')")) {
+            int found = 0;
+            while (rows.next()) {
+                found++;
+                assertThat(rows.getString("indexdef")).contains("WHERE");
+            }
+            assertThat(found).isEqualTo(2);
+        }
+    }
 }
