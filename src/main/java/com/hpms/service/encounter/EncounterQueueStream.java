@@ -19,5 +19,5 @@ public interface EncounterQueueStream {
      *                       after it that are still remembered are sent first
      * @throws com.hpms.exception.AppException {@code ENC_005} when the viewer's role may not read a queue
      */
-    SseEmitter subscribe(QueueViewer viewer, Instant tokenExpiresAt, String lastEventId);
+    SseEmitter subscribe(Caller viewer, Instant tokenExpiresAt, String lastEventId);
 }

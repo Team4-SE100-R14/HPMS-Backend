@@ -15,7 +15,7 @@ import com.hpms.exception.PatientErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.encounter.CodeRedIdentityService;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.ReceptionQueues;
 import com.hpms.service.patient.cache.PatientDetailCache;
 import com.hpms.service.security.audit.AccountAuditRecorder;
@@ -69,7 +69,7 @@ public class CodeRedIdentityServiceImpl implements CodeRedIdentityService {
      */
     @Override
     @Transactional
-    public Page<UnidentifiedCodeRedResponse> listUnidentified(QueueViewer viewer, Pageable pageable) {
+    public Page<UnidentifiedCodeRedResponse> listUnidentified(Caller viewer, Pageable pageable) {
         if (!ReceptionQueues.visibleTo(viewer).contains(EncounterConstants.DEPARTMENT_EMERGENCY)) {
             audit.recordRefusal(viewer.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE,
                     null, AuditJson.object().put("unidentifiedCodeRed", true).build());

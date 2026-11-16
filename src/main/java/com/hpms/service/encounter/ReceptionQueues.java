@@ -27,7 +27,7 @@ public final class ReceptionQueues {
      *
      * @throws AppException {@code ENC_005} for any other role
      */
-    public static Set<String> visibleTo(QueueViewer viewer) {
+    public static Set<String> visibleTo(Caller viewer) {
         if (Role.RECEPTIONIST.is(viewer.role())) {
             return new LinkedHashSet<>(ALL);
         }

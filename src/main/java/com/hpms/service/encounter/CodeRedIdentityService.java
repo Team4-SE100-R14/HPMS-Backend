@@ -18,7 +18,7 @@ public interface CodeRedIdentityService {
      *
      * @throws com.hpms.exception.AppException {@code ENC_005} for anyone else
      */
-    Page<UnidentifiedCodeRedResponse> listUnidentified(QueueViewer viewer, Pageable pageable);
+    Page<UnidentifiedCodeRedResponse> listUnidentified(Caller viewer, Pageable pageable);
 
     /**
      * Replaces the placeholders of the temporary patient of the visit with the identity entered, which must meet the

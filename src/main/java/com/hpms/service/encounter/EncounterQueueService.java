@@ -18,5 +18,5 @@ public interface EncounterQueueService {
      * @param departmentCode one queue to read, or {@code null} for every queue the viewer may see
      * @throws com.hpms.exception.AppException {@code ENC_005} when the viewer may not see the requested queue
      */
-    Page<QueueItemResponse> list(QueueViewer viewer, String departmentCode, Pageable pageable);
+    Page<QueueItemResponse> list(Caller viewer, String departmentCode, Pageable pageable);
 }

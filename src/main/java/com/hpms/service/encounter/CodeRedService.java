@@ -17,5 +17,5 @@ public interface CodeRedService {
      * @throws com.hpms.exception.AppException {@code ENC_009} for anyone else, {@code ENC_006} when the user starts too
      *         many in a short time, {@code ENC_003} when the emergency department is not available
      */
-    CodeRedResponse activate(CodeRedRequest request, QueueViewer starter);
+    CodeRedResponse activate(CodeRedRequest request, Caller starter);
 }

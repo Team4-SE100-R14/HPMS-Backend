@@ -8,7 +8,7 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.service.encounter.EncounterQueueService;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.ReceptionQueues;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
@@ -42,7 +42,7 @@ public class EncounterQueueServiceImpl implements EncounterQueueService {
      */
     @Override
     @Transactional
-    public Page<QueueItemResponse> list(QueueViewer viewer, String departmentCode, Pageable pageable) {
+    public Page<QueueItemResponse> list(Caller viewer, String departmentCode, Pageable pageable) {
         Set<String> visible = ReceptionQueues.visibleTo(viewer);
         Set<String> wanted = new LinkedHashSet<>(visible);
         if (departmentCode != null) {

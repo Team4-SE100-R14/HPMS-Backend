@@ -13,7 +13,7 @@ import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.QueueCounterRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterQueueNotifier;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.TemporaryPatientCreator;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.ratelimit.AttemptLimiter;
@@ -89,8 +89,8 @@ class CodeRedServiceImplTest {
                 patientCreator, audit, notifier, limiter, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
-    private static QueueViewer receptionist() {
-        return new QueueViewer("usr_r", "RECEPTIONIST", Set.of());
+    private static Caller receptionist() {
+        return new Caller("usr_r", "RECEPTIONIST", Set.of());
     }
 
     private static CodeRedRequest request() {
@@ -174,7 +174,7 @@ class CodeRedServiceImplTest {
     @DisplayName("A nurse of the emergency department may start a Code Red visit")
     void anEmergencyNurseMayStart() {
         CodeRedResponse response = service.activate(request(),
-                new QueueViewer("usr_n", "NURSE", Set.of("DEP_EMERGENCY")));
+                new Caller("usr_n", "NURSE", Set.of("DEP_EMERGENCY")));
 
         assertThat(response.encounterId()).isEqualTo("PK-26-0103");
     }
@@ -182,14 +182,14 @@ class CodeRedServiceImplTest {
     @Test
     @DisplayName("A nurse of another department, a doctor or anyone else is refused with ENC_009 before anything happens")
     void othersAreRefused() {
-        QueueViewer[] others = {
-                new QueueViewer("usr_n", "NURSE", Set.of("DEP_OUTPATIENT")),
-                new QueueViewer("usr_n", "NURSE", Set.of()),
-                new QueueViewer("usr_d", "DOCTOR", Set.of("DEP_EMERGENCY")),
-                new QueueViewer("usr_a", "ADMIN", Set.of()),
-                new QueueViewer("usr_p", "PATIENT", Set.of())
+        Caller[] others = {
+                new Caller("usr_n", "NURSE", Set.of("DEP_OUTPATIENT")),
+                new Caller("usr_n", "NURSE", Set.of()),
+                new Caller("usr_d", "DOCTOR", Set.of("DEP_EMERGENCY")),
+                new Caller("usr_a", "ADMIN", Set.of()),
+                new Caller("usr_p", "PATIENT", Set.of())
         };
-        for (QueueViewer other : others) {
+        for (Caller other : others) {
             assertRefusedWith(() -> service.activate(request(), other), "ENC_009");
         }
         verifyNoInteractions(limiter, patientCreator, encounterRepository, notifier);

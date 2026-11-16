@@ -16,7 +16,7 @@ import com.hpms.service.encounter.CodeRedService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
 import org.junit.jupiter.api.DisplayName;
@@ -181,7 +181,7 @@ class EncounterControllerTest {
                         .with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY")))
                 .andExpect(status().isOk());
 
-        ArgumentCaptor<QueueViewer> viewer = ArgumentCaptor.forClass(QueueViewer.class);
+        ArgumentCaptor<Caller> viewer = ArgumentCaptor.forClass(Caller.class);
         ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
         verify(queueService).list(viewer.capture(), eq("DEP_EMERGENCY"), page.capture());
         assertThat(viewer.getValue().userId()).isEqualTo(TestTokens.USER_ID);
@@ -245,7 +245,7 @@ class EncounterControllerTest {
                 .andExpect(header().string("X-Accel-Buffering", "no"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
 
-        ArgumentCaptor<QueueViewer> viewer = ArgumentCaptor.forClass(QueueViewer.class);
+        ArgumentCaptor<Caller> viewer = ArgumentCaptor.forClass(Caller.class);
         verify(queueStream).subscribe(viewer.capture(), any(), eq("41"));
         assertThat(viewer.getValue().role()).isEqualTo("NURSE");
         assertThat(viewer.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
@@ -282,7 +282,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A receptionist starts a Code Red visit: 201 with the temporary patient and the place in the queue")
     void codeRed() throws Exception {
-        when(codeRedService.activate(any(CodeRedRequest.class), any(QueueViewer.class))).thenReturn(CODE_RED);
+        when(codeRedService.activate(any(CodeRedRequest.class), any(Caller.class))).thenReturn(CODE_RED);
 
         mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
                         .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
@@ -295,7 +295,7 @@ class EncounterControllerTest {
                 .andExpect(jsonPath("$.data.priorityLevel").value(1))
                 .andExpect(jsonPath("$.data.notifyFailed").value(false));
 
-        ArgumentCaptor<QueueViewer> starter = ArgumentCaptor.forClass(QueueViewer.class);
+        ArgumentCaptor<Caller> starter = ArgumentCaptor.forClass(Caller.class);
         verify(codeRedService).activate(eq(new CodeRedRequest("Ngưng tim, ngưng thở tối khẩn")), starter.capture());
         assertThat(starter.getValue().userId()).isEqualTo(TestTokens.USER_ID);
         assertThat(starter.getValue().role()).isEqualTo("RECEPTIONIST");
@@ -304,13 +304,13 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A nurse may start a Code Red visit; the service checks her department")
     void codeRedByANurse() throws Exception {
-        when(codeRedService.activate(any(CodeRedRequest.class), any(QueueViewer.class))).thenReturn(CODE_RED);
+        when(codeRedService.activate(any(CodeRedRequest.class), any(Caller.class))).thenReturn(CODE_RED);
 
         mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY"))
                         .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
                 .andExpect(status().isCreated());
 
-        ArgumentCaptor<QueueViewer> starter = ArgumentCaptor.forClass(QueueViewer.class);
+        ArgumentCaptor<Caller> starter = ArgumentCaptor.forClass(Caller.class);
         verify(codeRedService).activate(any(CodeRedRequest.class), starter.capture());
         assertThat(starter.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
     }
@@ -350,7 +350,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("Starting too many Code Red visits is refused with ENC_006 and 429")
     void codeRedRateLimited() throws Exception {
-        when(codeRedService.activate(any(CodeRedRequest.class), any(QueueViewer.class)))
+        when(codeRedService.activate(any(CodeRedRequest.class), any(Caller.class)))
                 .thenThrow(new AppException(EncounterErrorCode.CODE_RED_RATE_LIMITED));
 
         mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
@@ -373,7 +373,7 @@ class EncounterControllerTest {
         UnidentifiedCodeRedResponse item = new UnidentifiedCodeRedResponse("PK-26-0103", "BN-26-0450",
                 "CODE RED - 0450", 3, LocalDate.of(2026, 11, 16), "WAITING", "Ngưng tim",
                 Instant.parse("2026-11-16T02:41:07Z"), 5, Instant.parse("2026-11-16T14:41:07Z"), false);
-        when(identityService.listUnidentified(any(QueueViewer.class), any(Pageable.class)))
+        when(identityService.listUnidentified(any(Caller.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/v1/encounters/code-red/unidentified").with(TestTokens.access(Role.RECEPTIONIST)))
@@ -390,7 +390,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A nurse may read the list, a doctor, an admin and a patient get 403, and a bad page size is refused")
     void unidentifiedListPermissionsAndPaging() throws Exception {
-        when(identityService.listUnidentified(any(QueueViewer.class), any(Pageable.class)))
+        when(identityService.listUnidentified(any(Caller.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get("/api/v1/encounters/code-red/unidentified").with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY")))

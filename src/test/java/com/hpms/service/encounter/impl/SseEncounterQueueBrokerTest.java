@@ -5,7 +5,7 @@ import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,12 +57,12 @@ class SseEncounterQueueBrokerTest {
         broker.stop();
     }
 
-    private static QueueViewer receptionist() {
-        return new QueueViewer("usr_r", "RECEPTIONIST", Set.of());
+    private static Caller receptionist() {
+        return new Caller("usr_r", "RECEPTIONIST", Set.of());
     }
 
-    private static QueueViewer nurseOf(String department) {
-        return new QueueViewer("usr_n", "NURSE", Set.of(department));
+    private static Caller nurseOf(String department) {
+        return new Caller("usr_n", "NURSE", Set.of(department));
     }
 
     private static QueueItemResponse event(String encounterId, String department) {
@@ -209,7 +209,7 @@ class SseEncounterQueueBrokerTest {
     @DisplayName("A role that may not read a queue cannot open a stream")
     void otherRolesAreRefused() {
         for (String role : List.of("ADMIN", "PATIENT", "PARACLINICAL_TECHNICIAN")) {
-            assertThatThrownBy(() -> broker.subscribe(new QueueViewer("usr_x", role, Set.of("DEP_EMERGENCY")), in(900),
+            assertThatThrownBy(() -> broker.subscribe(new Caller("usr_x", role, Set.of("DEP_EMERGENCY")), in(900),
                     null))
                     .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ENC_005"));
         }
@@ -337,7 +337,7 @@ class SseEncounterQueueBrokerTest {
         broker.subscribe(receptionist(), in(900), null);
         broker.subscribe(nurseOf("DEP_EMERGENCY"), in(900), null);
         broker.subscribe(nurseOf("DEP_OUTPATIENT"), in(900), null);
-        broker.subscribe(new QueueViewer("usr_d", "DOCTOR", Set.of("DEP_EMERGENCY")), in(900), null);
+        broker.subscribe(new Caller("usr_d", "DOCTOR", Set.of("DEP_EMERGENCY")), in(900), null);
 
         broker.identityDue(due("PK-5"));
 

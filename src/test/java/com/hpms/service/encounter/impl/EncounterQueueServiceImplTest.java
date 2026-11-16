@@ -4,7 +4,7 @@ import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.EncounterQueueRow;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,7 +71,7 @@ class EncounterQueueServiceImplTest {
     @Test
     @DisplayName("A receptionist sees both queues: every waiting visit, whatever day it was received")
     void receptionistSeesBothQueues() {
-        Page<QueueItemResponse> page = service.list(new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
+        Page<QueueItemResponse> page = service.list(new Caller("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
 
         assertThat(departmentsQueried()).containsExactlyInAnyOrder("DEP_EMERGENCY", "DEP_OUTPATIENT");
         assertThat(page.getContent()).singleElement().satisfies(item -> {
@@ -94,7 +94,7 @@ class EncounterQueueServiceImplTest {
         when(encounterRepository.findQueue(any(), anyString(), any()))
                 .thenReturn(new PageImpl<>(List.of(birthdayToday, birthdayTomorrow), PAGE, 2));
 
-        Page<QueueItemResponse> page = service.list(new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
+        Page<QueueItemResponse> page = service.list(new Caller("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
 
         // the hospital's day is 17 November 2026
         assertThat(page.getContent()).extracting(QueueItemResponse::patientAge).containsExactly(41, 40);
@@ -111,7 +111,7 @@ class EncounterQueueServiceImplTest {
         when(encounterRepository.findQueue(any(), anyString(), any()))
                 .thenReturn(new PageImpl<>(List.of(codeRed), PAGE, 1));
 
-        Page<QueueItemResponse> page = service.list(new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
+        Page<QueueItemResponse> page = service.list(new Caller("usr_r", "RECEPTIONIST", Set.of()), null, PAGE);
 
         assertThat(page.getContent()).singleElement().satisfies(item -> {
             assertThat(item.codeRed()).isTrue();
@@ -130,7 +130,7 @@ class EncounterQueueServiceImplTest {
     @Test
     @DisplayName("A nurse of the emergency department only sees the emergency queue")
     void nurseSeesTheirOwnQueue() {
-        service.list(new QueueViewer("usr_n", "NURSE", Set.of("DEP_EMERGENCY", "DEP_LABORATORY")), null, PAGE);
+        service.list(new Caller("usr_n", "NURSE", Set.of("DEP_EMERGENCY", "DEP_LABORATORY")), null, PAGE);
 
         assertThat(departmentsQueried()).containsExactly("DEP_EMERGENCY");
     }
@@ -138,7 +138,7 @@ class EncounterQueueServiceImplTest {
     @Test
     @DisplayName("A doctor of the outpatient department only sees the outpatient queue")
     void doctorSeesTheirOwnQueue() {
-        service.list(new QueueViewer("usr_d", "DOCTOR", Set.of("DEP_OUTPATIENT")), "DEP_OUTPATIENT", PAGE);
+        service.list(new Caller("usr_d", "DOCTOR", Set.of("DEP_OUTPATIENT")), "DEP_OUTPATIENT", PAGE);
 
         assertThat(departmentsQueried()).containsExactly("DEP_OUTPATIENT");
     }
@@ -146,7 +146,7 @@ class EncounterQueueServiceImplTest {
     @Test
     @DisplayName("A nurse asking for another department's queue is refused with ENC_005 and the refusal is audited")
     void nurseCannotReadAnotherQueue() {
-        QueueViewer nurse = new QueueViewer("usr_n", "NURSE", Set.of("DEP_EMERGENCY"));
+        Caller nurse = new Caller("usr_n", "NURSE", Set.of("DEP_EMERGENCY"));
 
         assertThatThrownBy(() -> service.list(nurse, "DEP_OUTPATIENT", PAGE))
                 .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ENC_005"));
@@ -158,7 +158,7 @@ class EncounterQueueServiceImplTest {
     @Test
     @DisplayName("A nurse with no reception department sees an empty queue without a query")
     void nurseWithoutAReceptionDepartment() {
-        Page<QueueItemResponse> page = service.list(new QueueViewer("usr_n", "NURSE", Set.of("DEP_INPATIENT")), null,
+        Page<QueueItemResponse> page = service.list(new Caller("usr_n", "NURSE", Set.of("DEP_INPATIENT")), null,
                 PAGE);
 
         assertThat(page.getContent()).isEmpty();
@@ -169,7 +169,7 @@ class EncounterQueueServiceImplTest {
     @DisplayName("Every other role is refused, so the service is safe even without its controller's check")
     void otherRolesAreRefused() {
         for (String role : List.of("ADMIN", "PATIENT", "PARACLINICAL_TECHNICIAN")) {
-            assertThatThrownBy(() -> service.list(new QueueViewer("usr_x", role, Set.of("DEP_EMERGENCY")), null, PAGE))
+            assertThatThrownBy(() -> service.list(new Caller("usr_x", role, Set.of("DEP_EMERGENCY")), null, PAGE))
                     .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ENC_005"));
         }
         verify(encounterRepository, never()).findQueue(any(), anyString(), any());

@@ -21,7 +21,7 @@ import com.hpms.repository.consultation.QueueCounterRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.CodeRedService;
 import com.hpms.service.encounter.EncounterQueueNotifier;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.TemporaryPatientCreator;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.ratelimit.AttemptLimiter;
@@ -81,7 +81,7 @@ public class CodeRedServiceImpl implements CodeRedService {
     }
 
     @Override
-    public CodeRedResponse activate(CodeRedRequest request, QueueViewer starter) {
+    public CodeRedResponse activate(CodeRedRequest request, Caller starter) {
         requireMayStart(starter);
         if (!limiter.tryAcquire("code-red:" + starter.userId(), EncounterConstants.CODE_RED_MAX_PER_WINDOW,
                 EncounterConstants.CODE_RED_WINDOW)) {
@@ -105,7 +105,7 @@ public class CodeRedServiceImpl implements CodeRedService {
         throw new AppException(EncounterErrorCode.QUEUE_BUSY);
     }
 
-    private static void requireMayStart(QueueViewer starter) {
+    private static void requireMayStart(Caller starter) {
         boolean receptionist = Role.RECEPTIONIST.is(starter.role());
         boolean emergencyNurse = Role.NURSE.is(starter.role()) && starter.departmentIds() != null
                 && starter.departmentIds().contains(EncounterConstants.DEPARTMENT_EMERGENCY);

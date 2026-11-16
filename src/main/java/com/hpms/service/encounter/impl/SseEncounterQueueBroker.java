@@ -9,7 +9,7 @@ import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.ReceptionQueues;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -74,7 +74,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     // ------------------------------------------------------------------
 
     @Override
-    public SseEmitter subscribe(QueueViewer viewer, Instant tokenExpiresAt, String lastEventId) {
+    public SseEmitter subscribe(Caller viewer, Instant tokenExpiresAt, String lastEventId) {
         Set<String> visible = ReceptionQueues.visibleTo(viewer);
         // every token the application issues has an expiry; a missing one is treated as a full access-token lifetime
         Instant expiresAt = tokenExpiresAt != null ? tokenExpiresAt : clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);

@@ -12,7 +12,7 @@ import com.hpms.exception.AppException;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.UnidentifiedCodeRedRow;
 import com.hpms.repository.patient.PatientRepository;
-import com.hpms.service.encounter.QueueViewer;
+import com.hpms.service.encounter.Caller;
 import com.hpms.service.patient.cache.PatientDetailCache;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
@@ -202,7 +202,7 @@ class CodeRedIdentityServiceImplTest {
         oneUnidentified();
 
         Page<UnidentifiedCodeRedResponse> page = service.listUnidentified(
-                new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), PAGE);
+                new Caller("usr_r", "RECEPTIONIST", Set.of()), PAGE);
 
         assertThat(page.getContent()).singleElement().satisfies(item -> {
             assertThat(item.encounterId()).isEqualTo("PK-26-0103");
@@ -221,14 +221,14 @@ class CodeRedIdentityServiceImplTest {
     void nurseListsThemOnlyInTheEmergencyDepartment() {
         oneUnidentified();
 
-        assertThat(service.listUnidentified(new QueueViewer("usr_n", "NURSE", Set.of("DEP_EMERGENCY")), PAGE)
+        assertThat(service.listUnidentified(new Caller("usr_n", "NURSE", Set.of("DEP_EMERGENCY")), PAGE)
                 .getContent()).hasSize(1);
 
         assertRefusedWith(() -> service.listUnidentified(
-                new QueueViewer("usr_n", "NURSE", Set.of("DEP_OUTPATIENT")), PAGE), "ENC_005");
+                new Caller("usr_n", "NURSE", Set.of("DEP_OUTPATIENT")), PAGE), "ENC_005");
         assertRefusedWith(() -> service.listUnidentified(
-                new QueueViewer("usr_d", "DOCTOR", Set.of("DEP_OUTPATIENT")), PAGE), "ENC_005");
-        assertRefusedWith(() -> service.listUnidentified(new QueueViewer("usr_a", "ADMIN", Set.of()), PAGE), "ENC_005");
+                new Caller("usr_d", "DOCTOR", Set.of("DEP_OUTPATIENT")), PAGE), "ENC_005");
+        assertRefusedWith(() -> service.listUnidentified(new Caller("usr_a", "ADMIN", Set.of()), PAGE), "ENC_005");
     }
 
     @Test
@@ -239,7 +239,7 @@ class CodeRedIdentityServiceImplTest {
         when(encounterRepository.findUnidentifiedCodeRed(PAGE)).thenReturn(new PageImpl<>(List.of(old), PAGE, 1));
 
         Page<UnidentifiedCodeRedResponse> page = service.listUnidentified(
-                new QueueViewer("usr_r", "RECEPTIONIST", Set.of()), PAGE);
+                new Caller("usr_r", "RECEPTIONIST", Set.of()), PAGE);
 
         assertThat(page.getContent()).singleElement().satisfies(item -> {
             assertThat(item.identityDueAt()).isEqualTo(Instant.parse("2026-11-16T22:00:00Z"));
