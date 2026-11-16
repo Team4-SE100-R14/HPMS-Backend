@@ -32,6 +32,7 @@ public final class AuditConstants {
 
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
+    public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";
 
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";
