@@ -1,11 +1,13 @@
 package com.hpms.entity.consultation;
 
 import lombok.*;
+import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * Outpatient clinical examination encounter.
@@ -31,8 +33,9 @@ public class ClinicalEncounter {
     @JoinColumn(name = "record_id", nullable = false)
     private HealthRecord healthRecord;
 
+    /** Empty until a doctor calls the patient in; the reception creates the visit before any doctor is involved. */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "doctor_id", nullable = false)
+    @JoinColumn(name = "doctor_id")
     private MedicalStaff doctor;
 
     @Builder.Default
@@ -62,8 +65,18 @@ public class ClinicalEncounter {
     @Column(name = "priority_level")
     private Integer priorityLevel;
 
+    /** Order of the visit inside its department on {@link #queueDate}; handed out by the {@code queue_counter} table. */
     @Column(name = "queue_number")
     private Integer queueNumber;
+
+    /** The queue (department) the visit waits in: the emergency or the outpatient department. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_code")
+    private Department department;
+
+    /** The hospital's calendar day of the reception; numbering starts again from 1 every day. */
+    @Column(name = "queue_date")
+    private LocalDate queueDate;
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 30)
