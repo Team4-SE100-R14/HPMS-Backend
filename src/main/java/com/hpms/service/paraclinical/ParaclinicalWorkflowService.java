@@ -1,5 +1,6 @@
 package com.hpms.service.paraclinical;
 
+import com.hpms.dto.request.paraclinical.SaveResultRequest;
 import com.hpms.dto.response.paraclinical.ParaclinicalDetailUpdateResponse;
 import com.hpms.dto.response.paraclinical.WorklistItemResponse;
 import com.hpms.enums.ParaclinicalServiceType;
@@ -26,4 +27,12 @@ public interface ParaclinicalWorkflowService {
      * time recorded, and the status of its order is recalculated. Anyone who is not a technician is refused.
      */
     ParaclinicalDetailUpdateResponse accept(String detailId, String actorUserId);
+
+    /**
+     * Saves the result of a line in progress and completes it ({@code CapNhatKetQua}). When it was the last open
+     * line the order is complete too: the encounter goes back to "in progress" so the doctor can sign it off, and
+     * the ordering doctor is notified once the transaction has committed. Only the technician who took the line may
+     * save it; a doctor is refused with the specific message.
+     */
+    ParaclinicalDetailUpdateResponse saveResult(String detailId, SaveResultRequest request, String actorUserId);
 }

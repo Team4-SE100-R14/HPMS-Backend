@@ -5,6 +5,7 @@ import com.hpms.controller.NoStoreResponses;
 import com.hpms.dto.request.paraclinical.AbortUploadRequest;
 import com.hpms.dto.request.paraclinical.CompleteUploadRequest;
 import com.hpms.dto.request.paraclinical.InitiateUploadRequest;
+import com.hpms.dto.request.paraclinical.SaveResultRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.paraclinical.AttachmentDownloadResponse;
@@ -81,6 +82,14 @@ public class ParaclinicalWorkController {
         ParaclinicalDetailUpdateResponse accepted = workflowService.accept(detailId, jwt.getSubject());
         return NoStoreResponses.of(ResponseEntity.ok())
                 .body(BaseResponse.ok("Đã tiếp nhận dịch vụ cận lâm sàng", accepted));
+    }
+
+    @PostMapping("/details/{detailId}/result")
+    public ResponseEntity<BaseResponse<ParaclinicalDetailUpdateResponse>> saveResult(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
+            @Valid @RequestBody SaveResultRequest request) {
+        ParaclinicalDetailUpdateResponse saved = workflowService.saveResult(detailId, request, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã lưu kết quả kỹ thuật", saved));
     }
 
     // ------------------------------------------------------------------

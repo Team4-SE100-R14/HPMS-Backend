@@ -18,6 +18,9 @@ public final class ParaclinicalConstants {
     public static final int PROVISIONAL_DIAGNOSIS_MIN = 3;
     public static final int PROVISIONAL_DIAGNOSIS_MAX = 500;
 
+    /** Longest quantitative result or conclusion text (REQ-PARAC-03). */
+    public static final int RESULT_TEXT_MAX = 2000;
+
     /** Most services one order may hold: far above any real consultation, it only bounds a hostile request. */
     public static final int MAX_SERVICES_PER_ORDER = 30;
 

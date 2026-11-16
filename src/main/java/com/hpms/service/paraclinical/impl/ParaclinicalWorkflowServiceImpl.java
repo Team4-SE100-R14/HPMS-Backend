@@ -1,10 +1,13 @@
 package com.hpms.service.paraclinical.impl;
 
 import com.hpms.constant.AuditConstants;
+import com.hpms.dto.request.paraclinical.SaveResultRequest;
 import com.hpms.dto.response.paraclinical.ParaclinicalDetailUpdateResponse;
 import com.hpms.dto.response.paraclinical.WorklistItemResponse;
+import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.paraclinical.ParaclinicalOrder;
 import com.hpms.entity.paraclinical.ParaclinicalOrderDetail;
+import com.hpms.enums.EncounterStatus;
 import com.hpms.enums.ParaclinicalServiceType;
 import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
@@ -12,12 +15,15 @@ import com.hpms.exception.BaseErrorCode;
 import com.hpms.exception.ParaclinicalErrorCode;
 import com.hpms.mapper.ParaclinicalMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.service.paraclinical.ParaclinicalAccessPolicy;
+import com.hpms.service.paraclinical.ParaclinicalOrderCompletedEvent;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,20 +42,29 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
     private final ParaclinicalOrderRepository orderRepository;
     private final ParaclinicalOrderDetailRepository detailRepository;
     private final MedicalStaffRepository medicalStaffRepository;
+    private final MediaAttachmentRepository attachmentRepository;
+    private final ResultWorkGuard resultGuard;
     private final ParaclinicalAccessPolicy accessPolicy;
+    private final ApplicationEventPublisher events;
     private final AccountAuditRecorder audit;
     private final Clock clock;
 
     public ParaclinicalWorkflowServiceImpl(ParaclinicalOrderRepository orderRepository,
                                            ParaclinicalOrderDetailRepository detailRepository,
                                            MedicalStaffRepository medicalStaffRepository,
+                                           MediaAttachmentRepository attachmentRepository,
+                                           ResultWorkGuard resultGuard,
                                            ParaclinicalAccessPolicy accessPolicy,
+                                           ApplicationEventPublisher events,
                                            AccountAuditRecorder audit,
                                            Clock clock) {
         this.orderRepository = orderRepository;
         this.detailRepository = detailRepository;
         this.medicalStaffRepository = medicalStaffRepository;
+        this.attachmentRepository = attachmentRepository;
+        this.resultGuard = resultGuard;
         this.accessPolicy = accessPolicy;
+        this.events = events;
         this.audit = audit;
         this.clock = clock;
     }
@@ -100,6 +115,68 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
                         .build());
         return new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
                 ParaclinicalMapper.toDetail(detail, List.of()));
+    }
+
+    @Override
+    @Transactional
+    public ParaclinicalDetailUpdateResponse saveResult(String detailId, SaveResultRequest request, String actorUserId) {
+        // the order lock serialises everything that changes this order's lines: two technicians saving the last two
+        // results at the same moment queue here, so exactly one of them sees the order become complete
+        ParaclinicalOrder order = orderRepository.findByDetailIdForUpdate(detailId)
+                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
+        ResultWorkGuard.Authorized who = resultGuard.authorize(
+                detailId, actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_DETAIL);
+
+        String quantitative = blankToNull(request == null ? null : request.quantitativeResult());
+        String qualitative = blankToNull(request == null ? null : request.qualitativeConclusion());
+        if (quantitative == null && qualitative == null) {
+            throw new AppException(ParaclinicalErrorCode.RESULT_REQUIRED);
+        }
+
+        ParaclinicalOrderDetail detail = who.detail();
+        Instant now = clock.instant();
+        String orderStatusBefore = order.getOverallStatus();
+        detail.setQuantitativeResult(quantitative);
+        detail.setQualitativeConclusion(qualitative);
+        detail.setDetailStatus(ParaclinicalStatus.COMPLETED.name());
+        detail.setCompletedTime(now);
+        detail.setUpdatedAt(now);
+        recalculateOrder(order, now);
+
+        // only states are recorded, never the result text: the audit trail is not a second medical record
+        AuditJson diff = AuditJson.object()
+                .put("orderId", order.getOrderId())
+                .put("hasQuantitativeResult", quantitative != null)
+                .put("hasQualitativeConclusion", qualitative != null)
+                .change("status", ParaclinicalStatus.PROCESSING.name(), ParaclinicalStatus.COMPLETED.name())
+                .change("orderStatus", orderStatusBefore, order.getOverallStatus());
+        if (ParaclinicalStatus.COMPLETED.is(order.getOverallStatus())) {
+            closeOrder(order, diff, now);
+        }
+        audit.record(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_DETAIL, detailId,
+                diff.build());
+        return new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
+                ParaclinicalMapper.toDetail(detail, attachmentRepository.findByDetailIds(List.of(detailId))));
+    }
+
+    /**
+     * The last result is in. The doctor can sign the encounter off only while it is in progress, so the encounter
+     * leaves "awaiting results" now, and the ordering doctor is told (after the commit).
+     */
+    private void closeOrder(ParaclinicalOrder order, AuditJson diff, Instant now) {
+        ClinicalEncounter encounter = order.getEncounter();
+        if (EncounterStatus.AWAITING_LAB.is(encounter.getStatus())) {
+            encounter.setStatus(EncounterStatus.IN_PROGRESS.name());
+            diff.change("encounterStatus", EncounterStatus.AWAITING_LAB.name(), EncounterStatus.IN_PROGRESS.name());
+        }
+        if (order.getOrderedBy() != null) {
+            events.publishEvent(new ParaclinicalOrderCompletedEvent(order.getOrderId(), encounter.getEncounterId(),
+                    order.getOrderedBy().getAccount().getUserId(), now));
+        }
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.strip();
     }
 
     /**

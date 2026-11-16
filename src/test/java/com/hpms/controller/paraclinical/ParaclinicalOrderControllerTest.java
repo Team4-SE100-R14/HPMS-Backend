@@ -5,6 +5,7 @@ import com.hpms.dto.response.paraclinical.ParaclinicalOrderResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ParaclinicalErrorCode;
+import com.hpms.service.paraclinical.ParaclinicalEventStream;
 import com.hpms.service.paraclinical.ParaclinicalOrderService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
@@ -42,6 +43,7 @@ class ParaclinicalOrderControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private ParaclinicalOrderService orderService;
+    @MockitoBean private ParaclinicalEventStream eventStream;
 
     @Test
     @DisplayName("Ordering should pass the request and the caller to the service and answer 201 without caching")
@@ -107,8 +109,10 @@ class ParaclinicalOrderControllerTest {
         mockMvc.perform(get(ORDER_URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/paraclinical/services").with(TestTokens.access(role)))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/paraclinical/events").with(TestTokens.access(role)))
+                .andExpect(status().isForbidden());
 
-        verifyNoInteractions(orderService);
+        verifyNoInteractions(orderService, eventStream);
     }
 
     @Test

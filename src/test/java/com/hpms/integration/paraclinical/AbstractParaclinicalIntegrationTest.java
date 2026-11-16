@@ -4,6 +4,7 @@ import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.paraclinical.ParaclinicalService;
 import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
@@ -118,6 +119,29 @@ abstract class AbstractParaclinicalIntegrationTest extends AbstractIntegrationTe
         return encounterId;
     }
 
+    /** An encounter in progress that has symptoms and a final ICD-10 diagnosis, so only the paraclinical order can block its sign-off. */
+    protected String newReadyEncounter(Staff doctor) {
+        String patientId = newPatient();
+        String encounterId = "enc_" + UUID.randomUUID();
+        inTransaction(() -> {
+            Icd10Diagnosis diagnosis = entityManager.find(Icd10Diagnosis.class, "I10");
+            if (diagnosis == null) {
+                diagnosis = Icd10Diagnosis.builder().icd10Code("I10")
+                        .diseaseNameVi("Bệnh tăng huyết áp vô căn (nguyên phát)").build();
+                entityManager.persist(diagnosis);
+            }
+            entityManager.persist(ClinicalEncounter.builder()
+                    .encounterId(encounterId)
+                    .patient(entityManager.getReference(Patient.class, patientId))
+                    .healthRecord(entityManager.getReference(HealthRecord.class, "rec_" + patientId))
+                    .doctor(entityManager.getReference(MedicalStaff.class, doctor.staffId()))
+                    .chiefComplaint("Sốt cao").status("IN_PROGRESS")
+                    .clinicalSymptoms("Ho, sốt 38.5 độ, đau ngực khi hít sâu").finalDiagnosis(diagnosis).build());
+            return null;
+        });
+        return encounterId;
+    }
+
     /** Two laboratory and two imaging services; the imaging ones ask for a file. */
     protected void seedCatalog() {
         serviceRepository.saveAll(List.of(
@@ -168,6 +192,27 @@ abstract class AbstractParaclinicalIntegrationTest extends AbstractIntegrationTe
     protected ResultActions accept(Staff who, String detailId) throws Exception {
         return mockMvc.perform(post("/api/v1/paraclinical/details/" + detailId + "/accept")
                 .header("Authorization", "Bearer " + who.token()));
+    }
+
+    protected ResultActions saveResult(Staff who, String detailId, String quantitative, String qualitative)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/paraclinical/details/" + detailId + "/result")
+                .header("Authorization", "Bearer " + who.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"quantitativeResult\":" + quote(quantitative) + ",\"qualitativeConclusion\":"
+                        + quote(qualitative) + "}"));
+    }
+
+    protected ResultActions signOff(Staff doctor, String encounterId, String conclusion) throws Exception {
+        return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/sign-off")
+                .header("Authorization", "Bearer " + doctor.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"treatmentConclusion\":\"" + conclusion + "\"}"));
+    }
+
+    private static String quote(String text) {
+        return text == null ? "null" : "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
     }
 
     /** {@code query} is the query string without the question mark, for example {@code type=IMAGING}. */
