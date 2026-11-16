@@ -8,10 +8,10 @@ import com.hpms.entity.patient.Patient;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.EncounterQueueRow;
+import com.hpms.repository.consultation.impl.JdbcQueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
-import com.hpms.service.encounter.impl.JdbcQueueNumberAllocator;
 import com.hpms.service.security.pii.PiiCipher;
 import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import com.hpms.support.TestContainers;
@@ -217,10 +217,10 @@ class EncounterQueueRepositoryTest {
     // ---------------- queue numbers ----------------
 
     @Test
-    @DisplayName("The allocator numbers a department's day 1, 2, 3 inside the application's transaction")
-    void allocatorNumbersInOrder() {
+    @DisplayName("The counter repository numbers a department's day 1, 2, 3 inside the application's transaction")
+    void counterNumbersInOrder() {
         department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
-        JdbcQueueNumberAllocator allocator = new JdbcQueueNumberAllocator(jdbc);
+        JdbcQueueCounterRepository allocator = new JdbcQueueCounterRepository(jdbc);
 
         assertThat(allocator.next("DEP_OUTPATIENT", DAY)).isEqualTo(1);
         assertThat(allocator.next("DEP_OUTPATIENT", DAY)).isEqualTo(2);
@@ -228,14 +228,14 @@ class EncounterQueueRepositoryTest {
     }
 
     @Test
-    @DisplayName("The allocator refuses to run without the transaction that stores the visit")
+    @DisplayName("The counter repository refuses to run without the transaction that stores the visit")
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void allocatorNeedsATransaction() {
-        JdbcQueueNumberAllocator allocator = new JdbcQueueNumberAllocator(jdbc);
+    void counterNeedsATransaction() {
+        JdbcQueueCounterRepository allocator = new JdbcQueueCounterRepository(jdbc);
 
         // the check is made by the transaction proxy, which a plain instance does not have; through the application
         // it is enforced by Propagation.MANDATORY (see the annotation on the method)
-        assertThat(JdbcQueueNumberAllocator.class.getMethods())
+        assertThat(JdbcQueueCounterRepository.class.getMethods())
                 .filteredOn(method -> method.getName().equals("next"))
                 .singleElement()
                 .satisfies(method -> assertThat(method.getAnnotation(Transactional.class).propagation())
@@ -246,11 +246,11 @@ class EncounterQueueRepositoryTest {
     @Test
     @DisplayName("Receptionists in separate transactions never receive the same number")
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void allocatorIsSafeAcrossTransactions() throws Exception {
+    void counterIsSafeAcrossTransactions() throws Exception {
         LocalDate day = LocalDate.of(2090, 1, 1).plusDays(System.nanoTime() % 3000);
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                 department("DEP_OUTPATIENT", "Khoa Khám ngoại trú"));
-        JdbcQueueNumberAllocator allocator = new JdbcQueueNumberAllocator(jdbc);
+        JdbcQueueCounterRepository allocator = new JdbcQueueCounterRepository(jdbc);
         TransactionTemplate each = new TransactionTemplate(transactionManager);
         int threads = 10;
         int perThread = 8;

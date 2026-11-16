@@ -9,12 +9,12 @@ import com.hpms.entity.patient.Patient;
 import com.hpms.exception.AppException;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.QueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.encounter.EncounterQueuedEvent;
-import com.hpms.service.encounter.QueueNumberAllocator;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,7 +61,7 @@ class EncounterIntakeServiceImplTest {
     @Mock private DepartmentRepository departmentRepository;
     @Mock private ClinicalEncounterRepository encounterRepository;
     @Mock private CodeGenerator codeGenerator;
-    @Mock private QueueNumberAllocator queueNumbers;
+    @Mock private QueueCounterRepository queueCounters;
     @Mock private AccountAuditRecorder audit;
     @Mock private EncounterQueueNotifier notifier;
     @Mock private PlatformTransactionManager transactionManager;
@@ -80,11 +80,11 @@ class EncounterIntakeServiceImplTest {
                 "Khoa Khám ngoại trú")));
         when(encounterRepository.existsByPatient_PatientIdAndStatusIn(anyString(), anyCollection())).thenReturn(false);
         when(codeGenerator.next("PK")).thenReturn("PK-26-0001");
-        when(queueNumbers.next(anyString(), any(LocalDate.class))).thenReturn(7);
+        when(queueCounters.next(anyString(), any(LocalDate.class))).thenReturn(7);
         when(encounterRepository.saveAndFlush(any(ClinicalEncounter.class))).thenAnswer(call -> call.getArgument(0));
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         service = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository, departmentRepository,
-                encounterRepository, codeGenerator, queueNumbers, audit, notifier,
+                encounterRepository, codeGenerator, queueCounters, audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -143,7 +143,7 @@ class EncounterIntakeServiceImplTest {
         service.register(request("NON_EMERGENCY"), "usr_receptionist");
 
         // 20:30 UTC on 16 November is 03:30 on 17 November in Vietnam
-        verify(queueNumbers).next("DEP_OUTPATIENT", LocalDate.of(2026, 11, 17));
+        verify(queueCounters).next("DEP_OUTPATIENT", LocalDate.of(2026, 11, 17));
         ArgumentCaptor<ClinicalEncounter> saved = ArgumentCaptor.forClass(ClinicalEncounter.class);
         verify(encounterRepository).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getQueueDate()).isEqualTo(LocalDate.of(2026, 11, 17));
@@ -170,7 +170,7 @@ class EncounterIntakeServiceImplTest {
         assertRefusedWith(() -> service.register(unknown, "usr_receptionist"), "PAT_001");
 
         verify(encounterRepository, never()).saveAndFlush(any());
-        verify(queueNumbers, never()).next(anyString(), any());
+        verify(queueCounters, never()).next(anyString(), any());
         verify(notifier, never()).queued(any());
     }
 
@@ -192,7 +192,7 @@ class EncounterIntakeServiceImplTest {
 
         assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_001");
 
-        verify(queueNumbers, never()).next(anyString(), any());
+        verify(queueCounters, never()).next(anyString(), any());
         verify(encounterRepository, never()).saveAndFlush(any());
         verify(notifier, never()).queued(any());
     }
@@ -241,11 +241,11 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("After three busy attempts the receptionist is told the system is busy")
     void givesUpAfterThreeAttempts() {
-        when(queueNumbers.next(anyString(), any(LocalDate.class))).thenThrow(new CannotAcquireLockException("busy"));
+        when(queueCounters.next(anyString(), any(LocalDate.class))).thenThrow(new CannotAcquireLockException("busy"));
 
         assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_004");
 
-        verify(queueNumbers, times(3)).next(anyString(), any());
+        verify(queueCounters, times(3)).next(anyString(), any());
         verify(encounterRepository, never()).saveAndFlush(any());
         verify(notifier, never()).queued(any());
     }

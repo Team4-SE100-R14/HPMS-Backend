@@ -23,12 +23,12 @@ Backend/
 │   ├── enums/                → Central enums (Role, AccountStatus, MfaStep, PiiField, ...)
 │   ├── exception/            → Error-code enums, AppException & @RestControllerAdvice (see ERROR_CODES.md)
 │   ├── mapper/               → Entity ↔ DTO mapping logic
-│   ├── repository/           → Spring Data JPA repositories, mirroring entity/ (auth/, patient/, ...)
+│   ├── repository/           → Spring Data JPA repositories, mirroring entity/ (auth/, patient/, ...); a repository written in plain SQL has its interface here and its implementation in impl/
 │   ├── service/              → Business logic, clinical rules, and transactions
 │   │   ├── auth/             → Auth, session, password, recovery codes (interface here, impl/ beside it)
 │   │   ├── account/          → Staff and patient accounts, code generation
 │   │   ├── patient/          → Patient data services and the patient detail cache (cache/, impl/ beside it)
-│   │   ├── encounter/        → Visit reception: intake, queue reading, queue numbers (the database is the source of truth), SSE stream and its Redis replay buffer, automatic lock of unsigned visits (impl/ beside it)
+│   │   ├── encounter/        → Visit reception: intake, queue reading (the database is the source of truth), SSE stream and its Redis replay buffer, automatic lock of unsigned visits (impl/ beside it)
 │   │   └── security/         → Cross-cutting security: audit/, token/, lockout/, mfa/, ratelimit/,
 │   │                           notification/, password/, pii/ (each with impl/ for implementations)
 │   ├── util/                 → Pure helper functions and unit calculators

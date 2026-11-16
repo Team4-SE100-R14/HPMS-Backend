@@ -16,13 +16,13 @@ import com.hpms.exception.EncounterErrorCode;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.QueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.encounter.EncounterQueuedEvent;
-import com.hpms.service.encounter.QueueNumberAllocator;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
@@ -53,7 +53,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
     private final DepartmentRepository departmentRepository;
     private final ClinicalEncounterRepository encounterRepository;
     private final CodeGenerator codeGenerator;
-    private final QueueNumberAllocator queueNumbers;
+    private final QueueCounterRepository queueCounters;
     private final AccountAuditRecorder audit;
     private final EncounterQueueNotifier notifier;
     private final Clock clock;
@@ -64,7 +64,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                                       DepartmentRepository departmentRepository,
                                       ClinicalEncounterRepository encounterRepository,
                                       CodeGenerator codeGenerator,
-                                      QueueNumberAllocator queueNumbers,
+                                      QueueCounterRepository queueCounters,
                                       AccountAuditRecorder audit,
                                       EncounterQueueNotifier notifier,
                                       Clock clock,
@@ -74,7 +74,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
         this.departmentRepository = departmentRepository;
         this.encounterRepository = encounterRepository;
         this.codeGenerator = codeGenerator;
-        this.queueNumbers = queueNumbers;
+        this.queueCounters = queueCounters;
         this.audit = audit;
         this.notifier = notifier;
         this.clock = clock;
@@ -118,7 +118,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
 
         Instant now = clock.instant();
         LocalDate day = now.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
-        int queueNumber = queueNumbers.next(department.getDepartmentCode(), day);
+        int queueNumber = queueCounters.next(department.getDepartmentCode(), day);
         String encounterId = codeGenerator.next(EncounterConstants.ENCOUNTER_CODE_PREFIX);
 
         encounterRepository.saveAndFlush(ClinicalEncounter.builder()

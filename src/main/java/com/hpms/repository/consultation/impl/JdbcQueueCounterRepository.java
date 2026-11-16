@@ -1,21 +1,27 @@
-package com.hpms.service.encounter.impl;
+package com.hpms.repository.consultation.impl;
 
-import com.hpms.service.encounter.QueueNumberAllocator;
+import com.hpms.repository.consultation.QueueCounterRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
 import java.time.LocalDate;
 
-@Component
-public class JdbcQueueNumberAllocator implements QueueNumberAllocator {
+/**
+ * {@link QueueCounterRepository} in plain SQL. It is not a Spring Data repository because the table is not an entity
+ * and the operation does not fit JPQL: "create the day's counter or add one to it, and give back the new value" is one
+ * PostgreSQL statement ({@code INSERT ... ON CONFLICT DO UPDATE ... RETURNING}). Done as separate create, update and
+ * read steps it would need a second transaction for the first use of a day, and leave a gap between steps for another
+ * request to slip into.
+ */
+@Repository
+public class JdbcQueueCounterRepository implements QueueCounterRepository {
 
     /**
-     * One statement creates the day's counter or adds one to it, so there is no gap between reading and writing for
-     * another request to slip into. A concurrent caller queues on the row lock and then increments the latest value;
-     * the lock is kept until the caller's transaction ends.
+     * A concurrent caller queues on the row lock and then increments the latest value; the lock is kept until the
+     * caller's transaction ends.
      */
     private static final String NEXT_NUMBER = """
             INSERT INTO queue_counter (department_code, queue_date, last_number)
@@ -27,7 +33,7 @@ public class JdbcQueueNumberAllocator implements QueueNumberAllocator {
 
     private final JdbcTemplate jdbc;
 
-    public JdbcQueueNumberAllocator(JdbcTemplate jdbc) {
+    public JdbcQueueCounterRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
