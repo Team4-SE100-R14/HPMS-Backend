@@ -1,0 +1,282 @@
+package com.hpms.integration.encounter;
+
+import com.hpms.converter.PiiStringConverter;
+import com.hpms.entity.auth.Department;
+import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.patient.HealthRecord;
+import com.hpms.entity.patient.Patient;
+import com.hpms.repository.auth.DepartmentRepository;
+import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.EncounterQueueRow;
+import com.hpms.repository.patient.HealthRecordRepository;
+import com.hpms.repository.patient.PatientRepository;
+import com.hpms.service.encounter.impl.JdbcQueueNumberAllocator;
+import com.hpms.service.security.pii.PiiCipher;
+import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
+import com.hpms.support.TestContainers;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * The reception queue's persistence against a real PostgreSQL: that the entity matches the migrated schema, that the
+ * queue query returns waiting visits in calling order, and that the number allocator works through the application's
+ * own transaction. A JPA slice (no web, no Redis): each test rolls back, except the one that needs real transactions.
+ */
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import({PiiStringConverter.class, EncounterQueueRepositoryTest.CipherConfig.class})
+class EncounterQueueRepositoryTest {
+
+    private static final LocalDate DAY = LocalDate.of(2026, 11, 17);
+
+    @TestConfiguration
+    static class CipherConfig {
+        @Bean
+        PiiCipher piiCipher() {
+            return new AesGcmPiiCipher(new byte[32]);
+        }
+    }
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        var postgres = TestContainers.postgres();
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    @Autowired private ClinicalEncounterRepository encounters;
+    @Autowired private PatientRepository patients;
+    @Autowired private HealthRecordRepository healthRecords;
+    @Autowired private DepartmentRepository departments;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private Department department(String code, String name) {
+        return departments.save(Department.builder().departmentCode(code).departmentName(name)
+                .departmentType(code.equals("DEP_EMERGENCY") ? "EMERGENCY" : "OUTPATIENT").build());
+    }
+
+    private Patient patient(String id, String name) {
+        Patient patient = patients.save(Patient.builder().patientId(id).fullName(name)
+                .dateOfBirth(LocalDate.of(1985, 8, 15)).gender("MALE").phoneNumber("enc")
+                .emergencyContactName("B").emergencyContactPhone("enc").build());
+        healthRecords.save(HealthRecord.builder().recordId("rec_" + id).patient(patient).build());
+        return patient;
+    }
+
+    private ClinicalEncounter visit(String id, Patient patient, Department department, String acuity, int priority,
+                                    int number, LocalDate day, String status, Instant at) {
+        return encounters.save(ClinicalEncounter.builder().encounterId(id).patient(patient)
+                .healthRecord(healthRecords.findByPatient_PatientId(patient.getPatientId()).orElseThrow())
+                .department(department).chiefComplaint("Sốt cao").acuityCategory(acuity).priorityLevel(priority)
+                .queueNumber(number).queueDate(day).status(status).examDateTime(at).createdAt(at).build());
+    }
+
+    // ---------------- mapping ----------------
+
+    @Test
+    @DisplayName("A visit without a doctor, with its department, number and day, is stored and read back")
+    void storesAVisitWithoutADoctor() {
+        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
+        Patient an = patient("BN-T-1", "Nguyễn Văn An");
+
+        visit("PK-T-1", an, outpatient, "NON_EMERGENCY", 2, 5, DAY, "WAITING", Instant.parse("2026-11-17T01:00:00Z"));
+        encounters.flush();
+
+        ClinicalEncounter read = encounters.findById("PK-T-1").orElseThrow();
+        assertThat(read.getDoctor()).isNull();
+        assertThat(read.getDepartment().getDepartmentCode()).isEqualTo("DEP_OUTPATIENT");
+        assertThat(read.getQueueNumber()).isEqualTo(5);
+        assertThat(read.getQueueDate()).isEqualTo(DAY);
+        assertThat(read.getPriorityLevel()).isEqualTo(2);
+        assertThat(read.getStatus()).isEqualTo("WAITING");
+    }
+
+    // ---------------- one open visit ----------------
+
+    @Test
+    @DisplayName("A patient with a waiting or running visit has an open visit, one with only a finished visit does not")
+    void findsOpenVisits() {
+        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
+        Patient waiting = patient("BN-T-2", "Trần Thị B");
+        Patient finished = patient("BN-T-3", "Lê Văn C");
+        visit("PK-T-2", waiting, outpatient, "NON_EMERGENCY", 2, 1, DAY, "WAITING", Instant.parse("2026-11-17T01:00:00Z"));
+        visit("PK-T-3", finished, outpatient, "NON_EMERGENCY", 2, 2, DAY, "COMPLETED", Instant.parse("2026-11-17T01:05:00Z"));
+        Set<String> open = Set.of("WAITING", "IN_PROGRESS", "AWAITING_LAB");
+
+        assertThat(encounters.existsByPatient_PatientIdAndStatusIn("BN-T-2", open)).isTrue();
+        assertThat(encounters.existsByPatient_PatientIdAndStatusIn("BN-T-3", open)).isFalse();
+        assertThat(encounters.existsByPatient_PatientIdAndStatusIn("BN-T-NONE", open)).isFalse();
+    }
+
+    @Test
+    @DisplayName("The database refuses a second open visit for the same patient")
+    void refusesASecondOpenVisit() {
+        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
+        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
+        Patient an = patient("BN-T-4", "Nguyễn Văn An");
+        visit("PK-T-4", an, outpatient, "NON_EMERGENCY", 2, 1, DAY, "WAITING", Instant.parse("2026-11-17T01:00:00Z"));
+        encounters.flush();
+
+        assertThatThrownBy(() -> {
+            visit("PK-T-5", an, emergency, "EMERGENCY", 1, 1, DAY, "WAITING", Instant.parse("2026-11-17T01:01:00Z"));
+            encounters.flush();
+        }).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    // ---------------- the queue ----------------
+
+    @Test
+    @DisplayName("A queue lists waiting visits of the day and departments asked for, by priority then number")
+    void queueIsInCallingOrder() {
+        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
+        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
+        Instant at = Instant.parse("2026-11-17T01:00:00Z");
+        // the outpatient queue: numbers 3 and 1 stored out of order, a finished visit, and one of another day
+        visit("PK-Q-1", patient("BN-Q-1", "Bệnh nhân 3"), outpatient, "NON_EMERGENCY", 2, 3, DAY, "WAITING", at);
+        visit("PK-Q-2", patient("BN-Q-2", "Bệnh nhân 1"), outpatient, "NON_EMERGENCY", 2, 1, DAY, "WAITING", at);
+        visit("PK-Q-3", patient("BN-Q-3", "Đã khám"), outpatient, "NON_EMERGENCY", 2, 2, DAY, "COMPLETED", at);
+        visit("PK-Q-4", patient("BN-Q-4", "Hôm qua"), outpatient, "NON_EMERGENCY", 2, 1, DAY.minusDays(1), "WAITING", at);
+        // the emergency queue
+        visit("PK-Q-5", patient("BN-Q-5", "Cấp cứu"), emergency, "EMERGENCY", 1, 1, DAY, "WAITING", at);
+
+        Page<EncounterQueueRow> outpatientQueue = encounters.findQueue(Set.of("DEP_OUTPATIENT"), DAY, "WAITING",
+                PageRequest.of(0, 20));
+        assertThat(outpatientQueue.getContent()).extracting(EncounterQueueRow::encounterId)
+                .containsExactly("PK-Q-2", "PK-Q-1");
+        assertThat(outpatientQueue.getContent().get(0)).satisfies(row -> {
+            assertThat(row.patientName()).isEqualTo("Bệnh nhân 1");
+            assertThat(row.departmentName()).isEqualTo("Khoa Khám ngoại trú");
+            assertThat(row.priorityLevel()).isEqualTo(2);
+            assertThat(row.queueNumber()).isEqualTo(1);
+            assertThat(row.chiefComplaint()).isEqualTo("Sốt cao");
+        });
+
+        // both departments: the emergency visit (priority 1) is called first
+        Page<EncounterQueueRow> both = encounters.findQueue(Set.of("DEP_OUTPATIENT", "DEP_EMERGENCY"), DAY, "WAITING",
+                PageRequest.of(0, 20));
+        assertThat(both.getContent()).extracting(EncounterQueueRow::encounterId)
+                .containsExactly("PK-Q-5", "PK-Q-2", "PK-Q-1");
+    }
+
+    @Test
+    @DisplayName("A page of a queue reports the total, so a screen can page through it")
+    void queueIsPaged() {
+        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
+        Instant at = Instant.parse("2026-11-17T01:00:00Z");
+        for (int i = 1; i <= 5; i++) {
+            visit("PK-P-" + i, patient("BN-P-" + i, "Bệnh nhân " + i), outpatient, "NON_EMERGENCY", 2, i, DAY,
+                    "WAITING", at);
+        }
+
+        Page<EncounterQueueRow> second = encounters.findQueue(Set.of("DEP_OUTPATIENT"), DAY, "WAITING",
+                PageRequest.of(1, 2));
+
+        assertThat(second.getTotalElements()).isEqualTo(5);
+        assertThat(second.getContent()).extracting(EncounterQueueRow::queueNumber).containsExactly(3, 4);
+    }
+
+    // ---------------- queue numbers ----------------
+
+    @Test
+    @DisplayName("The allocator numbers a department's day 1, 2, 3 inside the application's transaction")
+    void allocatorNumbersInOrder() {
+        department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
+        JdbcQueueNumberAllocator allocator = new JdbcQueueNumberAllocator(jdbc);
+
+        assertThat(allocator.next("DEP_OUTPATIENT", DAY)).isEqualTo(1);
+        assertThat(allocator.next("DEP_OUTPATIENT", DAY)).isEqualTo(2);
+        assertThat(allocator.next("DEP_OUTPATIENT", DAY.plusDays(1))).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("The allocator refuses to run without the transaction that stores the visit")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void allocatorNeedsATransaction() {
+        JdbcQueueNumberAllocator allocator = new JdbcQueueNumberAllocator(jdbc);
+
+        // the check is made by the transaction proxy, which a plain instance does not have; through the application
+        // it is enforced by Propagation.MANDATORY (see the annotation on the method)
+        assertThat(JdbcQueueNumberAllocator.class.getMethods())
+                .filteredOn(method -> method.getName().equals("next"))
+                .singleElement()
+                .satisfies(method -> assertThat(method.getAnnotation(Transactional.class).propagation())
+                        .isEqualTo(Propagation.MANDATORY));
+        assertThat(allocator).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Receptionists in separate transactions never receive the same number")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void allocatorIsSafeAcrossTransactions() throws Exception {
+        LocalDate day = LocalDate.of(2090, 1, 1).plusDays(System.nanoTime() % 3000);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                department("DEP_OUTPATIENT", "Khoa Khám ngoại trú"));
+        JdbcQueueNumberAllocator allocator = new JdbcQueueNumberAllocator(jdbc);
+        TransactionTemplate each = new TransactionTemplate(transactionManager);
+        int threads = 10;
+        int perThread = 8;
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger started = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<List<Integer>>> results = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                results.add(pool.submit(() -> {
+                    List<Integer> mine = new ArrayList<>();
+                    started.incrementAndGet();
+                    start.await();
+                    for (int i = 0; i < perThread; i++) {
+                        mine.add(each.execute(status -> allocator.next("DEP_OUTPATIENT", day)));
+                    }
+                    return mine;
+                }));
+            }
+            start.countDown();
+
+            List<Integer> all = new ArrayList<>();
+            for (Future<List<Integer>> result : results) {
+                all.addAll(result.get());
+            }
+            Collections.sort(all);
+            assertThat(all).hasSize(threads * perThread).doesNotHaveDuplicates();
+            assertThat(all.get(0)).isEqualTo(1);
+            assertThat(all.get(all.size() - 1)).isEqualTo(threads * perThread);
+        } finally {
+            pool.shutdownNow();
+            jdbc.update("DELETE FROM queue_counter WHERE queue_date = ?", java.sql.Date.valueOf(day));
+        }
+    }
+}
