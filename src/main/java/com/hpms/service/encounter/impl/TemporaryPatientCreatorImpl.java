@@ -56,7 +56,7 @@ public class TemporaryPatientCreatorImpl implements TemporaryPatientCreator {
 
         Patient patient = patientRepository.saveAndFlush(Patient.builder()
                 .patientId(patientId)
-                .fullName(EncounterConstants.CODE_RED_NAME_PREFIX + patientId.substring(patientId.lastIndexOf('-') + 1))
+                .fullName(EncounterConstants.CODE_RED_NAME_PREFIX + patientId.substring(patientId.indexOf('-') + 1))
                 .dateOfBirth(EncounterConstants.TEMPORARY_PATIENT_BIRTH_DATE)
                 .gender(EncounterConstants.TEMPORARY_PATIENT_GENDER)
                 .phoneNumber(placeholderPhone)
