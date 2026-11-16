@@ -11,7 +11,6 @@ import com.hpms.repository.consultation.EncounterQueueRow;
 import com.hpms.repository.consultation.impl.JdbcQueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
-import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.security.pii.PiiCipher;
 import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import com.hpms.support.TestContainers;
@@ -34,7 +33,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -45,7 +43,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,7 +80,6 @@ class EncounterQueueRepositoryTest {
     @Autowired private PatientRepository patients;
     @Autowired private HealthRecordRepository healthRecords;
     @Autowired private DepartmentRepository departments;
-    @Autowired private PrescriptionRepository prescriptions;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
 
@@ -283,92 +279,6 @@ class EncounterQueueRepositoryTest {
         } finally {
             pool.shutdownNow();
             jdbc.update("DELETE FROM queue_counter WHERE queue_date = ?", java.sql.Date.valueOf(day));
-        }
-    }
-
-    // ---------------- automatic lock of unsigned visits ----------------
-
-    @Test
-    @DisplayName("Unfinished visits received before the cutoff are found, oldest first; finished and recent ones are not")
-    void findsVisitsPastTheLimit() {
-        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
-        Instant now = Instant.parse("2026-11-18T03:00:00Z");
-        visit("PK-X-1", patient("BN-X-1", "A"), outpatient, "NON_EMERGENCY", 2, 1, DAY, "WAITING", now.minus(Duration.ofHours(30)));
-        visit("PK-X-2", patient("BN-X-2", "B"), outpatient, "NON_EMERGENCY", 2, 2, DAY, "IN_PROGRESS", now.minus(Duration.ofHours(26)));
-        visit("PK-X-3", patient("BN-X-3", "C"), outpatient, "NON_EMERGENCY", 2, 3, DAY, "COMPLETED", now.minus(Duration.ofHours(40)));
-        visit("PK-X-4", patient("BN-X-4", "D"), outpatient, "NON_EMERGENCY", 2, 4, DAY, "WAITING", now.minus(Duration.ofHours(2)));
-
-        List<ClinicalEncounter> expired = encounters.findExpiredForLock("COMPLETED",
-                now.minus(Duration.ofHours(24)), PageRequest.of(0, 10));
-
-        assertThat(expired).extracting(ClinicalEncounter::getEncounterId).containsExactly("PK-X-1", "PK-X-2");
-    }
-
-    @Test
-    @DisplayName("Cancelling drafts only touches the drafts of the visits given")
-    void cancelsOnlyTheDraftsOfTheGivenVisits() {
-        Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
-        Instant at = Instant.parse("2026-11-17T01:00:00Z");
-        visit("PK-D-1", patient("BN-D-1", "A"), outpatient, "NON_EMERGENCY", 2, 1, DAY, "WAITING", at);
-        visit("PK-D-2", patient("BN-D-2", "B"), outpatient, "NON_EMERGENCY", 2, 2, DAY, "WAITING", at);
-        visit("PK-D-3", patient("BN-D-3", "C"), outpatient, "NON_EMERGENCY", 2, 3, DAY, "WAITING", at);
-        encounters.flush();
-        jdbc.update("INSERT INTO medical_staff (staff_id, full_name, date_of_birth, gender, phone_number, address, role) "
-                + "VALUES ('stf_d', 'Dr D', DATE '1980-01-01', 'MALE', 'enc', 'enc', 'DOCTOR')");
-        for (String[] row : new String[][]{{"RX-1", "PK-D-1", "DRAFT"}, {"RX-2", "PK-D-1", "LOCKED"},
-                {"RX-3", "PK-D-2", "DRAFT"}, {"RX-4", "PK-D-3", "DRAFT"}}) {
-            jdbc.update("INSERT INTO prescription (prescription_id, encounter_id, doctor_id, status) "
-                    + "VALUES (?, ?, 'stf_d', ?)", row[0], row[1], row[2]);
-        }
-
-        int cancelled = prescriptions.cancelDrafts(List.of("PK-D-1", "PK-D-2"), "DRAFT", "CANCELLED",
-                Instant.parse("2026-11-18T03:00:00Z"));
-
-        assertThat(cancelled).isEqualTo(2);
-        assertThat(statusOf("RX-1")).isEqualTo("CANCELLED");
-        assertThat(statusOf("RX-2")).isEqualTo("LOCKED");     // a locked prescription is never changed
-        assertThat(statusOf("RX-3")).isEqualTo("CANCELLED");
-        assertThat(statusOf("RX-4")).isEqualTo("DRAFT");      // another visit
-    }
-
-    private String statusOf(String prescriptionId) {
-        return jdbc.queryForObject("SELECT status FROM prescription WHERE prescription_id = ?", String.class,
-                prescriptionId);
-    }
-
-    @Test
-    @DisplayName("A visit another transaction holds is skipped, not waited for, so two nodes never lock the same visit")
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void skipsVisitsHeldByAnotherTransaction() throws Exception {
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-        Instant now = Instant.parse("2026-11-18T03:00:00Z");
-        transaction.executeWithoutResult(status -> {
-            Department outpatient = department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
-            visit("PK-S-1", patient("BN-S-1", "A"), outpatient, "NON_EMERGENCY", 2, 1, LocalDate.of(2099, 1, 1),
-                    "WAITING", now.minus(Duration.ofHours(30)));
-        });
-        ExecutorService other = Executors.newSingleThreadExecutor();
-        try {
-            transaction.executeWithoutResult(holder -> {
-                jdbc.queryForList("SELECT encounter_id FROM clinical_encounter WHERE encounter_id = 'PK-S-1' FOR UPDATE");
-                Future<List<ClinicalEncounter>> seenByTheOther = other.submit(() -> new TransactionTemplate(transactionManager)
-                        .execute(status -> encounters.findExpiredForLock("COMPLETED", now.minus(Duration.ofHours(24)),
-                                PageRequest.of(0, 10))));
-                try {
-                    assertThat(seenByTheOther.get(10, TimeUnit.SECONDS)).isEmpty();
-                } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                }
-            });
-            // once the holder has finished the visit is there for the next run
-            List<ClinicalEncounter> afterwards = transaction.execute(status -> encounters.findExpiredForLock("COMPLETED",
-                    now.minus(Duration.ofHours(24)), PageRequest.of(0, 10)));
-            assertThat(afterwards).extracting(ClinicalEncounter::getEncounterId).containsExactly("PK-S-1");
-        } finally {
-            other.shutdownNow();
-            jdbc.update("DELETE FROM clinical_encounter WHERE encounter_id = 'PK-S-1'");
-            jdbc.update("DELETE FROM health_record WHERE record_id = 'rec_BN-S-1'");
-            jdbc.update("DELETE FROM patient WHERE patient_id = 'BN-S-1'");
         }
     }
 }

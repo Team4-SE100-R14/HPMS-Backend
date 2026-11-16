@@ -1,19 +1,13 @@
 package com.hpms.repository.consultation;
 
 import com.hpms.entity.consultation.ClinicalEncounter;
-import jakarta.persistence.LockModeType;
-import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
-import java.time.Instant;
 import java.util.Collection;
-import java.util.List;
 
 public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncounter, String> {
 
@@ -30,22 +24,9 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     boolean existsByPatient_PatientIdAndStatusIn(String patientId, Collection<String> statuses);
 
     /**
-     * Visits that are not finished and were received before the cutoff, oldest first, locked for update. A row that
-     * another transaction holds is skipped, not waited for, so several application nodes can run the automatic lock
-     * at the same time without handling the same visit twice.
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query("select e from ClinicalEncounter e where e.status <> :finished and e.examDateTime < :cutoff "
-            + "order by e.examDateTime")
-    List<ClinicalEncounter> findExpiredForLock(@Param("finished") String finished, @Param("cutoff") Instant cutoff,
-                                               Pageable pageable);
-
-    /**
      * The visits of the given departments with the given status, in calling order: the lowest priority number first,
      * then the earlier reception day, then the order of arrival within the day. A visit that waited past midnight
-     * therefore stays in the queue, ahead of today's visits of the same priority, until it is called or locked
-     * automatically after 24 hours.
+     * therefore stays in the queue, ahead of today's visits of the same priority, until it is called.
      */
     @Query(value = "select new com.hpms.repository.consultation.EncounterQueueRow("
             + "e.encounterId, p.patientId, p.fullName, p.dateOfBirth, p.gender, e.chiefComplaint, "

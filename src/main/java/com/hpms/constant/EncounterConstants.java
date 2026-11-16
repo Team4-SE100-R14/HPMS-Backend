@@ -47,20 +47,6 @@ public final class EncounterConstants {
     /** A comment sent now and then keeps proxies from closing a stream that has nothing to say. */
     public static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(15);
 
-    /**
-     * A visit that is not signed within this time of its reception is locked by the system (US-02.5): it becomes
-     * completed with this note, and the prescription drafts it still has are cancelled.
-     */
-    public static final Duration AUTO_LOCK_AFTER = Duration.ofHours(24);
-    public static final String AUTO_LOCK_NOTE = "AUTO_LOCKED_24H_INACTIVITY";
-    /** The job locks this many visits per transaction, and at most this many transactions per run. */
-    public static final int AUTO_LOCK_BATCH_SIZE = 100;
-    public static final int AUTO_LOCK_MAX_BATCHES = 50;
-
-    /** {@code prescription.status} values the automatic lock deals with. */
-    public static final String PRESCRIPTION_DRAFT = "DRAFT";
-    public static final String PRESCRIPTION_CANCELLED = "CANCELLED";
-
     /** Roles that may read a queue; a nurse or a doctor only sees the queues of their own departments. */
     public static final String QUEUE_VIEWERS = "hasAnyRole('RECEPTIONIST', 'NURSE', 'DOCTOR')";
 }

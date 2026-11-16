@@ -56,12 +56,6 @@ app:
       blind-index-key: ${PII_BLIND_INDEX_KEY:}
       # Encrypt PII rows that predate protection (seed data) at startup; one run is enough, repeats are no-ops.
       backfill-on-startup: ${PII_BACKFILL_ON_STARTUP:false}
-  encounter:
-    # Locks a visit left unsigned for 24 hours (US-02.5): completed with a note, drafts cancelled. Safe on several nodes.
-    auto-lock:
-      enabled: ${ENCOUNTER_AUTO_LOCK_ENABLED:true}
-      # How often the job runs (ISO-8601 duration).
-      interval: ${ENCOUNTER_AUTO_LOCK_INTERVAL:PT15M}
 
 # -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration
