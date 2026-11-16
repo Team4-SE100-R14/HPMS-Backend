@@ -1,7 +1,7 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
-import com.hpms.service.encounter.EncounterQueuedEvent;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
 import com.hpms.service.encounter.QueueViewer;
@@ -15,6 +15,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -63,9 +64,9 @@ class SseEncounterQueueBrokerTest {
         return new QueueViewer("usr_n", "NURSE", Set.of(department));
     }
 
-    private static EncounterQueuedEvent event(String encounterId, String department) {
-        return new EncounterQueuedEvent(encounterId, "BN-26-0001", "Nguyễn Văn An", "Sốt cao", "EMERGENCY", 1, 4,
-                department, "Khoa", NOW);
+    private static QueueItemResponse event(String encounterId, String department) {
+        return new QueueItemResponse(encounterId, "BN-26-0001", "Nguyễn Văn An", 41, "MALE", "Sốt cao", 1, 4,
+                LocalDate.of(2026, 11, 16), department, "WAITING", NOW);
     }
 
     private Instant in(long seconds) {
@@ -116,8 +117,8 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("The message holds no citizen ID, phone number or address")
     void messageHoldsNoPii() {
-        assertThat(EncounterQueuedEvent.class.getRecordComponents()).extracting(c -> c.getName())
-                .doesNotContain("citizenId", "phoneNumber", "address");
+        assertThat(QueueItemResponse.class.getRecordComponents()).extracting(c -> c.getName())
+                .doesNotContain("citizenId", "phoneNumber", "address", "patientDateOfBirth");
     }
 
     // ---------------- reconnecting ----------------
@@ -275,7 +276,7 @@ class SseEncounterQueueBrokerTest {
         }
 
         @Override
-        public QueueStreamEvent append(EncounterQueuedEvent event) {
+        public QueueStreamEvent append(QueueItemResponse event) {
             if (failing) {
                 throw new IllegalStateException("no id");
             }

@@ -1,7 +1,7 @@
 package com.hpms.integration.encounter;
 
+import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.integration.AbstractIntegrationTest;
-import com.hpms.service.encounter.EncounterQueuedEvent;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
 import org.junit.jupiter.api.DisplayName;
@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,9 +22,9 @@ class QueueEventBufferIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired private QueueEventBuffer buffer;
 
-    private static EncounterQueuedEvent event(String encounterId, String department) {
-        return new EncounterQueuedEvent(encounterId, "BN-26-0001", "Nguyễn Văn An", "Sốt cao", "EMERGENCY", 1, 1,
-                department, "Khoa", Instant.now());
+    private static QueueItemResponse event(String encounterId, String department) {
+        return new QueueItemResponse(encounterId, "BN-26-0001", "Nguyễn Văn An", 41, "MALE", "Sốt cao", 1, 1,
+                LocalDate.of(2026, 11, 16), department, "WAITING", Instant.now());
     }
 
     @Test

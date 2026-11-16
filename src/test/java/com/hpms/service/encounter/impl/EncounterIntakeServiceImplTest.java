@@ -2,6 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
+import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.patient.HealthRecord;
@@ -14,7 +15,6 @@ import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterQueueNotifier;
-import com.hpms.service.encounter.EncounterQueuedEvent;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -70,7 +70,8 @@ class EncounterIntakeServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        Patient patient = Patient.builder().patientId("BN-26-0001").fullName("Nguyễn Văn An").build();
+        Patient patient = Patient.builder().patientId("BN-26-0001").fullName("Nguyễn Văn An")
+                .dateOfBirth(LocalDate.of(1985, 8, 15)).gender("MALE").build();
         when(patientRepository.findById("BN-26-0001")).thenReturn(Optional.of(patient));
         when(healthRecordRepository.findByPatient_PatientId("BN-26-0001"))
                 .thenReturn(Optional.of(HealthRecord.builder().recordId("HSSK-26-0001").patient(patient).build()));
@@ -257,13 +258,16 @@ class EncounterIntakeServiceImplTest {
     void tellsTheDepartment() {
         service.register(request("EMERGENCY"), "usr_receptionist");
 
-        ArgumentCaptor<EncounterQueuedEvent> event = ArgumentCaptor.forClass(EncounterQueuedEvent.class);
-        verify(notifier).queued(event.capture());
-        assertThat(event.getValue().departmentCode()).isEqualTo("DEP_EMERGENCY");
-        assertThat(event.getValue().queueNumber()).isEqualTo(7);
-        assertThat(event.getValue().patientName()).isEqualTo("Nguyễn Văn An");
-        assertThat(EncounterQueuedEvent.class.getRecordComponents()).extracting(c -> c.getName())
-                .doesNotContain("citizenId", "phoneNumber", "address");
+        ArgumentCaptor<QueueItemResponse> item = ArgumentCaptor.forClass(QueueItemResponse.class);
+        verify(notifier).queued(item.capture());
+        assertThat(item.getValue().departmentCode()).isEqualTo("DEP_EMERGENCY");
+        assertThat(item.getValue().queueNumber()).isEqualTo(7);
+        assertThat(item.getValue().patientName()).isEqualTo("Nguyễn Văn An");
+        assertThat(item.getValue().status()).isEqualTo("WAITING");
+        assertThat(item.getValue().queueDate()).isEqualTo(LocalDate.of(2026, 11, 17));
+        assertThat(item.getValue().priorityLevel()).isEqualTo(1);
+        assertThat(QueueItemResponse.class.getRecordComponents()).extracting(c -> c.getName())
+                .doesNotContain("citizenId", "phoneNumber", "address", "patientDateOfBirth");
     }
 
     @Test

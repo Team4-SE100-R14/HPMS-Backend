@@ -2,9 +2,9 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AuthConstants;
 import com.hpms.constant.EncounterConstants;
+import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.encounter.EncounterQueueStream;
-import com.hpms.service.encounter.EncounterQueuedEvent;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
 import com.hpms.service.encounter.QueueViewer;
@@ -129,7 +129,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     // ------------------------------------------------------------------
 
     @Override
-    public void queued(EncounterQueuedEvent event) {
+    public void queued(QueueItemResponse event) {
         QueueStreamEvent streamEvent = buffer.append(event);
         for (Subscriber subscriber : subscribers) {
             if (subscriber.departments().contains(event.departmentCode())) {

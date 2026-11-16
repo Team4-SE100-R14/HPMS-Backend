@@ -1,5 +1,7 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.QueueItemResponse;
+
 import java.util.Collection;
 import java.util.List;
 
@@ -15,7 +17,7 @@ public interface QueueEventBuffer {
      *
      * @throws RuntimeException when no id could be assigned
      */
-    QueueStreamEvent append(EncounterQueuedEvent event);
+    QueueStreamEvent append(QueueItemResponse item);
 
     /** Remembered events of these departments with an id above {@code afterId}, oldest first; empty if unavailable. */
     List<QueueStreamEvent> replay(Collection<String> departments, long afterId);

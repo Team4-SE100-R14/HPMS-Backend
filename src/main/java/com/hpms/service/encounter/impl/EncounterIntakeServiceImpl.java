@@ -5,6 +5,7 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.EncounterConstants;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
+import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.patient.HealthRecord;
@@ -22,7 +23,6 @@ import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueNotifier;
-import com.hpms.service.encounter.EncounterQueuedEvent;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 
 /**
  * Registers the visit, its queue number and its audit entry in one transaction. The transaction is opened here with a
@@ -146,10 +147,12 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
         log.info("Encounter {} registered for patient {} in department {} as number {} by user ID: {}",
                 encounterId, patient.getPatientId(), department.getDepartmentCode(), queueNumber, actorUserId);
 
-        EncounterQueuedEvent event = new EncounterQueuedEvent(encounterId, patient.getPatientId(),
-                patient.getFullName(), request.chiefComplaint(), acuity.name(), acuity.priorityLevel(), queueNumber,
-                department.getDepartmentCode(), department.getDepartmentName(), now);
-        return new Registered(event, EncounterStatus.WAITING.name());
+        // the same line the queue listing shows, so a screen can add it to its list as it is
+        QueueItemResponse item = new QueueItemResponse(encounterId, patient.getPatientId(), patient.getFullName(),
+                Period.between(patient.getDateOfBirth(), day).getYears(), patient.getGender(),
+                request.chiefComplaint(), acuity.priorityLevel(), queueNumber, day, department.getDepartmentCode(),
+                EncounterStatus.WAITING.name(), now);
+        return new Registered(item, department.getDepartmentName(), acuity.name());
     }
 
     private boolean hasOpenEncounter(String patientId) {
@@ -158,21 +161,21 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
 
     /** Tells the department after the commit; a failure is reported to the receptionist, the visit stays. */
     private EncounterQueuedResponse announce(Registered registered) {
-        EncounterQueuedEvent event = registered.event();
+        QueueItemResponse item = registered.item();
         boolean notifyFailed = false;
         try {
-            notifier.queued(event);
+            notifier.queued(item);
         } catch (RuntimeException e) {
             notifyFailed = true;
             log.warn("The screens of department {} could not be told about encounter {}: {}",
-                    event.departmentCode(), event.encounterId(), e.getMessage());
+                    item.departmentCode(), item.encounterId(), e.getMessage());
         }
-        return new EncounterQueuedResponse(event.encounterId(), event.patientId(), event.departmentCode(),
-                event.departmentName(), event.acuityCategory(), event.priorityLevel(), event.queueNumber(),
-                registered.status(), event.createdAt(), notifyFailed);
+        return new EncounterQueuedResponse(item.encounterId(), item.patientId(), item.departmentCode(),
+                registered.departmentName(), registered.acuityCategory(), item.priorityLevel(), item.queueNumber(),
+                item.status(), item.createdAt(), notifyFailed);
     }
 
     /** What the transaction produced, handed to the code that runs after the commit. */
-    private record Registered(EncounterQueuedEvent event, String status) {
+    private record Registered(QueueItemResponse item, String departmentName, String acuityCategory) {
     }
 }

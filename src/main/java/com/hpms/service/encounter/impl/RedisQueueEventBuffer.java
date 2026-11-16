@@ -2,7 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.RedisKeys;
-import com.hpms.service.encounter.EncounterQueuedEvent;
+import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
 import org.slf4j.Logger;
@@ -41,7 +41,7 @@ public class RedisQueueEventBuffer implements QueueEventBuffer {
     }
 
     @Override
-    public QueueStreamEvent append(EncounterQueuedEvent event) {
+    public QueueStreamEvent append(QueueItemResponse event) {
         Long id = redis.opsForValue().increment(RedisKeys.QUEUE_EVENT_SEQUENCE);
         if (id == null) {
             throw new IllegalStateException("Redis returned no id for the queue event");
