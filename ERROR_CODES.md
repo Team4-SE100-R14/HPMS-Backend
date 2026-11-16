@@ -95,6 +95,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | RATE_LIMIT_EXCEEDED | SYS_010 | Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau. |
 | MALFORMED_REQUEST | SYS_011 | Nội dung yêu cầu sai định dạng hoặc không đọc được |
 | UNSUPPORTED_MEDIA_TYPE | SYS_012 | Định dạng nội dung không được hỗ trợ |
+| STORAGE_UNAVAILABLE | SYS_013 | Dịch vụ lưu trữ tệp tạm thời không khả dụng. Vui lòng thử lại sau. (HTTP 503) |
 
 ## Authentication & MFA (`AuthErrorCode`)
 
@@ -207,11 +208,11 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Liều thuốc kê vượt ngưỡng an toàn lâm sàng |
 | PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Đơn thuốc đã được cấp phát và không thể thay đổi |
 
-## Laboratory & Paraclinical (`LabErrorCode`)
+## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| LAB_ORDER_NOT_FOUND | LAB_001 | Không tìm thấy phiếu chỉ định cận lâm sàng |
-| LAB_ORDER_ALREADY_PROCESSED | LAB_002 | Phiếu chỉ định cận lâm sàng đã được xử lý |
-| INVALID_TEST_PANEL | LAB_003 | Gói xét nghiệm không được nhận diện |
-| LAB_RESULT_VALUE_INVALID | LAB_004 | Định dạng kết quả xét nghiệm không hợp lệ cho loại chỉ số này |
+| ORDER_NOT_FOUND | CLS_001 | Lượt khám này chưa có phiếu chỉ định cận lâm sàng (HTTP 404) |
+| ORDER_ALREADY_EXISTS | CLS_002 | Lượt khám đã có phiếu chỉ định cận lâm sàng, không thể tạo thêm phiếu thứ hai (HTTP 409) |
+| ENCOUNTER_NOT_IN_PROGRESS | CLS_003 | Chỉ chỉ định cận lâm sàng được cho lượt khám đang ở trạng thái Đang khám (HTTP 409) |
+| SERVICE_NOT_AVAILABLE | CLS_004 | Có dịch vụ cận lâm sàng không tồn tại hoặc đã ngừng sử dụng (HTTP 422) |

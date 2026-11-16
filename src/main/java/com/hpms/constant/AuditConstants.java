@@ -34,6 +34,11 @@ public final class AuditConstants {
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
 
+    // data_entity: paraclinical orders and results
+    public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";
+    public static final String ENTITY_PARACLINICAL_DETAIL = "paraclinical_order_detail";
+    public static final String ENTITY_MEDIA_ATTACHMENT = "media_attachment";
+
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";
     public static final String ENTITY_PASSWORD_CHANGE = "auth.password.change";
