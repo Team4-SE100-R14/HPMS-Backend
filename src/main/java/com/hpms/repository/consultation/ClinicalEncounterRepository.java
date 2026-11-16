@@ -1,9 +1,14 @@
 package com.hpms.repository.consultation;
 
 import com.hpms.entity.consultation.ClinicalEncounter;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.util.Collection;
 
 public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncounter, String> {
 
@@ -11,4 +16,29 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     @Query("select count(e) > 0 from ClinicalEncounter e "
             + "where e.patient.patientId = :patientId and e.doctor.staffId = :staffId and e.isLocked = false")
     boolean existsOpenEncounter(@Param("patientId") String patientId, @Param("staffId") String staffId);
+
+    /**
+     * Whether the patient already has a visit in one of the given statuses. The reception passes the open statuses:
+     * a patient waits in one queue at a time. (The database enforces the same rule with a unique index, which decides
+     * when two receptionists register the same patient at once.)
+     */
+    boolean existsByPatient_PatientIdAndStatusIn(String patientId, Collection<String> statuses);
+
+    /**
+     * The visits of the given departments with the given status on one reception day, in calling order: the lowest
+     * priority number first, then the order of arrival within it.
+     */
+    @Query(value = "select new com.hpms.repository.consultation.EncounterQueueRow("
+            + "e.encounterId, p.patientId, p.fullName, p.dateOfBirth, p.gender, e.chiefComplaint, "
+            + "e.acuityCategory, e.priorityLevel, e.queueNumber, d.departmentCode, d.departmentName, "
+            + "e.status, e.createdAt) "
+            + "from ClinicalEncounter e join e.patient p join e.department d "
+            + "where d.departmentCode in :departments and e.queueDate = :day and e.status = :status "
+            + "order by e.priorityLevel, e.queueNumber",
+            countQuery = "select count(e) from ClinicalEncounter e join e.department d "
+                    + "where d.departmentCode in :departments and e.queueDate = :day and e.status = :status")
+    Page<EncounterQueueRow> findQueue(@Param("departments") Collection<String> departments,
+                                      @Param("day") LocalDate day,
+                                      @Param("status") String status,
+                                      Pageable pageable);
 }
