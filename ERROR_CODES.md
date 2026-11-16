@@ -155,16 +155,11 @@ HPMS uses a centralized, domain-driven error handling architecture:
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ENCOUNTER_NOT_FOUND | CLI_001 | Không tìm thấy lượt khám (HTTP 404) |
-| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Lượt khám đã hoàn tất và bị khóa (HTTP 403; mọi yêu cầu sửa hoặc xóa lượt khám đã khóa) |
-| INVALID_ICD10_CODE | CLI_003 | Mã chẩn đoán ICD-10 không hợp lệ (HTTP 400; dự kiến, chưa dùng) |
-| DOCTOR_NOT_ASSIGNED | CLI_004 | Bác sĩ không được phân công cho lượt khám này (HTTP 403) |
-| DIAGNOSIS_REQUIRED | CLI_005 | Từ chối ký duyệt: Yêu cầu bắt buộc phải có Chẩn đoán ICD-10 và Kết luận điều trị (HTTP 422) |
-| ENCOUNTER_NOT_IN_PROGRESS | CLI_006 | Chỉ ký duyệt được lượt khám đang ở trạng thái Đang khám (HTTP 409; gồm ký lại lượt đã hoàn tất) |
-| SYMPTOMS_REQUIRED | CLI_007 | Từ chối ký duyệt: Cần mô tả triệu chứng lâm sàng trước khi ký duyệt (HTTP 422) |
-| PARACLINICAL_NOT_COMPLETED | CLI_008 | Không thể hoàn tất khám khi chỉ định cận lâm sàng chưa có kết quả (HTTP 409) |
-| PRESCRIPTION_DRAFT_PENDING | CLI_009 | Không thể hoàn tất khám khi còn đơn thuốc đang soạn. Vui lòng khóa hoặc hủy đơn nháp trước khi ký duyệt. (HTTP 409) |
-| ENCOUNTER_NOT_LOCKED | CLI_010 | Chỉ bổ sung phụ lục cho lượt khám đã hoàn tất và bị khóa (HTTP 409) |
+| ENCOUNTER_NOT_FOUND | CLI_001 | Không tìm thấy lượt khám |
+| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Lượt khám đã hoàn tất và bị khóa |
+| INVALID_ICD10_CODE | CLI_003 | Mã chẩn đoán ICD-10 không hợp lệ |
+| DOCTOR_NOT_ASSIGNED | CLI_004 | Bác sĩ điều trị chưa được phân công cho lượt khám này |
+| DIAGNOSIS_REQUIRED | CLI_005 | Cần có chẩn đoán lâm sàng trước khi đóng lượt khám |
 
 ## Vital Signs Telemetry (`VitalSignErrorCode`)
 
