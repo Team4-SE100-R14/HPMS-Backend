@@ -165,6 +165,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | PARACLINICAL_NOT_COMPLETED | CLI_008 | Không thể hoàn tất khám khi chỉ định cận lâm sàng chưa có kết quả (HTTP 409) |
 | PRESCRIPTION_DRAFT_PENDING | CLI_009 | Không thể hoàn tất khám khi còn đơn thuốc đang soạn. Vui lòng khóa hoặc hủy đơn nháp trước khi ký duyệt. (HTTP 409) |
 | ENCOUNTER_NOT_LOCKED | CLI_010 | Chỉ bổ sung phụ lục cho lượt khám đã hoàn tất và bị khóa (HTTP 409) |
+| IDEMPOTENCY_KEY_INVALID | CLI_011 | Thiếu hoặc sai định dạng khóa chống gửi trùng (header `Idempotency-Key`, 16 đến 64 ký tự chữ, số, gạch ngang hoặc gạch dưới) (HTTP 400) |
+| IDEMPOTENCY_KEY_REUSED | CLI_012 | Khóa chống gửi trùng này đã được dùng cho một phụ lục có nội dung khác (HTTP 422) |
 
 ## Vital Signs Telemetry (`VitalSignErrorCode`)
 

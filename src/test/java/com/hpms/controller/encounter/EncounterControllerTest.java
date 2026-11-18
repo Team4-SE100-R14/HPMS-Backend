@@ -7,6 +7,7 @@ import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
+import com.hpms.service.encounter.AddendumOutcome;
 import com.hpms.service.encounter.EncounterAddendumService;
 import com.hpms.service.encounter.EncounterSignOffService;
 import com.hpms.support.ControllerSliceTest;
@@ -37,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EncounterControllerTest {
 
     private static final String ENCOUNTER = "PK-26-0001";
+    private static final String KEY = "4f0c9a52-8d1e-4b0a-9a57-1c2d3e4f5a6b";
     private static final SignedEncounterResponse SIGNED = new SignedEncounterResponse(ENCOUNTER, "COMPLETED", true,
             "Uống thuốc đủ liều", Instant.parse("2026-11-14T03:00:00Z"), "NV-26-0001");
     private static final AddendumResponse ADDENDUM = new AddendumResponse("ADD-26-0001", ENCOUNTER,
@@ -82,17 +84,42 @@ class EncounterControllerTest {
     @Test
     @DisplayName("Adding an addendum should answer 201 with the new addendum")
     void addAddendum() throws Exception {
-        when(addendumService.add(any(), any(), any())).thenReturn(ADDENDUM);
+        when(addendumService.add(any(), any(), any(), any())).thenReturn(new AddendumOutcome(ADDENDUM, false));
 
         mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/addenda").with(TestTokens.access(Role.DOCTOR))
-                        .contentType(MediaType.APPLICATION_JSON).content(ADDENDUM_BODY))
+                        .header("Idempotency-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(ADDENDUM_BODY))
                 .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.addendumId").value("ADD-26-0001"))
                 .andExpect(jsonPath("$.data.locked").value(true));
 
         verify(addendumService).add(ENCOUNTER,
-                new AddendumRequest("Bổ sung kết quả đo huyết áp", "Ghi nhầm chỉ số"), TestTokens.USER_ID);
+                new AddendumRequest("Bổ sung kết quả đo huyết áp", "Ghi nhầm chỉ số"), KEY, TestTokens.USER_ID);
+    }
+
+    @Test
+    @DisplayName("A retried addendum should answer 200 with the first one and the replay header")
+    void replayedAddendum() throws Exception {
+        when(addendumService.add(any(), any(), any(), any())).thenReturn(new AddendumOutcome(ADDENDUM, true));
+
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/addenda").with(TestTokens.access(Role.DOCTOR))
+                        .header("Idempotency-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(ADDENDUM_BODY))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.addendumId").value("ADD-26-0001"));
+    }
+
+    @Test
+    @DisplayName("A missing key should reach the service as null, which answers CLI_011")
+    void missingKeyIsAnsweredByTheService() throws Exception {
+        when(addendumService.add(any(), any(), any(), any()))
+                .thenThrow(new AppException(ClinicalErrorCode.IDEMPOTENCY_KEY_INVALID));
+
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/addenda").with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(ADDENDUM_BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CLI_011"));
     }
 
     @Test
@@ -107,7 +134,7 @@ class EncounterControllerTest {
         };
         for (String body : bodies) {
             mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/addenda").with(TestTokens.access(Role.DOCTOR))
-                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                            .header("Idempotency-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.success").value(false));
         }
