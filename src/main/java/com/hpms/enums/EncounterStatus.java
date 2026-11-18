@@ -1,18 +1,42 @@
 package com.hpms.enums;
 
+import java.util.Arrays;
+import java.util.Optional;
 import java.util.Set;
 
 /**
  * Lifecycle of an outpatient encounter (PhieuKham). The enum name is the value stored in
  * {@code clinical_encounter.status}.
  *
- * <pre>WAITING (DangCho) -> IN_PROGRESS (DangKham) -> AWAITING_LAB (ChoKetQuaCLS) -> COMPLETED (HoanTat)</pre>
+ * <pre>
+ * WAITING (ChoKham) -> IN_PROGRESS (DangKham) <-> AWAITING_LAB (ChoKetQuaCLS)
+ *                       IN_PROGRESS -> COMPLETED (HoanTat)
+ * </pre>
+ * as in the PhieuKham state machine diagram. After lab results the doctor is back in {@code IN_PROGRESS}, so
+ * {@code COMPLETED} is reached from there only. {@link #canMoveTo} is the one copy of these rules in the code; the
+ * database enforces the same with a trigger. The 24-hour auto-lock (REQ-EXAM-06) is the one other way to
+ * {@code COMPLETED} and is handled by that job, not by this table.
  */
 public enum EncounterStatus {
     WAITING,
     IN_PROGRESS,
     AWAITING_LAB,
     COMPLETED;
+
+    /** @return {@code true} when the state machine allows moving from this status to {@code next} */
+    public boolean canMoveTo(EncounterStatus next) {
+        return switch (this) {
+            case WAITING -> next == IN_PROGRESS;
+            case IN_PROGRESS -> next == AWAITING_LAB || next == COMPLETED;
+            case AWAITING_LAB -> next == IN_PROGRESS;
+            case COMPLETED -> false;
+        };
+    }
+
+    /** @return the status named {@code value}, empty when it is none of them */
+    public static Optional<EncounterStatus> of(String value) {
+        return Arrays.stream(values()).filter(status -> status.is(value)).findFirst();
+    }
 
     /** @return {@code true} when {@code value} is exactly the name of this status */
     public boolean is(String value) {
