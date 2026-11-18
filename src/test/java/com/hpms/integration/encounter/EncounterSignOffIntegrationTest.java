@@ -297,10 +297,266 @@ class EncounterSignOffIntegrationTest extends AbstractIntegrationTest {
     }
 
     // ------------------------------------------------------------------
+    // Idempotent addenda
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Retrying an addendum with the same key should return the first one and add no second")
+    void retryDoesNotDuplicate() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isOk());
+        String key = UUID.randomUUID().toString();
+
+        addAddendum(doctor, encounterId, ADDENDUM, key).andExpect(status().isCreated());
+        addAddendum(doctor, encounterId, ADDENDUM, key)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.addendumId").value(addendumRepository.findAll().get(0).getAddendumId()));
+
+        assertThat(addendumRepository.count()).isEqualTo(1);
+        assertThat(audits("ADD", addendumRepository.findAll().get(0).getAddendumId())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Two identical requests arriving at the same moment should still make exactly one addendum")
+    void simultaneousDuplicatesMakeOne() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isOk());
+        String key = UUID.randomUUID().toString();
+
+        List<Integer> statuses = inParallel(2, () -> addAddendum(doctor, encounterId, ADDENDUM, key)
+                .andReturn().getResponse().getStatus());
+
+        assertThat(statuses).containsExactlyInAnyOrder(201, 200);
+        assertThat(addendumRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("The same key with different content should be refused with 422, and a new key adds a second addendum")
+    void keyReuseAndNewKey() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isOk());
+        String key = UUID.randomUUID().toString();
+        addAddendum(doctor, encounterId, ADDENDUM, key).andExpect(status().isCreated());
+
+        addAddendum(doctor, encounterId,
+                "{\"content\":\"Một nội dung hoàn toàn khác\",\"reason\":\"Lý do khác\"}", key)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("CLI_012"));
+        addAddendum(doctor, encounterId, ADDENDUM, UUID.randomUUID().toString()).andExpect(status().isCreated());
+
+        assertThat(addendumRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("A request without a usable key should be 400 CLI_011")
+    void missingKey() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/addenda")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(ADDENDUM))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CLI_011"));
+        addAddendum(doctor, encounterId, ADDENDUM, "short").andExpect(status().isBadRequest());
+
+        assertThat(addendumRepository.count()).isZero();
+    }
+
+    // ------------------------------------------------------------------
+    // State machine (HPMS-7. State Machine Diagram, PhieuKham)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("An encounter awaiting lab results should not be signed off until the doctor is back in progress")
+    void cannotSignFromAwaitingLab() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "AWAITING_LAB", true);
+
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isConflict());
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getIsLocked()).isFalse();
+
+        jdbc.update("UPDATE clinical_encounter SET status = 'IN_PROGRESS' WHERE encounter_id = ?", encounterId);
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A waiting encounter cannot be signed off")
+    void cannotSignFromWaiting() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "WAITING", true);
+
+        signOff(doctor, encounterId, CONCLUSION).andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("The database should allow only the transitions of the state machine")
+    void transitionsFollowTheDiagram() {
+        Doctor doctor = doctor();
+        String waiting = newEncounter(newPatient(), doctor, "WAITING", true);
+        String inProgress = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        String awaitingLab = newEncounter(newPatient(), doctor, "AWAITING_LAB", true);
+
+        assertRefused(() -> setStatus(waiting, "COMPLETED"));
+        assertRefused(() -> setStatus(waiting, "AWAITING_LAB"));
+        assertRefused(() -> setStatus(inProgress, "WAITING"));
+        assertRefused(() -> setStatus(awaitingLab, "WAITING"));
+        assertRefused(() -> jdbc.update("UPDATE clinical_encounter SET status = 'COMPLETED', is_locked = TRUE, "
+                + "completion_time = now(), locked_at = now() WHERE encounter_id = ?", awaitingLab));
+
+        setStatus(waiting, "IN_PROGRESS");
+        setStatus(inProgress, "AWAITING_LAB");
+        setStatus(awaitingLab, "IN_PROGRESS");
+        assertThat(encounterRepository.findById(waiting).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
+    }
+
+    @Test
+    @DisplayName("Only the 24-hour auto-lock may complete an encounter from an open state other than IN_PROGRESS")
+    void autoLockMayCompleteFromAnyOpenState() {
+        Doctor doctor = doctor();
+        String waiting = newEncounter(newPatient(), doctor, "WAITING", false);
+
+        int updated = jdbc.update("UPDATE clinical_encounter SET status = 'COMPLETED', is_locked = TRUE, "
+                + "completion_time = now(), locked_at = now(), closure_note = 'AUTO_LOCKED_24H_INACTIVITY' "
+                + "WHERE encounter_id = ?", waiting);
+
+        assertThat(updated).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("The lock flag should always mirror the status, and a completed encounter should carry its stamps")
+    void lockFlagMirrorsStatus() {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+
+        assertRefused(() -> jdbc.update("UPDATE clinical_encounter SET is_locked = TRUE WHERE encounter_id = ?",
+                encounterId));
+        assertRefused(() -> jdbc.update(
+                "UPDATE clinical_encounter SET status = 'COMPLETED', is_locked = TRUE WHERE encounter_id = ?",
+                encounterId));
+        assertRefused(() -> jdbc.update("UPDATE clinical_encounter SET status = 'COMPLETED', is_locked = FALSE, "
+                + "completion_time = now(), locked_at = now() WHERE encounter_id = ?", encounterId));
+    }
+
+    @Test
+    @DisplayName("Nothing can be added to a locked encounter except an addendum, and an addendum needs the lock")
+    void insertsFollowTheLock() throws Exception {
+        Doctor doctor = doctor();
+        String open = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        String locked = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        signOff(doctor, locked, CONCLUSION).andExpect(status().isOk());
+
+        assertRefused(() -> inTransaction(() -> {
+            entityManager.persist(Prescription.builder().prescriptionId("rx_" + UUID.randomUUID())
+                    .encounter(entityManager.getReference(ClinicalEncounter.class, locked))
+                    .doctor(entityManager.getReference(MedicalStaff.class, doctor.staff().getStaffId())).build());
+            return null;
+        }));
+        assertRefused(() -> inTransaction(() -> {
+            entityManager.persist(ParaclinicalOrder.builder().orderId("ord_" + UUID.randomUUID())
+                    .encounter(entityManager.getReference(ClinicalEncounter.class, locked)).build());
+            return null;
+        }));
+        assertRefused(() -> jdbc.update("INSERT INTO clinical_addendum (addendum_id, encounter_id, addendum_content, "
+                + "reason_for_addendum, created_by_doctor_id) VALUES (?, ?, 'nội dung đủ dài', 'lý do', ?)",
+                "ADD-99-0001", open, doctor.staff().getStaffId()));
+    }
+
+    @Test
+    @DisplayName("Two sign-offs of the same encounter at once should give one 200 and one 409")
+    void simultaneousSignOffs() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+
+        List<Integer> statuses = inParallel(2, () -> signOff(doctor, encounterId, CONCLUSION)
+                .andReturn().getResponse().getStatus());
+
+        assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+        assertThat(audits("LOCK", encounterId)).filteredOn(entry -> "SUCCESS".equals(entry.getOutcome())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("A draft prescription added while the sign-off waits for its lock should still block the sign-off")
+    void draftAddedDuringSignOffIsNotMissed() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        java.util.concurrent.CountDownLatch holding = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+
+        // a prescription insert is in progress: it holds the encounter row FOR SHARE until it commits
+        java.util.concurrent.CompletableFuture<Void> insert = java.util.concurrent.CompletableFuture.runAsync(() ->
+                inTransaction(() -> {
+                    entityManager.persist(Prescription.builder().prescriptionId("rx_" + UUID.randomUUID())
+                            .encounter(entityManager.getReference(ClinicalEncounter.class, encounterId))
+                            .doctor(entityManager.getReference(MedicalStaff.class, doctor.staff().getStaffId()))
+                            .status("DRAFT").build());
+                    entityManager.flush();
+                    holding.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return null;
+                }));
+        assertThat(holding.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+        // the sign-off starts now: it waits for the insert, then must see the draft
+        java.util.concurrent.CompletableFuture<Integer> sign = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return signOff(doctor, encounterId, CONCLUSION).andReturn().getResponse().getStatus();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Thread.sleep(500);
+        release.countDown();
+        insert.get(10, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(sign.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(409);
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getIsLocked()).isFalse();
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
     private record Doctor(UserAccount user, MedicalStaff staff, String token) {
+    }
+
+    private void setStatus(String encounterId, String status) {
+        jdbc.update("UPDATE clinical_encounter SET status = ? WHERE encounter_id = ?", status, encounterId);
+    }
+
+    /** Runs {@code count} copies of the call at the same moment and returns what each returned. */
+    private static <T> List<T> inParallel(int count, java.util.concurrent.Callable<T> call) throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(count);
+        try {
+            java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(count);
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<T>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return call.call();
+                }));
+            }
+            ready.await();
+            go.countDown();
+            List<T> results = new java.util.ArrayList<>();
+            for (java.util.concurrent.Future<T> future : futures) {
+                results.add(future.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private static void assertRefused(org.assertj.core.api.ThrowableAssert.ThrowingCallable change) {
@@ -315,8 +571,13 @@ class EncounterSignOffIntegrationTest extends AbstractIntegrationTest {
     }
 
     private ResultActions addAddendum(Doctor doctor, String encounterId, String body) throws Exception {
+        return addAddendum(doctor, encounterId, body, UUID.randomUUID().toString());
+    }
+
+    private ResultActions addAddendum(Doctor doctor, String encounterId, String body, String key) throws Exception {
         return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/addenda")
                 .header("Authorization", "Bearer " + doctor.token())
+                .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
     }
