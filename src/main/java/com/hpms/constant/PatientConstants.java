@@ -33,4 +33,7 @@ public final class PatientConstants {
 
     /** Authorisation expression for intake routes; the role name is {@code Role.RECEPTIONIST}. */
     public static final String RECEPTIONIST_ONLY = "hasRole('RECEPTIONIST')";
+
+    /** Authorisation expression for the patient portal; the role name is {@code Role.PATIENT}. */
+    public static final String PATIENT_ONLY = "hasRole('PATIENT')";
 }

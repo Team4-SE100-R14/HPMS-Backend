@@ -151,6 +151,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | SEARCH_CRITERIA_INVALID | PAT_010 | Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh (HTTP 400) |
 | REGISTRATION_BUSY | PAT_011 | Hệ thống đang bận do nhiều lượt đăng ký cùng lúc. Vui lòng thử lại sau ít phút (HTTP 503; đã thử 3 lần) |
 | INVALID_BLOOD_TYPE | PAT_012 | Nhóm máu không hợp lệ (dự kiến, chưa có trong code) |
+| HEALTH_RECORD_ACCESS_FORBIDDEN | PAT_013 | Bạn không có quyền xem hồ sơ sức khỏe ngoài tài khoản đã đăng ký (HTTP 403; cổng bệnh nhân, mã bệnh nhân khác với tài khoản đăng nhập) |
+| PATIENT_ACCOUNT_NOT_LINKED | PAT_014 | Tài khoản chưa được liên kết với hồ sơ bệnh nhân. Vui lòng liên hệ bệnh viện (HTTP 404) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

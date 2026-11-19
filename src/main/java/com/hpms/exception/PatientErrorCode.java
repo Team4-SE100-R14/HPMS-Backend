@@ -23,7 +23,11 @@ public enum PatientErrorCode implements BaseErrorCode {
     PII_VALUE_NOT_SET("PAT_007", "Bệnh nhân chưa có giá trị cho thông tin này", HttpStatus.NOT_FOUND),
     PII_DECRYPTION_FAILED("PAT_008",
             "Không thể hiển thị thông tin lúc này. Vui lòng thử lại sau hoặc liên hệ Quản trị viên.",
-            HttpStatus.INTERNAL_SERVER_ERROR);
+            HttpStatus.INTERNAL_SERVER_ERROR),
+    HEALTH_RECORD_ACCESS_FORBIDDEN("PAT_013",
+            "Bạn không có quyền xem hồ sơ sức khỏe ngoài tài khoản đã đăng ký.", HttpStatus.FORBIDDEN),
+    PATIENT_ACCOUNT_NOT_LINKED("PAT_014",
+            "Tài khoản chưa được liên kết với hồ sơ bệnh nhân. Vui lòng liên hệ bệnh viện.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;
