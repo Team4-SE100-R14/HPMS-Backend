@@ -144,7 +144,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Sổ sức khỏe đã được khởi tạo cho bệnh nhân này |
 | HEALTH_BOOKLET_LOCKED | PAT_005 | Sổ sức khỏe đã được lưu trữ hoặc bị khóa, không thể chỉnh sửa |
 | PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; mọi lần từ chối đều được ghi nhật ký) |
-| PII_VALUE_NOT_SET | PAT_007 | Bệnh nhân chưa có giá trị cho thông tin này (HTTP 404; cũng trả khi mở xem đầy đủ dữ liệu của bệnh nhân tạm của Code Red chưa được bổ sung danh tính) |
+| PII_VALUE_NOT_SET | PAT_007 | Bệnh nhân chưa có giá trị cho thông tin này (HTTP 404) |
 | PII_DECRYPTION_FAILED | PAT_008 | Không thể hiển thị thông tin lúc này. Vui lòng thử lại sau hoặc liên hệ Quản trị viên (HTTP 500; cố ý để chung chung, nguyên nhân chỉ có trong log máy chủ và nhật ký kiểm toán) |
 | INSURANCE_NUMBER_ALREADY_EXISTS | PAT_009 | Số thẻ BHYT đã được sử dụng cho bệnh nhân khác (HTTP 409) |
 | SEARCH_CRITERIA_INVALID | PAT_010 | Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh (HTTP 400) |
@@ -160,10 +160,6 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | QUEUE_DEPARTMENT_UNAVAILABLE | ENC_003 | Khoa tiếp nhận hiện không khả dụng. Vui lòng liên hệ Quản trị viên (HTTP 503; khoa Cấp cứu hoặc Ngoại trú thiếu hoặc đã ngừng hoạt động) |
 | QUEUE_BUSY | ENC_004 | Hệ thống đang bận do nhiều lượt tiếp nhận cùng lúc. Vui lòng thử lại sau ít phút (HTTP 503; đã thử 3 lần) |
 | QUEUE_DEPARTMENT_FORBIDDEN | ENC_005 | Bạn không có quyền xem hàng đợi của khoa này (HTTP 403; điều dưỡng và bác sĩ chỉ xem hàng đợi của khoa mình) |
-| CODE_RED_RATE_LIMITED | ENC_006 | Bạn đã kích hoạt Code Red quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút (HTTP 429; tối đa 5 lần mỗi 10 phút cho mỗi người dùng) |
-| IDENTITY_ALREADY_COMPLETED | ENC_007 | Danh tính của bệnh nhân này đã được bổ sung trước đó (HTTP 409) |
-| CODE_RED_VISIT_NOT_FOUND | ENC_008 | Không tìm thấy lượt khám Code Red (HTTP 404) |
-| CODE_RED_FORBIDDEN | ENC_009 | Chỉ nhân viên tiếp đón hoặc điều dưỡng khoa Cấp cứu mới được kích hoạt Code Red (HTTP 403) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

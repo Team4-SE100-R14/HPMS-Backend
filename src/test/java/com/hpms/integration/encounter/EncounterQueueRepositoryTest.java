@@ -8,13 +8,9 @@ import com.hpms.entity.patient.Patient;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.EncounterQueueRow;
-import com.hpms.repository.consultation.CodeRedReminderRepository.DueIdentity;
-import com.hpms.repository.consultation.impl.JdbcCodeRedReminderRepository;
-import com.hpms.repository.consultation.UnidentifiedCodeRedRow;
 import com.hpms.repository.consultation.impl.JdbcQueueCounterRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
-import com.hpms.repository.patient.PatientSearchRow;
 import com.hpms.service.security.pii.PiiCipher;
 import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import com.hpms.support.TestContainers;
@@ -284,144 +280,5 @@ class EncounterQueueRepositoryTest {
             pool.shutdownNow();
             jdbc.update("DELETE FROM queue_counter WHERE queue_date = ?", java.sql.Date.valueOf(day));
         }
-    }
-
-    // ---------------- code red ----------------
-
-    @Test
-    @DisplayName("A Code Red visit comes first, ahead of an emergency that arrived earlier, and a temporary patient is flagged")
-    void aCodeRedVisitComesFirst() {
-        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
-        Instant at = Instant.parse("2026-11-17T01:00:00Z");
-        visit("PK-C-1", patient("BN-C-1", "Cấp cứu 1"), emergency, "EMERGENCY", 1, 1, DAY, "WAITING", at);
-        visit("PK-C-2", patient("BN-C-2", "Cấp cứu 2"), emergency, "EMERGENCY", 1, 2, DAY, "WAITING", at);
-        Patient unknown = patient("BN-C-3", "CODE RED - 0003");
-        unknown.setIsTemporary(true);
-        ClinicalEncounter codeRed = visit("PK-C-3", unknown, emergency, "EMERGENCY", 1, 3, DAY, "WAITING", at);
-        codeRed.setIsCodeRed(true);
-        encounters.flush();
-
-        Page<EncounterQueueRow> queue = encounters.findQueue(Set.of("DEP_EMERGENCY"), "WAITING", PageRequest.of(0, 20));
-
-        assertThat(queue.getContent()).extracting(EncounterQueueRow::encounterId)
-                .containsExactly("PK-C-3", "PK-C-1", "PK-C-2");
-        assertThat(queue.getContent().get(0).codeRed()).isTrue();
-        assertThat(queue.getContent().get(0).patientTemporary()).isTrue();
-        assertThat(queue.getContent().get(1).codeRed()).isFalse();
-        assertThat(queue.getContent().get(1).patientTemporary()).isFalse();
-    }
-
-    @Test
-    @DisplayName("The Code Red visits still waiting for an identity are listed oldest first; identified and ordinary ones are not")
-    void unidentifiedCodeRedVisitsAreListedOldestFirst() {
-        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
-        Instant older = Instant.parse("2026-11-17T01:00:00Z");
-        Instant newer = Instant.parse("2026-11-17T02:00:00Z");
-        Patient first = patient("BN-U-1", "CODE RED - 0001");
-        first.setIsTemporary(true);
-        Patient second = patient("BN-U-2", "CODE RED - 0002");
-        second.setIsTemporary(true);
-        Patient identified = patient("BN-U-3", "Nguyễn Văn An");
-        visit("PK-U-1", first, emergency, "EMERGENCY", 1, 1, DAY, "WAITING", newer).setIsCodeRed(true);
-        visit("PK-U-2", second, emergency, "EMERGENCY", 1, 2, DAY, "WAITING", older).setIsCodeRed(true);
-        visit("PK-U-3", identified, emergency, "EMERGENCY", 1, 3, DAY, "COMPLETED", older).setIsCodeRed(true);
-        visit("PK-U-4", patient("BN-U-4", "Bệnh nhân thường"), emergency, "EMERGENCY", 1, 4, DAY, "WAITING", older);
-        encounters.flush();
-
-        Page<UnidentifiedCodeRedRow> unidentified = encounters.findUnidentifiedCodeRed(PageRequest.of(0, 20));
-
-        assertThat(unidentified.getContent()).extracting(UnidentifiedCodeRedRow::encounterId)
-                .containsExactly("PK-U-2", "PK-U-1");
-        assertThat(unidentified.getContent().get(0)).satisfies(row -> {
-            assertThat(row.patientId()).isEqualTo("BN-U-2");
-            assertThat(row.temporaryName()).isEqualTo("CODE RED - 0002");
-            assertThat(row.patientCondition()).isEqualTo("Sốt cao");
-            assertThat(row.createdAt()).isEqualTo(older);
-        });
-        assertThat(unidentified.getTotalElements()).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("Only a Code Red visit can be fetched to enter an identity")
-    void findsOnlyCodeRedVisitsForUpdate() {
-        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
-        Instant at = Instant.parse("2026-11-17T01:00:00Z");
-        visit("PK-F-1", patient("BN-F-1", "CODE RED - 0001"), emergency, "EMERGENCY", 1, 1, DAY, "WAITING", at)
-                .setIsCodeRed(true);
-        visit("PK-F-2", patient("BN-F-2", "Bệnh nhân thường"), emergency, "EMERGENCY", 1, 2, DAY, "WAITING", at);
-        encounters.flush();
-
-        assertThat(encounters.findCodeRedForUpdate("PK-F-1")).isPresent();
-        assertThat(encounters.findCodeRedForUpdate("PK-F-2")).isEmpty();
-        assertThat(encounters.findCodeRedForUpdate("PK-F-9")).isEmpty();
-    }
-
-    @Test
-    @DisplayName("A temporary patient is found by none of the three lookups, an ordinary one is")
-    void temporaryPatientsAreNotSearchable() {
-        LocalDate birth = LocalDate.of(1900, 1, 1);
-        patients.save(Patient.builder().patientId("BN-S-1").fullName("CODE RED - 0001").dateOfBirth(birth)
-                .gender("OTHER").phoneNumber("enc").phoneNumberHash("phone-hash").citizenIdHash("citizen-hash")
-                .emergencyContactName("B").emergencyContactPhone("enc").isTemporary(true).build());
-        patients.save(Patient.builder().patientId("BN-S-2").fullName("CODE RED - 0002").dateOfBirth(birth)
-                .gender("OTHER").phoneNumber("enc").phoneNumberHash("phone-hash").citizenIdHash("citizen-hash2")
-                .emergencyContactName("B").emergencyContactPhone("enc").build());
-        patients.flush();
-
-        assertThat(patients.searchByNameAndBirthDate("%code red%", birth, PageRequest.of(0, 20)))
-                .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
-        assertThat(patients.searchByPhoneNumberHash("phone-hash", PageRequest.of(0, 20)))
-                .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
-        assertThat(patients.searchByCitizenIdHash("citizen-hash", PageRequest.of(0, 20))).isEmpty();
-        assertThat(patients.searchByCitizenIdHash("citizen-hash2", PageRequest.of(0, 20)))
-                .extracting(PatientSearchRow::patientId).containsExactly("BN-S-2");
-    }
-
-    @Test
-    @DisplayName("The reminder picks a Code Red visit once: later, identified and ordinary visits are left alone")
-    void claimsAVisitForAReminderOnce() {
-        Department emergency = department("DEP_EMERGENCY", "Khoa Cấp cứu");
-        Instant now = Instant.parse("2026-11-17T08:00:00Z");
-        Patient due = patient("BN-R-1", "CODE RED - 26-0001");
-        due.setIsTemporary(true);
-        Patient later = patient("BN-R-2", "CODE RED - 26-0002");
-        later.setIsTemporary(true);
-        Patient identified = patient("BN-R-3", "Nguyễn Văn An");
-        visit("PK-R-1", due, emergency, "EMERGENCY", 1, 1, DAY, "WAITING", now.minusSeconds(40_000)).setIsCodeRed(true);
-        visit("PK-R-2", later, emergency, "EMERGENCY", 1, 2, DAY, "WAITING", now.minusSeconds(600)).setIsCodeRed(true);
-        visit("PK-R-3", identified, emergency, "EMERGENCY", 1, 3, DAY, "WAITING", now.minusSeconds(40_000))
-                .setIsCodeRed(true);
-        visit("PK-R-4", patient("BN-R-4", "Bệnh nhân thường"), emergency, "EMERGENCY", 1, 4, DAY, "WAITING",
-                now.minusSeconds(40_000));
-        encounters.flush();
-        JdbcCodeRedReminderRepository reminders = new JdbcCodeRedReminderRepository(jdbc);
-        Instant startedBefore = now.minusSeconds(39_600);
-
-        List<DueIdentity> first = reminders.claimDue(startedBefore, now);
-        List<DueIdentity> second = reminders.claimDue(startedBefore, now);
-
-        assertThat(first).extracting(DueIdentity::encounterId).containsExactly("PK-R-1");
-        assertThat(first.get(0).patientId()).isEqualTo("BN-R-1");
-        assertThat(first.get(0).temporaryName()).isEqualTo("CODE RED - 26-0001");
-        assertThat(first.get(0).startedAt()).isEqualTo(now.minusSeconds(40_000));
-        assertThat(second).isEmpty();
-        assertThat(jdbc.queryForObject("SELECT identity_reminded_at FROM clinical_encounter WHERE encounter_id = 'PK-R-1'",
-                java.sql.Timestamp.class).toInstant()).isEqualTo(now);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM clinical_encounter WHERE identity_reminded_at IS NOT NULL",
-                Integer.class)).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("The detail of a patient says whether the patient is temporary")
-    void theDetailCarriesTheTemporaryFlag() {
-        Patient temporary = patient("BN-D-1", "CODE RED - 26-0001");
-        temporary.setIsTemporary(true);
-        patient("BN-D-2", "Nguyễn Văn An");
-        patients.flush();
-
-        assertThat(patients.findDetailByPatientId("BN-D-1")).get()
-                .satisfies(row -> assertThat(row.temporary()).isTrue());
-        assertThat(patients.findDetailByPatientId("BN-D-2")).get()
-                .satisfies(row -> assertThat(row.temporary()).isFalse());
     }
 }

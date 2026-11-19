@@ -151,7 +151,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
         QueueItemResponse item = new QueueItemResponse(encounterId, patient.getPatientId(), patient.getFullName(),
                 Period.between(patient.getDateOfBirth(), day).getYears(), patient.getGender(),
                 request.chiefComplaint(), acuity.priorityLevel(), queueNumber, day, department.getDepartmentCode(),
-                EncounterStatus.WAITING.name(), now, false);
+                EncounterStatus.WAITING.name(), now);
         return new Registered(item, department.getDepartmentName(), acuity.name());
     }
 

@@ -2,9 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AuthConstants;
 import com.hpms.constant.EncounterConstants;
-import com.hpms.dto.response.encounter.IdentityDueResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
-import com.hpms.enums.Role;
 import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.encounter.QueueEventBuffer;
@@ -84,7 +82,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
 
         SseEmitter emitter = createEmitter(lifetime.toMillis());
-        Subscriber subscriber = new Subscriber(emitter, visible, viewer.role());
+        Subscriber subscriber = new Subscriber(emitter, visible);
         emitter.onCompletion(() -> subscribers.remove(subscriber));
         emitter.onTimeout(() -> {
             subscribers.remove(subscriber);
@@ -140,26 +138,10 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
     }
 
-    /**
-     * Only receptionists and nurses are reminded, and only those who may read the emergency queue; the reminder is
-     * not buffered, so there is no id and nothing to replay.
-     */
-    @Override
-    public void identityDue(IdentityDueResponse reminder) {
-        for (Subscriber subscriber : subscribers) {
-            boolean mayAct = Role.RECEPTIONIST.is(subscriber.role()) || Role.NURSE.is(subscriber.role());
-            if (mayAct && subscriber.departments().contains(EncounterConstants.DEPARTMENT_EMERGENCY)) {
-                send(subscriber, SseEmitter.event().name(EncounterConstants.IDENTITY_DUE_STREAM_EVENT_NAME)
-                        .data(reminder, MediaType.APPLICATION_JSON));
-            }
-        }
-    }
-
     private static SseEmitter.SseEventBuilder eventOf(QueueStreamEvent streamEvent) {
         return SseEmitter.event()
                 .id(String.valueOf(streamEvent.id()))
-                .name(streamEvent.event().codeRed()
-                        ? EncounterConstants.CODE_RED_STREAM_EVENT_NAME : EncounterConstants.STREAM_EVENT_NAME)
+                .name(EncounterConstants.STREAM_EVENT_NAME)
                 .data(streamEvent.event(), MediaType.APPLICATION_JSON);
     }
 
@@ -184,6 +166,6 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
     }
 
-    private record Subscriber(SseEmitter emitter, Set<String> departments, String role) {
+    private record Subscriber(SseEmitter emitter, Set<String> departments) {
     }
 }

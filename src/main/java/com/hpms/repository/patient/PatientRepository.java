@@ -28,18 +28,12 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
             + "p.citizenId, p.phoneNumber, p.registrationDate) "
             + "from Patient p left join HealthRecord h on h.patient = p ";
 
-    /**
-     * The three lookups below leave out a temporary patient (created by Code Red, not identified yet): its name,
-     * birth date and phone number are placeholders, so a match would be an accident.
-     */
-
     /** Lookup by the blind index of the citizen ID (see {@code PiiBlindIndex}). */
-    @Query(SEARCH_SELECT + "where p.citizenIdHash = :hash and p.isTemporary = false order by p.patientId")
+    @Query(SEARCH_SELECT + "where p.citizenIdHash = :hash order by p.patientId")
     List<PatientSearchRow> searchByCitizenIdHash(@Param("hash") String hash, Pageable limit);
 
     /** Lookup by the blind index of the phone number; a number may be shared, so several rows are possible. */
-    @Query(SEARCH_SELECT + "where p.phoneNumberHash = :hash and p.isTemporary = false "
-            + "order by p.fullName, p.patientId")
+    @Query(SEARCH_SELECT + "where p.phoneNumberHash = :hash order by p.fullName, p.patientId")
     List<PatientSearchRow> searchByPhoneNumberHash(@Param("hash") String hash, Pageable limit);
 
     /**
@@ -47,7 +41,7 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
      * {@code LIKE} pattern over {@code VietnameseText.toSearchForm}, whose wildcards typed by the user were
      * escaped with {@code !}.
      */
-    @Query(SEARCH_SELECT + "where p.dateOfBirth = :dateOfBirth and p.isTemporary = false "
+    @Query(SEARCH_SELECT + "where p.dateOfBirth = :dateOfBirth "
             + "and p.fullNameSearch like :namePattern escape '!' order by p.fullName, p.patientId")
     List<PatientSearchRow> searchByNameAndBirthDate(@Param("namePattern") String namePattern,
                                                     @Param("dateOfBirth") LocalDate dateOfBirth,
@@ -56,7 +50,7 @@ public interface PatientRepository extends JpaRepository<Patient, String> {
     /** Display data of one patient for the detail view; empty when the code is unknown. */
     @Query("select new com.hpms.repository.patient.PatientDetailRow("
             + "p.patientId, h.recordId, p.fullName, p.dateOfBirth, p.gender, p.citizenId, "
-            + "p.phoneNumber, p.emergencyContactName, p.emergencyContactPhone, p.registrationDate, p.isTemporary) "
+            + "p.phoneNumber, p.emergencyContactName, p.emergencyContactPhone, p.registrationDate) "
             + "from Patient p left join HealthRecord h on h.patient = p where p.patientId = :patientId")
     Optional<PatientDetailRow> findDetailByPatientId(@Param("patientId") String patientId);
 }

@@ -70,12 +70,6 @@ public class PatientPiiServiceImpl implements PatientPiiService {
             throw new AppException(PatientErrorCode.PATIENT_NOT_FOUND);
         }
 
-        // What is stored for a patient whose identity is not entered yet is a placeholder, not a value to reveal.
-        if (Boolean.TRUE.equals(patient.getIsTemporary())) {
-            auditor.recordFailure(actorUserId, patientId, attribute, PiiAccessFailureReason.VALUE_NOT_SET);
-            throw new AppException(PatientErrorCode.PII_VALUE_NOT_SET);
-        }
-
         String stored = storedValue(patient, attribute);
         if (stored == null || stored.isBlank()) {
             auditor.recordFailure(actorUserId, patientId, attribute, PiiAccessFailureReason.VALUE_NOT_SET);

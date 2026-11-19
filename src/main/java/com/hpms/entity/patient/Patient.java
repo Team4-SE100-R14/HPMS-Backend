@@ -75,11 +75,6 @@ public class Patient {
     @JoinColumn(name = "user_id")
     private UserAccount user;
 
-    /** Created for a Code Red visit: the name, date of birth and phone number are placeholders until completed. */
-    @Builder.Default
-    @Column(name = "is_temporary", nullable = false)
-    private Boolean isTemporary = false;
-
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -87,11 +82,6 @@ public class Patient {
     @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
-
-    /** The real identity has been entered; the patient is an ordinary one from now on. */
-    public void completeIdentity() {
-        this.isTemporary = false;
-    }
 
     @PrePersist
     @PreUpdate

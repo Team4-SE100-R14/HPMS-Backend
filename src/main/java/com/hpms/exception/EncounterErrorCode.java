@@ -19,16 +19,7 @@ public enum EncounterErrorCode implements BaseErrorCode {
             "Hệ thống đang bận do nhiều lượt tiếp nhận cùng lúc. Vui lòng thử lại sau ít phút.",
             HttpStatus.SERVICE_UNAVAILABLE),
     QUEUE_DEPARTMENT_FORBIDDEN("ENC_005",
-            "Bạn không có quyền xem hàng đợi của khoa này.", HttpStatus.FORBIDDEN),
-    CODE_RED_RATE_LIMITED("ENC_006",
-            "Bạn đã kích hoạt Code Red quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.",
-            HttpStatus.TOO_MANY_REQUESTS),
-    IDENTITY_ALREADY_COMPLETED("ENC_007",
-            "Danh tính của bệnh nhân này đã được bổ sung trước đó.", HttpStatus.CONFLICT),
-    CODE_RED_VISIT_NOT_FOUND("ENC_008",
-            "Không tìm thấy lượt khám Code Red.", HttpStatus.NOT_FOUND),
-    CODE_RED_FORBIDDEN("ENC_009",
-            "Chỉ nhân viên tiếp đón hoặc điều dưỡng khoa Cấp cứu mới được kích hoạt Code Red.", HttpStatus.FORBIDDEN);
+            "Bạn không có quyền xem hàng đợi của khoa này.", HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;

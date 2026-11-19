@@ -1,18 +1,11 @@
 package com.hpms.controller.encounter;
 
-import com.hpms.dto.request.encounter.CodeRedRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
-import com.hpms.dto.request.patient.RegisterPatientRequest;
-import com.hpms.dto.response.encounter.CodeRedResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
-import com.hpms.dto.response.encounter.UnidentifiedCodeRedResponse;
-import com.hpms.dto.response.patient.PatientSummaryResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.EncounterErrorCode;
-import com.hpms.service.encounter.CodeRedIdentityService;
-import com.hpms.service.encounter.CodeRedService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
@@ -37,14 +30,12 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -61,14 +52,12 @@ class EncounterControllerTest {
             Instant.parse("2026-11-16T02:00:00Z"), false);
     private static final QueueItemResponse ITEM = new QueueItemResponse("PK-26-0001", "BN-26-0001", "Nguyễn Văn An",
             41, "MALE", "Sốt cao", 2, 3, LocalDate.of(2026, 11, 16), "DEP_OUTPATIENT", "WAITING",
-            Instant.parse("2026-11-16T02:00:00Z"), false);
+            Instant.parse("2026-11-16T02:00:00Z"));
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private EncounterIntakeService intakeService;
     @MockitoBean private EncounterQueueService queueService;
     @MockitoBean private EncounterQueueStream queueStream;
-    @MockitoBean private CodeRedService codeRedService;
-    @MockitoBean private CodeRedIdentityService identityService;
 
     // ------------------------------------------------------------------
     // Reception
@@ -268,186 +257,5 @@ class EncounterControllerTest {
         }
         mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(status().isUnauthorized());
-    }
-
-    // ------------------------------------------------------------------
-    // Code Red
-    // ------------------------------------------------------------------
-
-    private static final String CODE_RED_BODY = "{\"patientCondition\":\"Ngưng tim, ngưng thở tối khẩn\"}";
-    private static final CodeRedResponse CODE_RED = new CodeRedResponse("PK-26-0103", "BN-26-0450", "CODE RED - 0450",
-            "Ngưng tim, ngưng thở tối khẩn", "DEP_EMERGENCY", 3, 1, "WAITING",
-            Instant.parse("2026-11-16T02:41:07Z"), false);
-
-    @Test
-    @DisplayName("A receptionist starts a Code Red visit: 201 with the temporary patient and the place in the queue")
-    void codeRed() throws Exception {
-        when(codeRedService.activate(any(CodeRedRequest.class), any(Caller.class))).thenReturn(CODE_RED);
-
-        mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
-                        .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
-                .andExpect(status().isCreated())
-                .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.message").value("Đã kích hoạt Code Red"))
-                .andExpect(jsonPath("$.data.encounterId").value("PK-26-0103"))
-                .andExpect(jsonPath("$.data.temporaryName").value("CODE RED - 0450"))
-                .andExpect(jsonPath("$.data.departmentCode").value("DEP_EMERGENCY"))
-                .andExpect(jsonPath("$.data.priorityLevel").value(1))
-                .andExpect(jsonPath("$.data.notifyFailed").value(false));
-
-        ArgumentCaptor<Caller> starter = ArgumentCaptor.forClass(Caller.class);
-        verify(codeRedService).activate(eq(new CodeRedRequest("Ngưng tim, ngưng thở tối khẩn")), starter.capture());
-        assertThat(starter.getValue().userId()).isEqualTo(TestTokens.USER_ID);
-        assertThat(starter.getValue().role()).isEqualTo("RECEPTIONIST");
-    }
-
-    @Test
-    @DisplayName("A nurse may start a Code Red visit; the service checks her department")
-    void codeRedByANurse() throws Exception {
-        when(codeRedService.activate(any(CodeRedRequest.class), any(Caller.class))).thenReturn(CODE_RED);
-
-        mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY"))
-                        .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
-                .andExpect(status().isCreated());
-
-        ArgumentCaptor<Caller> starter = ArgumentCaptor.forClass(Caller.class);
-        verify(codeRedService).activate(any(CodeRedRequest.class), starter.capture());
-        assertThat(starter.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
-    }
-
-    @Test
-    @DisplayName("A doctor, an admin, a patient and a technician cannot start a Code Red visit")
-    void codeRedIsForTheFrontLineOnly() throws Exception {
-        for (Role role : List.of(Role.DOCTOR, Role.ADMIN, Role.PATIENT, Role.PARACLINICAL_TECHNICIAN)) {
-            mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(role))
-                            .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
-                    .andExpect(status().isForbidden());
-        }
-        verifyNoInteractions(codeRedService);
-    }
-
-    @Test
-    @DisplayName("Without a token a Code Red visit cannot be started")
-    void codeRedNeedsAToken() throws Exception {
-        mockMvc.perform(post("/api/v1/encounters/code-red").contentType(MediaType.APPLICATION_JSON)
-                        .content(CODE_RED_BODY))
-                .andExpect(status().isUnauthorized());
-        verifyNoInteractions(codeRedService);
-    }
-
-    @Test
-    @DisplayName("The condition of the patient is required: a missing, empty or too short one never reaches the service")
-    void codeRedValidation() throws Exception {
-        for (String body : new String[]{"{}", "{\"patientCondition\":\"\"}", "{\"patientCondition\":\"  \"}",
-                "{\"patientCondition\":\"ab\"}"}) {
-            mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
-                            .contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isBadRequest());
-        }
-        verifyNoInteractions(codeRedService);
-    }
-
-    @Test
-    @DisplayName("Starting too many Code Red visits is refused with ENC_006 and 429")
-    void codeRedRateLimited() throws Exception {
-        when(codeRedService.activate(any(CodeRedRequest.class), any(Caller.class)))
-                .thenThrow(new AppException(EncounterErrorCode.CODE_RED_RATE_LIMITED));
-
-        mockMvc.perform(post("/api/v1/encounters/code-red").with(TestTokens.access(Role.RECEPTIONIST))
-                        .contentType(MediaType.APPLICATION_JSON).content(CODE_RED_BODY))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.errorCode").value("ENC_006"));
-    }
-
-    // ------------------------------------------------------------------
-    // After Code Red: who is still unknown, and entering the identity
-    // ------------------------------------------------------------------
-
-    private static final String IDENTITY_BODY = "{\"fullName\":\"Nguyễn Văn An\",\"dateOfBirth\":\"1985-08-15\","
-            + "\"gender\":\"MALE\",\"phoneNumber\":\"0901234567\",\"emergencyContactName\":\"Nguyễn Thị Bình\","
-            + "\"emergencyContactPhone\":\"0912345678\",\"citizenId\":\"079085012345\"}";
-
-    @Test
-    @DisplayName("The cases waiting for an identity are listed with their paging and nothing cacheable")
-    void unidentifiedList() throws Exception {
-        UnidentifiedCodeRedResponse item = new UnidentifiedCodeRedResponse("PK-26-0103", "BN-26-0450",
-                "CODE RED - 0450", 3, LocalDate.of(2026, 11, 16), "WAITING", "Ngưng tim",
-                Instant.parse("2026-11-16T02:41:07Z"), 5, Instant.parse("2026-11-16T14:41:07Z"), false);
-        when(identityService.listUnidentified(any(Caller.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
-
-        mockMvc.perform(get("/api/v1/encounters/code-red/unidentified").with(TestTokens.access(Role.RECEPTIONIST)))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.data[0].encounterId").value("PK-26-0103"))
-                .andExpect(jsonPath("$.data[0].temporaryName").value("CODE RED - 0450"))
-                .andExpect(jsonPath("$.data[0].waitingHours").value(5))
-                .andExpect(jsonPath("$.data[0].identityDueAt").value("2026-11-16T14:41:07Z"))
-                .andExpect(jsonPath("$.data[0].overdue").value(false))
-                .andExpect(jsonPath("$.pagination.totalElements").value(1));
-    }
-
-    @Test
-    @DisplayName("A nurse may read the list, a doctor, an admin and a patient get 403, and a bad page size is refused")
-    void unidentifiedListPermissionsAndPaging() throws Exception {
-        when(identityService.listUnidentified(any(Caller.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
-
-        mockMvc.perform(get("/api/v1/encounters/code-red/unidentified").with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY")))
-                .andExpect(status().isOk());
-        for (Role role : List.of(Role.DOCTOR, Role.ADMIN, Role.PATIENT)) {
-            mockMvc.perform(get("/api/v1/encounters/code-red/unidentified").with(TestTokens.access(role)))
-                    .andExpect(status().isForbidden());
-        }
-        mockMvc.perform(get("/api/v1/encounters/code-red/unidentified?size=101")
-                        .with(TestTokens.access(Role.RECEPTIONIST)))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    @DisplayName("A receptionist enters the identity of a Code Red patient: 200 with the masked summary")
-    void completeIdentity() throws Exception {
-        PatientSummaryResponse summary = new PatientSummaryResponse("BN-26-0450", "HSSK-26-0450", "Nguyễn Văn An",
-                LocalDate.of(1985, 8, 15), "MALE", "079******345", "090****567", LocalDate.of(2026, 11, 16));
-        when(identityService.completeIdentity(eq("PK-26-0103"), any(RegisterPatientRequest.class), eq(TestTokens.USER_ID)))
-                .thenReturn(summary);
-
-        mockMvc.perform(put("/api/v1/encounters/code-red/PK-26-0103/identity")
-                        .with(TestTokens.access(Role.RECEPTIONIST))
-                        .contentType(MediaType.APPLICATION_JSON).content(IDENTITY_BODY))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.message").value("Đã bổ sung danh tính bệnh nhân"))
-                .andExpect(jsonPath("$.data.patientId").value("BN-26-0450"))
-                .andExpect(jsonPath("$.data.fullName").value("Nguyễn Văn An"))
-                .andExpect(jsonPath("$.data.citizenIdMasked").value("079******345"));
-    }
-
-    @Test
-    @DisplayName("Only a receptionist enters an identity; an invalid one never reaches the service")
-    void completeIdentityPermissionsAndValidation() throws Exception {
-        for (Role role : List.of(Role.NURSE, Role.DOCTOR, Role.ADMIN, Role.PATIENT)) {
-            mockMvc.perform(put("/api/v1/encounters/code-red/PK-26-0103/identity").with(TestTokens.access(role))
-                            .contentType(MediaType.APPLICATION_JSON).content(IDENTITY_BODY))
-                    .andExpect(status().isForbidden());
-        }
-        mockMvc.perform(put("/api/v1/encounters/code-red/PK-26-0103/identity")
-                        .with(TestTokens.access(Role.RECEPTIONIST))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\"Nguyễn Văn An\"}"))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(identityService);
-    }
-
-    @Test
-    @DisplayName("An identity that was entered already is ENC_007 and 409")
-    void identityAlreadyCompleted() throws Exception {
-        when(identityService.completeIdentity(anyString(), any(RegisterPatientRequest.class), anyString()))
-                .thenThrow(new AppException(EncounterErrorCode.IDENTITY_ALREADY_COMPLETED));
-
-        mockMvc.perform(put("/api/v1/encounters/code-red/PK-26-0103/identity")
-                        .with(TestTokens.access(Role.RECEPTIONIST))
-                        .contentType(MediaType.APPLICATION_JSON).content(IDENTITY_BODY))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode").value("ENC_007"));
     }
 }

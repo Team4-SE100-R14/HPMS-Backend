@@ -24,7 +24,7 @@ class QueueEventBufferIntegrationTest extends AbstractIntegrationTest {
 
     private static QueueItemResponse event(String encounterId, String department) {
         return new QueueItemResponse(encounterId, "BN-26-0001", "Nguyễn Văn An", 41, "MALE", "Sốt cao", 1, 1,
-                LocalDate.of(2026, 11, 16), department, "WAITING", Instant.now(), false);
+                LocalDate.of(2026, 11, 16), department, "WAITING", Instant.now());
     }
 
     @Test

@@ -232,16 +232,4 @@ class PatientPiiServiceImplTest {
 
         assertThat(response.toString()).doesNotContain(CITIZEN_ID).contains("CITIZEN_ID");
     }
-
-    @ParameterizedTest
-    @EnumSource(value = PiiField.class, names = {"CITIZEN_ID", "PHONE_NUMBER", "EMERGENCY_CONTACT_PHONE"})
-    @DisplayName("A patient whose identity is not entered yet has nothing to reveal: PAT_007, audited as a missing value")
-    void aTemporaryPatientHasNothingToReveal(PiiField attribute) {
-        patient.setIsTemporary(true);
-
-        assertCode(() -> service.unmask("usr_rec", "RECEPTIONIST", "pat_1", attribute), "PAT_007");
-
-        verify(auditor).recordFailure("usr_rec", "pat_1", attribute, PiiAccessFailureReason.VALUE_NOT_SET);
-        verify(auditor, never()).recordSuccess(anyString(), anyString(), any(PiiField.class));
-    }
 }
