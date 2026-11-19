@@ -106,8 +106,8 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                     AuditJson.object().put("reason", "not_found").build());
             throw new AppException(PatientErrorCode.PATIENT_NOT_FOUND);
         }
-        PatientDetailResponse detail = new PatientDetailResponse(row.patientId(), row.healthRecordId(),
-                row.fullName(), row.dateOfBirth(), row.gender(),
+        PatientDetailResponse detail = row.temporary() ? temporaryDetail(row) : new PatientDetailResponse(
+                row.patientId(), row.healthRecordId(), row.fullName(), false, row.dateOfBirth(), row.gender(),
                 protector.maskedView(PiiField.CITIZEN_ID, row.citizenId()),
                 protector.maskedView(PiiField.PHONE_NUMBER, row.phoneNumber()),
                 row.emergencyContactName(),
@@ -115,6 +115,12 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                 row.registrationDate());
         detailCache.put(detail);
         return detail;
+    }
+
+    /** A patient still waiting for an identity: only what is real is shown. */
+    private static PatientDetailResponse temporaryDetail(PatientDetailRow row) {
+        return new PatientDetailResponse(row.patientId(), row.healthRecordId(), row.fullName(), true,
+                null, null, null, null, null, null, row.registrationDate());
     }
 
     private static PatientSearchCriterion criterionOf(String citizenId, String phoneNumber,

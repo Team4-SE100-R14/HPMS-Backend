@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 class RedisPatientDetailCacheTest {
 
     private static final PatientDetailResponse DETAIL = new PatientDetailResponse("BN-26-0001", "HSSK-26-0001",
-            "Nguyễn Văn A", LocalDate.of(1990, 5, 17), "MALE", "079xxxxxx123", "090xxxx567", "Lê Thị B",
+            "Nguyễn Văn A", false, LocalDate.of(1990, 5, 17), "MALE", "079xxxxxx123", "090xxxx567", "Lê Thị B",
             "091xxxx999", LocalDate.of(2026, 11, 12));
 
     @Mock private StringRedisTemplate redis;

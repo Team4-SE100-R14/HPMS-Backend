@@ -41,7 +41,7 @@ class PatientIntakeControllerTest {
             "Nguyễn Văn A", LocalDate.of(1990, 5, 17), "MALE", "079xxxxxx123", "090xxxx567",
             LocalDate.of(2026, 11, 12));
     private static final PatientDetailResponse DETAIL = new PatientDetailResponse("BN-26-0001", "HSSK-26-0001",
-            "Nguyễn Văn A", LocalDate.of(1990, 5, 17), "MALE", "079xxxxxx123", "090xxxx567", "Lê Thị B",
+            "Nguyễn Văn A", false, LocalDate.of(1990, 5, 17), "MALE", "079xxxxxx123", "090xxxx567", "Lê Thị B",
             "091xxxx999", LocalDate.of(2026, 11, 12));
     private static final String REGISTRATION = "{\"fullName\":\"Nguyễn Văn A\",\"dateOfBirth\":\"1990-05-17\","
             + "\"gender\":\"MALE\",\"phoneNumber\":\"0905000567\",\"emergencyContactName\":\"Lê Thị B\","
@@ -122,7 +122,25 @@ class PatientIntakeControllerTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.patientId").value("BN-26-0001"))
                 .andExpect(jsonPath("$.data.emergencyContactPhoneMasked").value("091xxxx999"))
-                .andExpect(jsonPath("$.data.address").doesNotExist());
+                .andExpect(jsonPath("$.data.address").doesNotExist())
+                .andExpect(jsonPath("$.data.temporary").value(false));
+    }
+
+    @Test
+    @DisplayName("Detail of a temporary patient should show the flag and no invented date of birth, gender or phone number")
+    void detailOfATemporaryPatient() throws Exception {
+        PatientDetailResponse temporary = new PatientDetailResponse("BN-26-0450", "HSSK-26-0450", "CODE RED - 26-0450",
+                true, null, null, null, null, null, null, LocalDate.of(2026, 11, 12));
+        when(searchService.getDetail("BN-26-0450", TestTokens.USER_ID)).thenReturn(temporary);
+
+        mockMvc.perform(get("/api/v1/patients/BN-26-0450").with(TestTokens.access(Role.RECEPTIONIST)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.temporary").value(true))
+                .andExpect(jsonPath("$.data.fullName").value("CODE RED - 26-0450"))
+                .andExpect(jsonPath("$.data.dateOfBirth").doesNotExist())
+                .andExpect(jsonPath("$.data.gender").doesNotExist())
+                .andExpect(jsonPath("$.data.phoneNumberMasked").doesNotExist())
+                .andExpect(jsonPath("$.data.emergencyContactName").doesNotExist());
     }
 
     @Test

@@ -144,7 +144,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | HEALTH_BOOKLET_ALREADY_EXISTS | PAT_004 | Sổ sức khỏe đã được khởi tạo cho bệnh nhân này |
 | HEALTH_BOOKLET_LOCKED | PAT_005 | Sổ sức khỏe đã được lưu trữ hoặc bị khóa, không thể chỉnh sửa |
 | PII_UNMASK_FORBIDDEN | PAT_006 | Bạn không có quyền xem thông tin định danh đầy đủ của bệnh nhân này (HTTP 403; mọi lần từ chối đều được ghi nhật ký) |
-| PII_VALUE_NOT_SET | PAT_007 | Bệnh nhân chưa có giá trị cho thông tin này (HTTP 404) |
+| PII_VALUE_NOT_SET | PAT_007 | Bệnh nhân chưa có giá trị cho thông tin này (HTTP 404; cũng trả khi mở xem đầy đủ dữ liệu của bệnh nhân tạm của Code Red chưa được bổ sung danh tính) |
 | PII_DECRYPTION_FAILED | PAT_008 | Không thể hiển thị thông tin lúc này. Vui lòng thử lại sau hoặc liên hệ Quản trị viên (HTTP 500; cố ý để chung chung, nguyên nhân chỉ có trong log máy chủ và nhật ký kiểm toán) |
 | INSURANCE_NUMBER_ALREADY_EXISTS | PAT_009 | Số thẻ BHYT đã được sử dụng cho bệnh nhân khác (HTTP 409) |
 | SEARCH_CRITERIA_INVALID | PAT_010 | Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh (HTTP 400) |

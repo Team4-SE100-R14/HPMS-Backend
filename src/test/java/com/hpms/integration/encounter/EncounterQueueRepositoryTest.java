@@ -410,4 +410,18 @@ class EncounterQueueRepositoryTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM clinical_encounter WHERE identity_reminded_at IS NOT NULL",
                 Integer.class)).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("The detail of a patient says whether the patient is temporary")
+    void theDetailCarriesTheTemporaryFlag() {
+        Patient temporary = patient("BN-D-1", "CODE RED - 26-0001");
+        temporary.setIsTemporary(true);
+        patient("BN-D-2", "Nguyễn Văn An");
+        patients.flush();
+
+        assertThat(patients.findDetailByPatientId("BN-D-1")).get()
+                .satisfies(row -> assertThat(row.temporary()).isTrue());
+        assertThat(patients.findDetailByPatientId("BN-D-2")).get()
+                .satisfies(row -> assertThat(row.temporary()).isFalse());
+    }
 }
