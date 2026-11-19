@@ -2,6 +2,7 @@ package com.hpms.service.patient.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.PiiConstants;
+import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
@@ -9,6 +10,7 @@ import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.exception.PiiDecryptionException;
+import com.hpms.exception.SystemErrorCode;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
@@ -22,7 +24,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class PatientPortalServiceImpl implements PatientPortalService {
@@ -30,6 +36,7 @@ public class PatientPortalServiceImpl implements PatientPortalService {
     private static final Logger log = LoggerFactory.getLogger(PatientPortalServiceImpl.class);
 
     private static final String CARD_PROFILE = "profile";
+    private static final String CARD_UNMASK = "unmask";
 
     private final PatientRepository patientRepository;
     private final HealthRecordRepository healthRecordRepository;
@@ -79,6 +86,45 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                         .put("allergyCount", String.valueOf(allergies.size()))
                         .build());
         return profile;
+    }
+
+    /**
+     * Not read-only for the same reason as {@link #profile}: the audit entry is written before the values leave the
+     * service, so nothing is revealed that was not recorded.
+     */
+    @Override
+    @Transactional
+    public OwnUnmaskResponse unmask(String userId, String requestedPatientId, List<PiiField> attributes) {
+        Set<PiiField> wanted = new LinkedHashSet<>(attributes);
+        for (PiiField attribute : wanted) {
+            if (!attribute.isMasked()) {
+                throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                        "Thuộc tính này không thuộc phạm vi che dữ liệu nên không có thao tác xem đầy đủ");
+            }
+        }
+        Patient patient = ownPatient(userId, requestedPatientId, CARD_UNMASK);
+
+        Map<PiiField, String> values = new LinkedHashMap<>();
+        for (PiiField attribute : wanted) {
+            values.put(attribute, plain(storedValue(patient, attribute), patient.getPatientId()));
+        }
+
+        // names of what was revealed, never the values
+        audit.record(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, patient.getPatientId(),
+                AuditJson.object()
+                        .put("card", CARD_UNMASK)
+                        .put("attributes", wanted.stream().map(PiiField::name).toList())
+                        .build());
+        return new OwnUnmaskResponse(values);
+    }
+
+    private static String storedValue(Patient patient, PiiField attribute) {
+        return switch (attribute) {
+            case CITIZEN_ID -> patient.getCitizenId();
+            case PHONE_NUMBER -> patient.getPhoneNumber();
+            case EMERGENCY_CONTACT_PHONE -> patient.getEmergencyContactPhone();
+            case HEALTH_INSURANCE_NUMBER -> patient.getHealthInsuranceNumber();
+        };
     }
 
     /**

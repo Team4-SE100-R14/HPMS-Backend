@@ -1,5 +1,6 @@
 package com.hpms.service.patient.impl;
 
+import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
@@ -187,6 +188,87 @@ class PatientPortalServiceImplTest {
         patient.setHealthInsuranceNumber("not-a-ciphertext");
 
         assertRefusedWith(() -> service.profile("usr_patient", null), "PAT_008");
+
+        verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    // ---------------- showing the hidden values ----------------
+
+    @Test
+    @DisplayName("The citizen ID and the phone number are revealed in full in one call")
+    void unmaskTwoValues() {
+        OwnUnmaskResponse response = service.unmask("usr_patient", null,
+                List.of(PiiField.CITIZEN_ID, PiiField.PHONE_NUMBER));
+
+        assertThat(response.values()).containsEntry(PiiField.CITIZEN_ID, CITIZEN_ID)
+                .containsEntry(PiiField.PHONE_NUMBER, PHONE).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("The phone number of the emergency contact can be revealed too, and a repeated attribute counts once")
+    void unmaskEmergencyPhone() {
+        OwnUnmaskResponse response = service.unmask("usr_patient", null,
+                List.of(PiiField.EMERGENCY_CONTACT_PHONE, PiiField.EMERGENCY_CONTACT_PHONE));
+
+        assertThat(response.values()).containsOnlyKeys(PiiField.EMERGENCY_CONTACT_PHONE)
+                .containsEntry(PiiField.EMERGENCY_CONTACT_PHONE, EMERGENCY_PHONE);
+    }
+
+    @Test
+    @DisplayName("A value the patient never gave is returned as null, not as an error")
+    void unmaskAMissingValue() {
+        patient.setCitizenId(null);
+
+        OwnUnmaskResponse response = service.unmask("usr_patient", null,
+                List.of(PiiField.CITIZEN_ID, PiiField.PHONE_NUMBER));
+
+        assertThat(response.values()).containsEntry(PiiField.CITIZEN_ID, null).containsEntry(PiiField.PHONE_NUMBER, PHONE);
+    }
+
+    @Test
+    @DisplayName("Only attributes the profile shows masked can be asked for: the insurance number is refused")
+    void unmaskANotMaskedAttribute() {
+        assertRefusedWith(() -> service.unmask("usr_patient", null, List.of(PiiField.HEALTH_INSURANCE_NUMBER)),
+                "SYS_006");
+
+        verifyNoInteractions(patientRepository, audit);
+    }
+
+    @Test
+    @DisplayName("Revealing is audited as an ordinary read with the names of the attributes, never their values")
+    void unmaskIsAuditedAsAReadWithoutTheValues() {
+        service.unmask("usr_patient", null, List.of(PiiField.CITIZEN_ID, PiiField.PHONE_NUMBER));
+
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq("BN-26-0001"), diff.capture());
+        verify(audit, never()).record(anyString(), eq("UNMASK"), anyString(), anyString(), anyString());
+        assertThat(diff.getValue()).contains("unmask", "CITIZEN_ID", "PHONE_NUMBER");
+        assertThat(diff.getValue()).doesNotContain(CITIZEN_ID, PHONE);
+    }
+
+    @Test
+    @DisplayName("Revealing the values of another patient is PAT_013, audited as a refusal, and nothing is decrypted")
+    void unmaskAnotherPatient() {
+        assertRefusedWith(() -> service.unmask("usr_patient", "BN-26-0002", List.of(PiiField.CITIZEN_ID)), "PAT_013");
+
+        verify(audit).recordRefusal(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq("BN-26-0002"), anyString());
+        verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("An account that belongs to no patient cannot reveal anything: PAT_014")
+    void unmaskWithoutAPatient() {
+        when(patientRepository.findByUser_UserId("usr_orphan")).thenReturn(Optional.empty());
+
+        assertRefusedWith(() -> service.unmask("usr_orphan", null, List.of(PiiField.PHONE_NUMBER)), "PAT_014");
+    }
+
+    @Test
+    @DisplayName("A value that cannot be decrypted is PAT_008 and nothing is audited as revealed")
+    void unmaskAnUndecryptableValue() {
+        patient.setPhoneNumber("not-a-ciphertext");
+
+        assertRefusedWith(() -> service.unmask("usr_patient", null, List.of(PiiField.PHONE_NUMBER)), "PAT_008");
 
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
     }
