@@ -152,6 +152,10 @@ class S3LiveSmokeTest {
         storage.completeMultipartUpload(key, uploadId, parts);
         openUploads.clear();
 
+        // a retry of a completion whose answer was lost must not fail: the upload is already joined
+        storage.completeMultipartUpload(key, uploadId, parts);
+        System.out.println("LIVE: second completion of the same upload accepted");
+
         StoredObject stat = storage.stat(key).orElseThrow();
         System.out.println("LIVE: multipart object size=" + stat.sizeBytes());
         assertThat(stat.sizeBytes()).isEqualTo(whole.length);
