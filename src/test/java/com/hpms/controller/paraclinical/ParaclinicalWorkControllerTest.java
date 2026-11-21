@@ -10,6 +10,8 @@ import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ParaclinicalErrorCode;
+import com.hpms.dto.response.paraclinical.MediaAttachmentResponse;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
 import com.hpms.support.ControllerSliceTest;
@@ -97,7 +99,7 @@ class ParaclinicalWorkControllerTest {
     @Test
     @DisplayName("Taking a line should pass the caller to the service and answer uncached")
     void accept() throws Exception {
-        when(workflowService.accept(LINE, TestTokens.USER_ID)).thenReturn(UPDATED);
+        when(workflowService.accept(LINE, TestTokens.USER_ID)).thenReturn(Idempotent.fresh(UPDATED));
 
         mockMvc.perform(post(BASE + "/accept").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN)))
                 .andExpect(status().isOk())
@@ -119,7 +121,7 @@ class ParaclinicalWorkControllerTest {
     @Test
     @DisplayName("Saving a result should pass both texts to the service; more than 2000 characters is refused with 400")
     void saveResult() throws Exception {
-        when(workflowService.saveResult(any(), any(), any())).thenReturn(UPDATED);
+        when(workflowService.saveResult(any(), any(), any())).thenReturn(Idempotent.fresh(UPDATED));
 
         mockMvc.perform(post(BASE + "/result").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -167,14 +169,14 @@ class ParaclinicalWorkControllerTest {
     @Test
     @DisplayName("Removing an attachment and asking for a view URL should pass the ids and the caller on")
     void deleteAndDownload() throws Exception {
-        when(attachmentService.downloadUrl("att_1", TestTokens.USER_ID))
+        when(attachmentService.downloadUrl(LINE, "att_1", TestTokens.USER_ID))
                 .thenReturn(new AttachmentDownloadResponse("https://store.test/x", "a.pdf", "application/pdf", 300));
 
         mockMvc.perform(delete(BASE + "/attachments/att_1").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN)))
                 .andExpect(status().isOk());
         verify(attachmentService).delete(eq(LINE), eq("att_1"), eq(TestTokens.USER_ID));
 
-        mockMvc.perform(get("/api/v1/paraclinical/attachments/att_1/download-url").with(TestTokens.access(Role.DOCTOR)))
+        mockMvc.perform(get(BASE + "/attachments/att_1/download-url").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.expiresInSeconds").value(300));
@@ -186,6 +188,40 @@ class ParaclinicalWorkControllerTest {
         mockMvc.perform(post(BASE + "/accept")).andExpect(status().isUnauthorized());
         mockMvc.perform(post(BASE + "/result").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/paraclinical/attachments/att_1/download-url")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(BASE + "/attachments/att_1/download-url")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("A retried intake, result or file completion should answer 200 with the replay header")
+    void replays() throws Exception {
+        MediaAttachmentResponse attachment = new MediaAttachmentResponse("att_1", "a.pdf", "application/pdf", 10,
+                Instant.parse("2026-11-16T03:00:00Z"), "NV-26-0002");
+        when(workflowService.accept(any(), any())).thenReturn(Idempotent.replay(UPDATED));
+        when(workflowService.saveResult(any(), any(), any())).thenReturn(Idempotent.replay(UPDATED));
+        when(attachmentService.complete(any(), any(), any())).thenReturn(Idempotent.replay(attachment));
+
+        mockMvc.perform(post(BASE + "/accept").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN)))
+                .andExpect(status().isOk()).andExpect(header().string("Idempotent-Replayed", "true"));
+        mockMvc.perform(post(BASE + "/result").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantitativeResult\":\"HGB 145\"}"))
+                .andExpect(status().isOk()).andExpect(header().string("Idempotent-Replayed", "true"));
+        mockMvc.perform(post(BASE + "/attachments/complete").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"k\",\"originalFileName\":\"a.pdf\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.attachmentId").value("att_1"));
+    }
+
+    @Test
+    @DisplayName("The first completion of a file should answer 201 without the replay header")
+    void firstCompletionIsCreated() throws Exception {
+        when(attachmentService.complete(any(), any(), any())).thenReturn(Idempotent.fresh(
+                new MediaAttachmentResponse("att_1", "a.pdf", "application/pdf", 10,
+                        Instant.parse("2026-11-16T03:00:00Z"), "NV-26-0002")));
+
+        mockMvc.perform(post(BASE + "/attachments/complete").with(TestTokens.access(Role.PARACLINICAL_TECHNICIAN))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"k\",\"originalFileName\":\"a.pdf\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
     }
 }

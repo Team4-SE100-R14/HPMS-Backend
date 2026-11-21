@@ -20,4 +20,8 @@ public interface MediaAttachmentRepository extends JpaRepository<MediaAttachment
     long countByOrderDetailDetailId(String detailId);
 
     boolean existsByFilePath(String filePath);
+
+    /** The attachment stored under this object key, with who uploaded it. */
+    @Query("select a from MediaAttachment a left join fetch a.uploadedByStaff where a.filePath = :filePath")
+    java.util.Optional<MediaAttachment> findByFilePath(@Param("filePath") String filePath);
 }

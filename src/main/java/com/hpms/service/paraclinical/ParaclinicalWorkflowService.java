@@ -25,14 +25,21 @@ public interface ParaclinicalWorkflowService {
     /**
      * A technician takes a waiting service line (TiepNhan): it becomes in progress with the technician and the start
      * time recorded, and the status of its order is recalculated. Anyone who is not a technician is refused.
+     *
+     * <p><b>Safe to retry.</b> The technician who already took the line gets the same answer again, marked as a
+     * replay; a line taken by another technician is refused with 409.
      */
-    ParaclinicalDetailUpdateResponse accept(String detailId, String actorUserId);
+    Idempotent<ParaclinicalDetailUpdateResponse> accept(String detailId, String actorUserId);
 
     /**
      * Saves the result of a line in progress and completes it ({@code CapNhatKetQua}). When it was the last open
      * line the order is complete too: the encounter goes back to "in progress" so the doctor can sign it off, and
      * the ordering doctor is notified once the transaction has committed. Only the technician who took the line may
      * save it; a doctor is refused with the specific message.
+     *
+     * <p><b>Safe to retry.</b> Saving the same texts again for a line this technician already completed answers with
+     * the saved result, marked as a replay, and does not close the order or notify anyone a second time. Different
+     * texts for a completed line are refused with 409: a saved result is never overwritten.
      */
-    ParaclinicalDetailUpdateResponse saveResult(String detailId, SaveResultRequest request, String actorUserId);
+    Idempotent<ParaclinicalDetailUpdateResponse> saveResult(String detailId, SaveResultRequest request, String actorUserId);
 }

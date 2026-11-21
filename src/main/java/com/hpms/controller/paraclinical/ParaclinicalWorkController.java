@@ -1,6 +1,7 @@
 package com.hpms.controller.paraclinical;
 
 import com.hpms.constant.ParaclinicalConstants;
+import com.hpms.controller.IdempotentResponses;
 import com.hpms.controller.NoStoreResponses;
 import com.hpms.dto.request.paraclinical.AbortUploadRequest;
 import com.hpms.dto.request.paraclinical.CompleteUploadRequest;
@@ -17,11 +18,13 @@ import com.hpms.enums.ParaclinicalServiceType;
 import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -79,17 +82,18 @@ public class ParaclinicalWorkController {
     @PostMapping("/details/{detailId}/accept")
     public ResponseEntity<BaseResponse<ParaclinicalDetailUpdateResponse>> accept(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId) {
-        ParaclinicalDetailUpdateResponse accepted = workflowService.accept(detailId, jwt.getSubject());
-        return NoStoreResponses.of(ResponseEntity.ok())
-                .body(BaseResponse.ok("Đã tiếp nhận dịch vụ cận lâm sàng", accepted));
+        Idempotent<ParaclinicalDetailUpdateResponse> accepted = workflowService.accept(detailId, jwt.getSubject());
+        return IdempotentResponses.of(accepted.replayed(), HttpStatus.OK)
+                .body(BaseResponse.ok("Đã tiếp nhận dịch vụ cận lâm sàng", accepted.body()));
     }
 
     @PostMapping("/details/{detailId}/result")
     public ResponseEntity<BaseResponse<ParaclinicalDetailUpdateResponse>> saveResult(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
             @Valid @RequestBody SaveResultRequest request) {
-        ParaclinicalDetailUpdateResponse saved = workflowService.saveResult(detailId, request, jwt.getSubject());
-        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã lưu kết quả kỹ thuật", saved));
+        Idempotent<ParaclinicalDetailUpdateResponse> saved = workflowService.saveResult(detailId, request, jwt.getSubject());
+        return IdempotentResponses.of(saved.replayed(), HttpStatus.OK)
+                .body(BaseResponse.ok("Đã lưu kết quả kỹ thuật", saved.body()));
     }
 
     // ------------------------------------------------------------------
@@ -108,9 +112,10 @@ public class ParaclinicalWorkController {
     public ResponseEntity<BaseResponse<MediaAttachmentResponse>> completeUpload(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
             @Valid @RequestBody CompleteUploadRequest request) {
-        MediaAttachmentResponse attachment = attachmentService.complete(detailId, request, jwt.getSubject());
-        return NoStoreResponses.of(ResponseEntity.status(201))
-                .body(BaseResponse.created("Đã đính kèm tệp kết quả", attachment));
+        Idempotent<MediaAttachmentResponse> attached = attachmentService.complete(detailId, request, jwt.getSubject());
+        return IdempotentResponses.of(attached.replayed(), HttpStatus.CREATED).body(attached.replayed()
+                ? BaseResponse.ok("Tệp kết quả đã được đính kèm trước đó", attached.body())
+                : BaseResponse.created("Đã đính kèm tệp kết quả", attached.body()));
     }
 
     @PostMapping("/details/{detailId}/attachments/abort")
@@ -128,10 +133,10 @@ public class ParaclinicalWorkController {
         return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã xóa tệp đính kèm"));
     }
 
-    @GetMapping("/attachments/{attachmentId}/download-url")
+    @GetMapping("/details/{detailId}/attachments/{attachmentId}/download-url")
     public ResponseEntity<BaseResponse<AttachmentDownloadResponse>> downloadUrl(
-            @AuthenticationPrincipal Jwt jwt, @PathVariable String attachmentId) {
-        AttachmentDownloadResponse download = attachmentService.downloadUrl(attachmentId, jwt.getSubject());
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId, @PathVariable String attachmentId) {
+        AttachmentDownloadResponse download = attachmentService.downloadUrl(detailId, attachmentId, jwt.getSubject());
         return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đường dẫn xem tệp đính kèm", download));
     }
 }

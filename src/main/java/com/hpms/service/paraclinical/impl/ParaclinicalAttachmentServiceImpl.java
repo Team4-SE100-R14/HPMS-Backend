@@ -21,6 +21,7 @@ import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAccessPolicy;
 import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.UploadPolicy;
@@ -42,6 +43,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -143,11 +145,17 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
     // ------------------------------------------------------------------
 
     @Override
-    public MediaAttachmentResponse complete(String detailId, CompleteUploadRequest request, String actorUserId) {
+    public Idempotent<MediaAttachmentResponse> complete(String detailId, CompleteUploadRequest request,
+                                                        String actorUserId) {
         String key = request.key().strip();
         String uploadId = request.uploadId() == null || request.uploadId().isBlank() ? null : request.uploadId().strip();
 
-        tx.executeWithoutResult(status -> {
+        Optional<MediaAttachmentResponse> replay = tx.execute(status -> {
+            // the same completion again from the technician who made it: nothing to do, the file is attached
+            Optional<MediaAttachmentResponse> already = attachedBy(detailId, key, actorUserId);
+            if (already.isPresent()) {
+                return already;
+            }
             guard.authorize(detailId, actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_MEDIA_ATTACHMENT);
             // the key must be one this node issued for this very service line: a client never names a location
             if (!keyPolicy.owns(key, ParaclinicalConstants.MEDIA_AREA, detailId)) {
@@ -156,7 +164,11 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
             if (attachmentRepository.existsByFilePath(key)) {
                 throw new AppException(ParaclinicalErrorCode.FILE_ALREADY_ATTACHED);
             }
+            return Optional.<MediaAttachmentResponse>empty();
         });
+        if (replay.isPresent()) {
+            return Idempotent.replay(replay.get());
+        }
 
         if (uploadId != null) {
             storage.completeMultipartUpload(key, uploadId, orderedParts(request));
@@ -178,6 +190,10 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
                 // the order lock serialises everything that changes this order's lines and files
                 orderRepository.findByDetailIdForUpdate(detailId)
                         .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
+                Optional<MediaAttachmentResponse> recordedMeanwhile = attachedBy(detailId, key, actorUserId);
+                if (recordedMeanwhile.isPresent()) {
+                    return Idempotent.<MediaAttachmentResponse>replay(recordedMeanwhile.get());
+                }
                 ResultWorkGuard.Authorized who = guard.authorize(
                         detailId, actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_MEDIA_ATTACHMENT);
                 if (attachmentRepository.existsByFilePath(key)) {
@@ -207,12 +223,34 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
                                 .put("sizeBytes", String.valueOf(saved.getFileSizeBytes()))
                                 .put("sha256", saved.getSha256Hash())
                                 .build());
-                return ParaclinicalMapper.toAttachment(saved);
+                return Idempotent.fresh(ParaclinicalMapper.toAttachment(saved));
             });
         } catch (RuntimeException notRecorded) {
-            deleteQuietly(key);
+            // the object is removed only when no attachment points at it: a refusal because the key is attached
+            // already must not delete the file that attachment shows
+            if (!isAlreadyAttached(notRecorded)) {
+                deleteQuietly(key);
+            }
             throw notRecorded;
         }
+    }
+
+    /** The attachment under this key when this technician attached it to this very line; empty otherwise. */
+    private Optional<MediaAttachmentResponse> attachedBy(String detailId, String key, String actorUserId) {
+        String staffId = accessPolicy.technicianStaffId(actorUserId).orElse(null);
+        if (staffId == null) {
+            return Optional.empty();
+        }
+        return attachmentRepository.findByFilePath(key)
+                .filter(found -> found.getOrderDetail().getDetailId().equals(detailId))
+                .filter(found -> found.getUploadedByStaff() != null
+                        && staffId.equals(found.getUploadedByStaff().getStaffId()))
+                .map(ParaclinicalMapper::toAttachment);
+    }
+
+    private static boolean isAlreadyAttached(RuntimeException failure) {
+        return failure instanceof AppException app
+                && ParaclinicalErrorCode.FILE_ALREADY_ATTACHED.code().equals(app.getCode());
     }
 
     /** What the checks found out about an uploaded object. */
@@ -293,9 +331,10 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
     }
 
     @Override
-    public AttachmentDownloadResponse downloadUrl(String attachmentId, String actorUserId) {
+    public AttachmentDownloadResponse downloadUrl(String detailId, String attachmentId, String actorUserId) {
         MediaAttachment target = tx.execute(status -> {
             MediaAttachment attachment = attachmentRepository.findById(attachmentId)
+                    .filter(found -> found.getOrderDetail().getDetailId().equals(detailId))
                     .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ATTACHMENT_NOT_FOUND));
             ClinicalEncounter encounter = attachment.getOrderDetail().getOrder().getEncounter();
             boolean mayView = accessPolicy.technicianStaffId(actorUserId).isPresent()

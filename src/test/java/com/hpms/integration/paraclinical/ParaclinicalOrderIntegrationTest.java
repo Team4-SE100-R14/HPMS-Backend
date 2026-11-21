@@ -96,7 +96,7 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
     }
 
     @Test
-    @DisplayName("Two simultaneous orders for one encounter should produce exactly one order")
+    @DisplayName("Two simultaneous identical orders should produce one order, one answer 201 and one replay, and no wasted number")
     void simultaneousOrders() throws Exception {
         seedCatalog();
         Staff doctor = doctor();
@@ -108,11 +108,18 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
                     .andReturn().getResponse().getStatus();
             Future<Integer> first = pool.submit(submit);
             Future<Integer> second = pool.submit(submit);
-            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(201, 409);
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(201, 200);
         } finally {
             pool.shutdownNow();
         }
         assertThat(orderRepository.count()).isEqualTo(1);
+
+        // the replay rolled its numbers back: the next order is number 2, its lines continue after the first order's
+        Staff other = doctor();
+        placeOrder(other, newEncounter(other, "IN_PROGRESS"), DIAGNOSIS, LAB_GLUCOSE)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.orderId").value(org.hamcrest.Matchers.endsWith("-0002")))
+                .andExpect(jsonPath("$.data.details[0].detailId").value(org.hamcrest.Matchers.endsWith("-0002")));
     }
 
     @Test
@@ -245,5 +252,80 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
         assertThat(jdbc.queryForObject(
                 "select count(*) from paraclinical_service where service_type = 'IMAGING' and requires_media_attachment",
                 Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("The same order sent again should answer 200 with the existing order and the replay header, creating nothing")
+    void identicalRetryIsReplayed() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC, IMG_XRAY)
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        String orderId = orderRepository.findByEncounterId(encounterId).orElseThrow().getOrderId();
+
+        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC, IMG_XRAY)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.orderId").value(orderId))
+                .andExpect(jsonPath("$.data.details.length()").value(2));
+        // the same services in another order, with a repeated code and stray spaces, are the same order
+        placeOrder(doctor, encounterId, "  " + DIAGNOSIS + "  ", IMG_XRAY, " " + LAB_CBC, LAB_CBC)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+
+        assertThat(orderRepository.count()).isEqualTo(1);
+        assertThat(detailRepository.count()).isEqualTo(2);
+        assertThat(audits("ADD", orderId)).as("a replay writes no audit entry").hasSize(1);
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
+    }
+
+    @Test
+    @DisplayName("A retry should still answer with the order after the work on it has moved on")
+    void replayAfterProgress() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        String orderId = orderOf(doctor, encounterId, LAB_CBC);
+        accept(technician(), detailIds(orderId).get(0)).andExpect(status().isOk());
+
+        placeOrder(doctor, encounterId, "Nghi ngờ viêm phổi", LAB_CBC)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.data.details[0].status").value("PROCESSING"));
+    }
+
+    @Test
+    @DisplayName("A different diagnosis, more services or fewer services is not a retry and should be refused with 409")
+    void differentRequestIsNotAReplay() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC, IMG_XRAY).andExpect(status().isCreated());
+
+        placeOrder(doctor, encounterId, "Chẩn đoán khác", LAB_CBC, IMG_XRAY)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_002"));
+        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC, IMG_XRAY, LAB_GLUCOSE)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_002"));
+        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_002"));
+
+        assertThat(detailRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Only the examining doctor may even replay an order: another doctor is refused, not shown the order")
+    void replayIsNotAWayToReadSomeoneElsesOrder() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC).andExpect(status().isCreated());
+
+        placeOrder(doctor(), encounterId, DIAGNOSIS, LAB_CBC)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("CLI_004"));
     }
 }

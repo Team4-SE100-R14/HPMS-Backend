@@ -5,6 +5,7 @@ import com.hpms.dto.response.paraclinical.ParaclinicalOrderResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ParaclinicalErrorCode;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalEventStream;
 import com.hpms.service.paraclinical.ParaclinicalOrderService;
 import com.hpms.support.ControllerSliceTest;
@@ -48,7 +49,7 @@ class ParaclinicalOrderControllerTest {
     @Test
     @DisplayName("Ordering should pass the request and the caller to the service and answer 201 without caching")
     void create() throws Exception {
-        when(orderService.create(any(), any(), any())).thenReturn(ORDER);
+        when(orderService.create(any(), any(), any())).thenReturn(Idempotent.fresh(ORDER));
 
         mockMvc.perform(post(ORDER_URL).with(TestTokens.access(Role.DOCTOR))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -119,5 +120,29 @@ class ParaclinicalOrderControllerTest {
     @DisplayName("A request without a token should be refused with 401")
     void anonymous() throws Exception {
         mockMvc.perform(get(ORDER_URL)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Sending the same order again should answer 200 with the replay header instead of 201")
+    void replayedOrder() throws Exception {
+        when(orderService.create(any(), any(), any())).thenReturn(Idempotent.replay(ORDER));
+
+        mockMvc.perform(post(ORDER_URL).with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.orderId").value("CLS-26-0001"));
+    }
+
+    @Test
+    @DisplayName("The first answer of an order should not carry the replay header")
+    void firstOrderHasNoReplayHeader() throws Exception {
+        when(orderService.create(any(), any(), any())).thenReturn(Idempotent.fresh(ORDER));
+
+        mockMvc.perform(post(ORDER_URL).with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
     }
 }

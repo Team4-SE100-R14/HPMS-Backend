@@ -328,4 +328,82 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
                 .andExpect(request().asyncStarted())
                 .andReturn();
     }
+
+    @Test
+    @DisplayName("Saving the same result again should answer 200 with the replay header and not close the order or notify twice")
+    void sameResultRetryIsReplayed() throws Exception {
+        Work work = startedWork(LAB_CBC);
+        String line = work.lines().get(0);
+        MvcResult stream = openStream(work.doctor());
+        saveResult(work.technician(), line, RESULT, CONCLUSION)
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Idempotent-Replayed"));
+        assertThat(countEvents(stream, work.orderId())).isEqualTo(1);
+
+        saveResult(work.technician(), line, "  " + RESULT + "  ", CONCLUSION)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.orderStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.detail.quantitativeResult").value(RESULT));
+
+        assertThat(countEvents(stream, work.orderId())).as("the doctor is told once").isEqualTo(1);
+        assertThat(audits("UPDATE", line)).as("a replay writes no audit entry").hasSize(2);
+        assertThat(encounterRepository.findById(work.encounterId()).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
+    }
+
+    @Test
+    @DisplayName("A different result for a completed line, or the same one from another caller, is not a replay")
+    void differentResultIsNotAReplay() throws Exception {
+        Work work = startedWork(LAB_CBC);
+        String line = work.lines().get(0);
+        saveResult(work.technician(), line, RESULT, null).andExpect(status().isOk());
+
+        saveResult(work.technician(), line, RESULT + " (sửa)", null)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_008"));
+        saveResult(work.technician(), line, null, CONCLUSION)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_008"));
+        // another technician is told the line is finished (the guard checks the state before who took the line)
+        saveResult(technician(), line, RESULT, null)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_008"));
+        saveResult(work.doctor(), line, RESULT, null)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("CLS_010"));
+
+        assertThat(detailRepository.findById(line).orElseThrow().getQuantitativeResult()).isEqualTo(RESULT);
+        assertThat(detailRepository.findById(line).orElseThrow().getQualitativeConclusion()).isNull();
+    }
+
+    @Test
+    @DisplayName("Two identical saves at the same moment should leave one result, one closure and one notice")
+    void simultaneousIdenticalSaves() throws Exception {
+        Work work = startedWork(LAB_CBC);
+        String line = work.lines().get(0);
+        MvcResult stream = openStream(work.doctor());
+
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> save = () -> {
+                go.await();
+                return saveResult(work.technician(), line, RESULT, null).andReturn().getResponse().getStatus();
+            };
+            Future<Integer> first = pool.submit(save);
+            Future<Integer> second = pool.submit(save);
+            go.countDown();
+            assertThat(List.of(first.get(), second.get())).containsExactly(200, 200);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(countEvents(stream, work.orderId())).isEqualTo(1);
+        assertThat(audits("UPDATE", line)).hasSize(2);
+    }
+
+    private static int countEvents(MvcResult stream, String orderId) throws Exception {
+        String content = stream.getResponse().getContentAsString();
+        int count = 0;
+        for (int at = content.indexOf("event:paraclinical-order-completed"); at >= 0;
+             at = content.indexOf("event:paraclinical-order-completed", at + 1)) {
+            count++;
+        }
+        return content.contains(orderId) ? count : 0;
+    }
 }

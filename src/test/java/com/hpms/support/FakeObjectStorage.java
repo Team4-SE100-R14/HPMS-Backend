@@ -96,6 +96,10 @@ public class FakeObjectStorage implements ObjectStorage {
     @Override
     public void completeMultipartUpload(String key, String uploadId, List<UploadedPart> parts) {
         check();
+        if (objects.containsKey(key)) {
+            // already joined: a retry of a completion whose answer was lost
+            return;
+        }
         Stored assembled = staged.remove(key);
         if (!key.equals(openUploads.get(uploadId)) || assembled == null || parts.isEmpty()) {
             // S3 refuses a completion whose upload or parts it does not know

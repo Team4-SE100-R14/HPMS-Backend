@@ -23,19 +23,23 @@ import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.paraclinical.ParaclinicalServiceRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalOrderAssembler;
 import com.hpms.service.paraclinical.ParaclinicalOrderService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -89,8 +93,8 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
 
     @Override
     @Transactional
-    public ParaclinicalOrderResponse create(String encounterId, CreateParaclinicalOrderRequest request,
-                                            String actorUserId) {
+    public Idempotent<ParaclinicalOrderResponse> create(String encounterId, CreateParaclinicalOrderRequest request,
+                                                        String actorUserId) {
         List<String> serviceCodes = distinctCodes(request.serviceCodes());
 
         // Codes first, before anything is loaded: taking a code clears the persistence context (see
@@ -110,8 +114,16 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
         if (!accessPolicy.mayHandleParaclinical(staffId, encounter)) {
             refuse(actorUserId, encounterId, REFUSAL_NOT_EXAMINING_DOCTOR, ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
-        if (orderRepository.existsByEncounterEncounterId(encounterId)) {
-            refuse(actorUserId, encounterId, REFUSAL_ALREADY_ORDERED, ParaclinicalErrorCode.ORDER_ALREADY_EXISTS);
+        ParaclinicalOrder existing = orderRepository.findByEncounterId(encounterId).orElse(null);
+        if (existing != null) {
+            if (!isSameOrder(existing, request.provisionalDiagnosis(), serviceCodes)) {
+                refuse(actorUserId, encounterId, REFUSAL_ALREADY_ORDERED, ParaclinicalErrorCode.ORDER_ALREADY_EXISTS);
+            }
+            // The same request again (a double click, a retry after a lost response): answer with the order that
+            // exists. The numbers taken above must not be spent on a request that creates nothing, so this
+            // transaction ends in a rollback; it has changed nothing else.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return Idempotent.replay(assembler.assemble(existing));
         }
         if (!EncounterStatus.IN_PROGRESS.is(encounter.getStatus()) || Boolean.TRUE.equals(encounter.getIsLocked())) {
             refuse(actorUserId, encounterId, REFUSAL_NOT_IN_PROGRESS, ParaclinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS);
@@ -156,7 +168,7 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
                         .put("services", services.stream().map(ParaclinicalService::getServiceCode).toList())
                         .change("encounterStatus", EncounterStatus.IN_PROGRESS.name(), EncounterStatus.AWAITING_LAB.name())
                         .build());
-        return assembler.assemble(order);
+        return Idempotent.fresh(assembler.assemble(order));
     }
 
     @Override
@@ -171,6 +183,17 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
         ParaclinicalOrder order = orderRepository.findByEncounterId(encounterId)
                 .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ORDER_NOT_FOUND));
         return assembler.assemble(order);
+    }
+
+    /** Whether the request asks for what the order already is: the same diagnosis and the same set of services. */
+    private boolean isSameOrder(ParaclinicalOrder order, String diagnosis, List<String> serviceCodes) {
+        if (!order.getProvisionalDiagnosis().equals(diagnosis.strip())) {
+            return false;
+        }
+        Set<String> ordered = detailRepository.findByOrderId(order.getOrderId()).stream()
+                .map(line -> line.getService().getServiceCode())
+                .collect(Collectors.toSet());
+        return ordered.equals(new HashSet<>(serviceCodes));
     }
 
     /** The requested codes without surrounding spaces or repeats, in the order requested. */

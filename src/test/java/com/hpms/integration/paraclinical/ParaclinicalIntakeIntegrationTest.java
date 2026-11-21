@@ -207,4 +207,39 @@ class ParaclinicalIntakeIntegrationTest extends AbstractParaclinicalIntegrationT
         worklist(doctor(), "").andExpect(status().isForbidden());
         worklist(staff("NURSE"), "").andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("The technician who took a line asking again should get 200 with the replay header and change nothing")
+    void sameTechnicianRetryIsReplayed() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        Staff technician = technician();
+        String orderId = orderOf(doctor, newEncounter(doctor, "IN_PROGRESS"), LAB_CBC, IMG_XRAY);
+        String line = detailIds(orderId).get(0);
+        accept(technician, line).andExpect(status().isOk()).andExpect(header().doesNotExist("Idempotent-Replayed"));
+        java.time.Instant startedAt = detailRepository.findById(line).orElseThrow().getStartedTime();
+
+        accept(technician, line)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.detail.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.data.detail.technicianId").value(technician.staffId()));
+
+        assertThat(detailRepository.findById(line).orElseThrow().getStartedTime()).isEqualTo(startedAt);
+        assertThat(audits("UPDATE", line)).as("a replay writes no audit entry").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("A line taken by one technician should still be refused with 409 for another, replay or not")
+    void anotherTechnicianIsNotAReplay() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String orderId = orderOf(doctor, newEncounter(doctor, "IN_PROGRESS"), LAB_CBC);
+        String line = detailIds(orderId).get(0);
+        Staff owner = technician();
+        accept(owner, line).andExpect(status().isOk());
+
+        accept(technician(), line).andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_007"));
+        accept(owner, line).andExpect(status().isOk()).andExpect(header().string("Idempotent-Replayed", "true"));
+    }
 }

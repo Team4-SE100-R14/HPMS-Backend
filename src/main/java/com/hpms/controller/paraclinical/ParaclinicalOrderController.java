@@ -1,14 +1,17 @@
 package com.hpms.controller.paraclinical;
 
 import com.hpms.constant.ParaclinicalConstants;
+import com.hpms.controller.IdempotentResponses;
 import com.hpms.controller.NoStoreResponses;
 import com.hpms.dto.request.paraclinical.CreateParaclinicalOrderRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.paraclinical.ParaclinicalOrderResponse;
 import com.hpms.dto.response.paraclinical.ParaclinicalServiceResponse;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalEventStream;
 import com.hpms.service.paraclinical.ParaclinicalOrderService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -51,9 +54,10 @@ public class ParaclinicalOrderController {
     public ResponseEntity<BaseResponse<ParaclinicalOrderResponse>> create(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String encounterId,
             @Valid @RequestBody CreateParaclinicalOrderRequest request) {
-        ParaclinicalOrderResponse created = orderService.create(encounterId, request, jwt.getSubject());
-        return NoStoreResponses.of(ResponseEntity.status(201))
-                .body(BaseResponse.created("Đã gửi phiếu chỉ định cận lâm sàng", created));
+        Idempotent<ParaclinicalOrderResponse> created = orderService.create(encounterId, request, jwt.getSubject());
+        return IdempotentResponses.of(created.replayed(), HttpStatus.CREATED).body(created.replayed()
+                ? BaseResponse.ok("Phiếu chỉ định cận lâm sàng đã được gửi trước đó", created.body())
+                : BaseResponse.created("Đã gửi phiếu chỉ định cận lâm sàng", created.body()));
     }
 
     @GetMapping("/encounters/{encounterId}/paraclinical-order")

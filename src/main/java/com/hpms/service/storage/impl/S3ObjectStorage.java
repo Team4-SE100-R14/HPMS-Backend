@@ -104,6 +104,11 @@ public class S3ObjectStorage implements ObjectStorage {
                         .build());
             } catch (S3Exception e) {
                 // wrong part list or ETags, or an upload that no longer exists: what the browser sent, not an outage
+                if (e.awsErrorDetails() != null && "NoSuchUpload".equals(e.awsErrorDetails().errorCode())
+                        && objectExists(key)) {
+                    // the upload was already joined (a retry of a completion whose answer was lost): the object is there
+                    return null;
+                }
                 if (e.awsErrorDetails() != null && REJECTED_COMPLETION.contains(e.awsErrorDetails().errorCode())) {
                     throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                             "Phiên tải lên không hợp lệ hoặc đã hết hạn. Vui lòng tải lại tệp");
@@ -111,6 +116,15 @@ public class S3ObjectStorage implements ObjectStorage {
                 throw e;
             }
         });
+    }
+
+    private boolean objectExists(String key) {
+        try {
+            s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            return true;
+        } catch (S3Exception notThere) {
+            return false;
+        }
     }
 
     @Override

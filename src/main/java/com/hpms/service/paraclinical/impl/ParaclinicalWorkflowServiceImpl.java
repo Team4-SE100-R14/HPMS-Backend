@@ -18,6 +18,7 @@ import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
+import com.hpms.service.paraclinical.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAccessPolicy;
 import com.hpms.service.paraclinical.ParaclinicalOrderCompletedEvent;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowService {
@@ -82,7 +84,7 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
 
     @Override
     @Transactional
-    public ParaclinicalDetailUpdateResponse accept(String detailId, String actorUserId) {
+    public Idempotent<ParaclinicalDetailUpdateResponse> accept(String detailId, String actorUserId) {
         String staffId = accessPolicy.technicianStaffId(actorUserId).orElse(null);
         if (staffId == null) {
             refuse(actorUserId, detailId, REFUSAL_NOT_TECHNICIAN, ParaclinicalErrorCode.TECHNICIAN_ONLY);
@@ -94,6 +96,11 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
                 .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
         ParaclinicalOrderDetail detail = detailRepository.findById(detailId)
                 .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
+        if (isTakenBy(detail, staffId)) {
+            // the same technician again (a double click, a retry after a lost response): the line is theirs already
+            return Idempotent.replay(new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
+                    ParaclinicalMapper.toDetail(detail, attachmentRepository.findByDetailIds(List.of(detailId)))));
+        }
         if (!ParaclinicalStatus.PENDING.is(detail.getDetailStatus())) {
             refuse(actorUserId, detailId, REFUSAL_NOT_PENDING, ParaclinicalErrorCode.DETAIL_NOT_PENDING);
         }
@@ -113,22 +120,37 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
                         .change("status", ParaclinicalStatus.PENDING.name(), ParaclinicalStatus.PROCESSING.name())
                         .change("orderStatus", orderStatusBefore, order.getOverallStatus())
                         .build());
-        return new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
-                ParaclinicalMapper.toDetail(detail, List.of()));
+        return Idempotent.fresh(new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
+                ParaclinicalMapper.toDetail(detail, List.of())));
     }
 
     @Override
     @Transactional
-    public ParaclinicalDetailUpdateResponse saveResult(String detailId, SaveResultRequest request, String actorUserId) {
+    public Idempotent<ParaclinicalDetailUpdateResponse> saveResult(String detailId, SaveResultRequest request,
+                                                                   String actorUserId) {
         // the order lock serialises everything that changes this order's lines: two technicians saving the last two
         // results at the same moment queue here, so exactly one of them sees the order become complete
         ParaclinicalOrder order = orderRepository.findByDetailIdForUpdate(detailId)
                 .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
-        ResultWorkGuard.Authorized who = resultGuard.authorize(
-                detailId, actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_DETAIL);
-
         String quantitative = blankToNull(request == null ? null : request.quantitativeResult());
         String qualitative = blankToNull(request == null ? null : request.qualitativeConclusion());
+
+        // the same result again from the technician who saved it: answer with it, change nothing (checked before the
+        // guard, which would refuse a line that is no longer in progress)
+        String technicianStaffId = accessPolicy.technicianStaffId(actorUserId).orElse(null);
+        if (technicianStaffId != null) {
+            ParaclinicalOrderDetail saved = detailRepository.findById(detailId).orElse(null);
+            if (saved != null && ParaclinicalStatus.COMPLETED.is(saved.getDetailStatus())
+                    && isTakenBy(saved, technicianStaffId)
+                    && Objects.equals(quantitative, saved.getQuantitativeResult())
+                    && Objects.equals(qualitative, saved.getQualitativeConclusion())) {
+                return Idempotent.replay(new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
+                        ParaclinicalMapper.toDetail(saved, attachmentRepository.findByDetailIds(List.of(detailId)))));
+            }
+        }
+
+        ResultWorkGuard.Authorized who = resultGuard.authorize(
+                detailId, actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_DETAIL);
         if (quantitative == null && qualitative == null) {
             throw new AppException(ParaclinicalErrorCode.RESULT_REQUIRED);
         }
@@ -155,8 +177,14 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
         }
         audit.record(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_DETAIL, detailId,
                 diff.build());
-        return new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
-                ParaclinicalMapper.toDetail(detail, attachmentRepository.findByDetailIds(List.of(detailId))));
+        return Idempotent.fresh(new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
+                ParaclinicalMapper.toDetail(detail, attachmentRepository.findByDetailIds(List.of(detailId)))));
+    }
+
+    /** Whether the line was taken by this technician (it may be in progress or already finished since). */
+    private static boolean isTakenBy(ParaclinicalOrderDetail detail, String staffId) {
+        return !ParaclinicalStatus.PENDING.is(detail.getDetailStatus())
+                && detail.getTechnician() != null && staffId.equals(detail.getTechnician().getStaffId());
     }
 
     /**

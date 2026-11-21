@@ -306,19 +306,115 @@ class ParaclinicalAttachmentIntegrationTest extends AbstractParaclinicalIntegrat
     }
 
     @Test
-    @DisplayName("Completing the same upload twice should answer 409 and keep the file")
-    void completeTwice() throws Exception {
+    @DisplayName("Completing the same upload again should answer 200 with the same attachment and the replay header")
+    void completeTwiceIsReplayed() throws Exception {
+        Line line = startedLine();
+        String key = issuedKey(line, "x.pdf", "application/pdf");
+        storage.putObject(key, pdf(100), "application/pdf");
+        complete(line.technician(), line.detailId(), key, "x.pdf", null)
+                .andExpect(status().isCreated()).andExpect(header().doesNotExist("Idempotent-Replayed"));
+        String attachmentId = attachmentRepository.findAll().getFirst().getAttachmentId();
+
+        complete(line.technician(), line.detailId(), key, "x.pdf", null)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.attachmentId").value(attachmentId));
+
+        assertThat(storage.exists(key)).isTrue();
+        assertThat(storage.deletedKeys()).isEmpty();
+        assertThat(attachmentRepository.count()).isEqualTo(1);
+        assertThat(audits("ADD", attachmentId)).as("a replay writes no audit entry").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("A completion retried after the result was saved should still be answered, not refused as a finished line")
+    void completeReplayedAfterTheResultIsSaved() throws Exception {
         Line line = startedLine();
         String key = issuedKey(line, "x.pdf", "application/pdf");
         storage.putObject(key, pdf(100), "application/pdf");
         complete(line.technician(), line.detailId(), key, "x.pdf", null).andExpect(status().isCreated());
+        saveResult(line.technician(), line.detailId(), "HGB 145 g/L", null).andExpect(status().isOk());
 
         complete(line.technician(), line.detailId(), key, "x.pdf", null)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode").value("CLS_020"));
+                .andExpect(status().isOk()).andExpect(header().string("Idempotent-Replayed", "true"));
+        assertThat(storage.exists(key)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Another technician or the key of another line completing an attached file is not a replay")
+    void attachedFileIsNotReplayedToOthers() throws Exception {
+        Line line = startedLine();
+        String key = issuedKey(line, "x.pdf", "application/pdf");
+        storage.putObject(key, pdf(100), "application/pdf");
+        complete(line.technician(), line.detailId(), key, "x.pdf", null).andExpect(status().isCreated());
+        String otherLine = detailIds(line.orderId()).get(1);
+        accept(line.technician(), otherLine).andExpect(status().isOk());
+
+        complete(technician(), line.detailId(), key, "x.pdf", null)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("CLS_011"));
+        complete(line.technician(), otherLine, key, "x.pdf", null)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("CLS_016"));
 
         assertThat(storage.exists(key)).isTrue();
         assertThat(attachmentRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Two identical completions at the same moment should attach the file once and never delete it")
+    void simultaneousCompletions() throws Exception {
+        Line line = startedLine();
+        String key = issuedKey(line, "x.pdf", "application/pdf");
+        storage.putObject(key, pdf(100), "application/pdf");
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Integer> completion = () ->
+                    complete(line.technician(), line.detailId(), key, "x.pdf", null).andReturn().getResponse().getStatus();
+            java.util.concurrent.Future<Integer> first = pool.submit(completion);
+            java.util.concurrent.Future<Integer> second = pool.submit(completion);
+            assertThat(java.util.List.of(first.get(), second.get())).containsExactlyInAnyOrder(201, 200);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(attachmentRepository.count()).isEqualTo(1);
+        assertThat(storage.exists(key)).as("the attached file must survive the race").isTrue();
+        assertThat(storage.deletedKeys()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A multipart upload the store has already joined should be accepted when its completion is retried")
+    void alreadyJoinedUploadIsAccepted() throws Exception {
+        Line line = startedLine();
+        String body = initiate(line.technician(), line.detailId(), "slice.dcm", "application/dicom", 25 * MB)
+                .andReturn().getResponse().getContentAsString();
+        String key = data(body).get("key").asText();
+        String uploadId = data(body).get("uploadId").asText();
+        storage.upload(key, dicom(4096), "application/dicom");
+        // the first completion reached the store and joined the parts, but its answer never reached the backend
+        storage.completeMultipartUpload(key, uploadId, java.util.List.of(new com.hpms.service.storage.UploadedPart(1, "a"),
+                new com.hpms.service.storage.UploadedPart(2, "b"), new com.hpms.service.storage.UploadedPart(3, "c")));
+
+        completeParts(line.technician(), line.detailId(), key, "slice.dcm", uploadId,
+                "[{\"partNumber\":1,\"eTag\":\"a\"},{\"partNumber\":2,\"eTag\":\"b\"},{\"partNumber\":3,\"eTag\":\"c\"}]")
+                .andExpect(status().isCreated());
+
+        assertThat(attachmentRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A view URL asked for through the wrong service line should answer 404")
+    void downloadThroughTheWrongLine() throws Exception {
+        Line line = startedLine();
+        String key = issuedKey(line, "x.pdf", "application/pdf");
+        storage.putObject(key, pdf(100), "application/pdf");
+        complete(line.technician(), line.detailId(), key, "x.pdf", null).andExpect(status().isCreated());
+        String attachmentId = attachmentRepository.findAll().getFirst().getAttachmentId();
+        String otherLine = detailIds(line.orderId()).get(1);
+
+        download(line.doctor(), otherLine, attachmentId).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("CLS_018"));
+        download(line.doctor(), line.detailId(), attachmentId).andExpect(status().isOk());
     }
 
     @Test
@@ -412,18 +508,18 @@ class ParaclinicalAttachmentIntegrationTest extends AbstractParaclinicalIntegrat
         complete(line.technician(), line.detailId(), key, "ketqua.pdf", null).andExpect(status().isCreated());
         String attachmentId = attachmentRepository.findAll().getFirst().getAttachmentId();
 
-        download(line.doctor(), attachmentId)
+        download(line.doctor(), line.detailId(), attachmentId)
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.url").value(org.hamcrest.Matchers.containsString(key)))
                 .andExpect(jsonPath("$.data.fileName").value("ketqua.pdf"))
                 .andExpect(jsonPath("$.data.expiresInSeconds").value(300));
-        download(line.technician(), attachmentId).andExpect(status().isOk());
-        download(technician(), attachmentId).andExpect(status().isOk());
+        download(line.technician(), line.detailId(), attachmentId).andExpect(status().isOk());
+        download(technician(), line.detailId(), attachmentId).andExpect(status().isOk());
 
-        download(doctor(), attachmentId).andExpect(status().isForbidden());
-        download(staff("NURSE"), attachmentId).andExpect(status().isForbidden());
-        download(line.doctor(), "att_missing").andExpect(status().isNotFound())
+        download(doctor(), line.detailId(), attachmentId).andExpect(status().isForbidden());
+        download(staff("NURSE"), line.detailId(), attachmentId).andExpect(status().isForbidden());
+        download(line.doctor(), line.detailId(), "att_missing").andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("CLS_018"));
 
         assertThat(audits("VIEW", attachmentId)).hasSize(5);
@@ -486,8 +582,9 @@ class ParaclinicalAttachmentIntegrationTest extends AbstractParaclinicalIntegrat
                         + uploadId + "\",\"parts\":" + partsJson + "}"));
     }
 
-    private ResultActions download(Staff who, String attachmentId) throws Exception {
-        return mockMvc.perform(get("/api/v1/paraclinical/attachments/" + attachmentId + "/download-url")
+    private ResultActions download(Staff who, String detailId, String attachmentId) throws Exception {
+        return mockMvc.perform(get("/api/v1/paraclinical/details/" + detailId + "/attachments/" + attachmentId
+                + "/download-url")
                 .header("Authorization", "Bearer " + who.token()));
     }
 

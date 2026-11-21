@@ -23,8 +23,13 @@ public interface ParaclinicalAttachmentService {
     /**
      * Verifies the uploaded object (it exists, has an allowed size, and its first bytes match an allowed format and
      * the declared type) and records it as an attachment of the line. A file that fails is deleted from the store.
+     *
+     * <p><b>Safe to retry.</b> Completing a key that this technician already attached answers with that attachment,
+     * marked as a replay, without touching the store again. The same holds for a multipart upload the store has
+     * already joined. Announcing a file ({@link #initiate}) needs no such rule: it keeps nothing but, for a multipart
+     * upload, an open upload in the store that the bucket's lifecycle rule removes if it is never completed.
      */
-    MediaAttachmentResponse complete(String detailId, CompleteUploadRequest request, String actorUserId);
+    Idempotent<MediaAttachmentResponse> complete(String detailId, CompleteUploadRequest request, String actorUserId);
 
     /** Discards a multipart upload the browser gave up on. */
     void abort(String detailId, AbortUploadRequest request, String actorUserId);
@@ -32,6 +37,9 @@ public interface ParaclinicalAttachmentService {
     /** Removes an attachment (row and stored object) while the line is still in progress. */
     void delete(String detailId, String attachmentId, String actorUserId);
 
-    /** A short-lived URL to view an attachment; for technicians and for the examining doctor. */
-    AttachmentDownloadResponse downloadUrl(String attachmentId, String actorUserId);
+    /**
+     * A short-lived URL to view an attachment of the line; for technicians and for the examining doctor. The
+     * attachment must belong to the line named in the path.
+     */
+    AttachmentDownloadResponse downloadUrl(String detailId, String attachmentId, String actorUserId);
 }
