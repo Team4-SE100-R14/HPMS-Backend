@@ -6,7 +6,16 @@ import java.util.Set;
  * Lifecycle of an outpatient encounter (PhieuKham). The enum name is the value stored in
  * {@code clinical_encounter.status}.
  *
- * <pre>WAITING (DangCho) -> IN_PROGRESS (DangKham) -> AWAITING_LAB (ChoKetQuaCLS) -> COMPLETED (HoanTat)</pre>
+ * <pre>
+ * WAITING (ChoKham) -> IN_PROGRESS (DangKham) -> COMPLETED (HoanTat)
+ *                      IN_PROGRESS <-> AWAITING_LAB (ChoKetQuaCLS)
+ * </pre>
+ *
+ * Diagram 3 of {@code HPMS-7. State Machine Diagram.svg}. An encounter goes to {@code AWAITING_LAB} when its
+ * paraclinical order is placed and back to {@code IN_PROGRESS} when the order is complete; only from
+ * {@code IN_PROGRESS} can the doctor sign it off. The diagram lets the encounter go through that loop several times,
+ * while REQ-PARAC-01 allows one order per encounter, so today it goes through it at most once (see the issue 19
+ * report).
  */
 public enum EncounterStatus {
     WAITING,
