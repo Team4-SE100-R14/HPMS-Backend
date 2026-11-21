@@ -4,10 +4,8 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.dto.request.paraclinical.SaveResultRequest;
 import com.hpms.dto.response.paraclinical.ParaclinicalDetailUpdateResponse;
 import com.hpms.dto.response.paraclinical.WorklistItemResponse;
-import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.paraclinical.ParaclinicalOrder;
 import com.hpms.entity.paraclinical.ParaclinicalOrderDetail;
-import com.hpms.enums.EncounterStatus;
 import com.hpms.enums.ParaclinicalServiceType;
 import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
@@ -173,7 +171,7 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
                 .change("status", ParaclinicalStatus.PROCESSING.name(), ParaclinicalStatus.COMPLETED.name())
                 .change("orderStatus", orderStatusBefore, order.getOverallStatus());
         if (ParaclinicalStatus.COMPLETED.is(order.getOverallStatus())) {
-            closeOrder(order, diff, now);
+            announceCompletion(order, now);
         }
         audit.record(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_DETAIL, detailId,
                 diff.build());
@@ -188,18 +186,14 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
     }
 
     /**
-     * The last result is in. The doctor can sign the encounter off only while it is in progress, so the encounter
-     * leaves "awaiting results" now, and the ordering doctor is told (after the commit).
+     * The last result is in: the ordering doctor is told (after the commit). The encounter stays in "awaiting
+     * results": it returns to "in progress" only when the doctor confirms reading the results (diagram 3), which
+     * {@code ParaclinicalOrderService.acknowledge} does.
      */
-    private void closeOrder(ParaclinicalOrder order, AuditJson diff, Instant now) {
-        ClinicalEncounter encounter = order.getEncounter();
-        if (EncounterStatus.AWAITING_LAB.is(encounter.getStatus())) {
-            encounter.setStatus(EncounterStatus.IN_PROGRESS.name());
-            diff.change("encounterStatus", EncounterStatus.AWAITING_LAB.name(), EncounterStatus.IN_PROGRESS.name());
-        }
+    private void announceCompletion(ParaclinicalOrder order, Instant now) {
         if (order.getOrderedBy() != null) {
-            events.publishEvent(new ParaclinicalOrderCompletedEvent(order.getOrderId(), encounter.getEncounterId(),
-                    order.getOrderedBy().getAccount().getUserId(), now));
+            events.publishEvent(new ParaclinicalOrderCompletedEvent(order.getOrderId(),
+                    order.getEncounter().getEncounterId(), order.getOrderedBy().getAccount().getUserId(), now));
         }
     }
 

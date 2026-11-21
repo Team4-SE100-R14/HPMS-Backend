@@ -23,9 +23,6 @@ public final class ClinicalConstants {
     /** {@code prescription.status} of a prescription still being edited; it blocks the sign-off. */
     public static final String PRESCRIPTION_DRAFT = "DRAFT";
 
-    /** {@code paraclinical_order.overall_status} once every ordered service has a result. */
-    public static final String PARACLINICAL_COMPLETED = "COMPLETED";
-
     /** Authorisation expression for the encounter routes; the role name is {@code Role.DOCTOR}. */
     public static final String DOCTOR_ONLY = "hasRole('DOCTOR')";
 }

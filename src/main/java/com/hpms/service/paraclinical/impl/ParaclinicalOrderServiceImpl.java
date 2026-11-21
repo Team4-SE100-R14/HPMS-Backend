@@ -48,7 +48,9 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
 
     private static final String REFUSAL_NOT_EXAMINING_DOCTOR = "NOT_EXAMINING_DOCTOR";
     private static final String REFUSAL_NOT_IN_PROGRESS = "NOT_IN_PROGRESS";
-    private static final String REFUSAL_ALREADY_ORDERED = "ALREADY_ORDERED";
+    private static final String REFUSAL_OPEN_ORDER = "OPEN_ORDER_EXISTS";
+    private static final String REFUSAL_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED";
+    private static final String REFUSAL_NOT_COMPLETED = "NOT_COMPLETED";
 
     private final ClinicalEncounterRepository encounterRepository;
     private final ParaclinicalOrderRepository orderRepository;
@@ -91,10 +93,14 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
                 .toList();
     }
 
+    // ------------------------------------------------------------------
+    // Ordering
+    // ------------------------------------------------------------------
+
     @Override
     @Transactional
     public Idempotent<ParaclinicalOrderResponse> create(String encounterId, CreateParaclinicalOrderRequest request,
-                                                        String actorUserId) {
+                                                        String idempotencyKey, String actorUserId) {
         List<String> serviceCodes = distinctCodes(request.serviceCodes());
 
         // Codes first, before anything is loaded: taking a code clears the persistence context (see
@@ -106,7 +112,7 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
             detailIds.add(codeGenerator.next(ParaclinicalConstants.DETAIL_CODE_PREFIX));
         }
 
-        // the row lock serialises two submissions of the same encounter: the second one finds the first one's order
+        // the row lock serialises two submissions for the same encounter: the second one finds the first one's order
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
@@ -114,16 +120,27 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
         if (!accessPolicy.mayHandleParaclinical(staffId, encounter)) {
             refuse(actorUserId, encounterId, REFUSAL_NOT_EXAMINING_DOCTOR, ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
-        ParaclinicalOrder existing = orderRepository.findByEncounterId(encounterId).orElse(null);
-        if (existing != null) {
-            if (!isSameOrder(existing, request.provisionalDiagnosis(), serviceCodes)) {
-                refuse(actorUserId, encounterId, REFUSAL_ALREADY_ORDERED, ParaclinicalErrorCode.ORDER_ALREADY_EXISTS);
+
+        // The same request again (a double click, a retry after a lost response)? Then answer with the order that
+        // request created. The numbers taken above must not be spent on a request that creates nothing, so such a
+        // transaction ends in a rollback; it has changed nothing else.
+        if (idempotencyKey != null) {
+            ParaclinicalOrder byKey = orderRepository.findByEncounterIdAndIdempotencyKey(encounterId, idempotencyKey)
+                    .orElse(null);
+            if (byKey != null) {
+                if (!isSameOrder(byKey, request.provisionalDiagnosis(), serviceCodes)) {
+                    refuse(actorUserId, encounterId, REFUSAL_KEY_REUSED, ParaclinicalErrorCode.IDEMPOTENCY_KEY_REUSED);
+                }
+                return replay(byKey);
             }
-            // The same request again (a double click, a retry after a lost response): answer with the order that
-            // exists. The numbers taken above must not be spent on a request that creates nothing, so this
-            // transaction ends in a rollback; it has changed nothing else.
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-            return Idempotent.replay(assembler.assemble(existing));
+        }
+        ParaclinicalOrder open = orderRepository.findOpenByEncounterId(encounterId).orElse(null);
+        if (open != null) {
+            // without a key the only retry that can be recognised is the same request while its order is still open
+            if (idempotencyKey == null && isSameOrder(open, request.provisionalDiagnosis(), serviceCodes)) {
+                return replay(open);
+            }
+            refuse(actorUserId, encounterId, REFUSAL_OPEN_ORDER, ParaclinicalErrorCode.OPEN_ORDER_EXISTS);
         }
         if (!EncounterStatus.IN_PROGRESS.is(encounter.getStatus()) || Boolean.TRUE.equals(encounter.getIsLocked())) {
             refuse(actorUserId, encounterId, REFUSAL_NOT_IN_PROGRESS, ParaclinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS);
@@ -139,6 +156,7 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
                 .provisionalDiagnosis(request.provisionalDiagnosis().strip())
                 .overallStatus(ParaclinicalStatus.PENDING.name())
                 .orderedBy(medicalStaffRepository.getReferenceById(staffId))
+                .idempotencyKey(idempotencyKey)
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -171,19 +189,92 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
         return Idempotent.fresh(assembler.assemble(order));
     }
 
+    private Idempotent<ParaclinicalOrderResponse> replay(ParaclinicalOrder order) {
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        return Idempotent.replay(assembler.assemble(order));
+    }
+
+    // ------------------------------------------------------------------
+    // Reading
+    // ------------------------------------------------------------------
+
     @Override
     @Transactional(readOnly = true)
-    public ParaclinicalOrderResponse get(String encounterId, String actorUserId) {
+    public List<ParaclinicalOrderResponse> list(String encounterId, String actorUserId) {
+        requireExaminingDoctor(encounterId, actorUserId);
+        return orderRepository.findAllByEncounterId(encounterId).stream().map(assembler::assemble).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ParaclinicalOrderResponse get(String encounterId, String orderId, String actorUserId) {
+        requireExaminingDoctor(encounterId, actorUserId);
+        return assembler.assemble(orderOf(encounterId, orderId));
+    }
+
+    private ClinicalEncounter requireExaminingDoctor(String encounterId, String actorUserId) {
         ClinicalEncounter encounter = encounterRepository.findById(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
         if (!accessPolicy.mayHandleParaclinical(staffId, encounter)) {
             throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
-        ParaclinicalOrder order = orderRepository.findByEncounterId(encounterId)
-                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ORDER_NOT_FOUND));
-        return assembler.assemble(order);
+        return encounter;
     }
+
+    /** The order, which must belong to the encounter named in the path. */
+    private ParaclinicalOrder orderOf(String encounterId, String orderId) {
+        return orderRepository.findById(orderId)
+                .filter(found -> found.getEncounter().getEncounterId().equals(encounterId))
+                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ORDER_NOT_FOUND));
+    }
+
+    // ------------------------------------------------------------------
+    // The doctor reads the results
+    // ------------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public Idempotent<ParaclinicalOrderResponse> acknowledge(String encounterId, String orderId, String actorUserId) {
+        ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+        String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
+        if (!accessPolicy.mayHandleParaclinical(staffId, encounter)) {
+            refuseAcknowledge(actorUserId, orderId, REFUSAL_NOT_EXAMINING_DOCTOR, ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
+        }
+        // the order lock keeps a technician from finishing a line while the doctor confirms the results
+        ParaclinicalOrder order = orderRepository.findByIdForUpdate(orderId)
+                .filter(found -> found.getEncounter().getEncounterId().equals(encounterId))
+                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ORDER_NOT_FOUND));
+
+        if (order.getAcknowledgedAt() != null) {
+            return Idempotent.replay(assembler.assemble(order));
+        }
+        if (!ParaclinicalStatus.COMPLETED.is(order.getOverallStatus())) {
+            refuseAcknowledge(actorUserId, orderId, REFUSAL_NOT_COMPLETED, ParaclinicalErrorCode.ORDER_NOT_COMPLETED);
+        }
+
+        Instant now = clock.instant();
+        order.setAcknowledgedAt(now);
+        order.setAcknowledgedBy(medicalStaffRepository.getReferenceById(staffId));
+        order.setUpdatedAt(now);
+
+        AuditJson diff = AuditJson.object()
+                .put("encounterId", encounterId)
+                .change("acknowledged", "false", "true");
+        // ChoKetQuaCLS -> DangKham: the results are in and the doctor has read them
+        if (EncounterStatus.AWAITING_LAB.is(encounter.getStatus())) {
+            encounter.setStatus(EncounterStatus.IN_PROGRESS.name());
+            diff.change("encounterStatus", EncounterStatus.AWAITING_LAB.name(), EncounterStatus.IN_PROGRESS.name());
+        }
+        audit.record(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_ORDER, orderId,
+                diff.build());
+        return Idempotent.fresh(assembler.assemble(order));
+    }
+
+    // ------------------------------------------------------------------
+    // Rules
+    // ------------------------------------------------------------------
 
     /** Whether the request asks for what the order already is: the same diagnosis and the same set of services. */
     private boolean isSameOrder(ParaclinicalOrder order, String diagnosis, List<String> serviceCodes) {
@@ -212,10 +303,15 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
     }
 
     /** Keeps a trace of the refused attempt (its own transaction survives the rollback), then fails the request. */
-    private void refuse(String actorUserId, String encounterId, String reason,
-                        BaseErrorCode error) {
+    private void refuse(String actorUserId, String encounterId, String reason, BaseErrorCode error) {
         audit.recordRefusal(actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_PARACLINICAL_ORDER,
                 encounterId, AuditJson.object().put("reason", reason).build());
+        throw new AppException(error);
+    }
+
+    private void refuseAcknowledge(String actorUserId, String orderId, String reason, BaseErrorCode error) {
+        audit.recordRefusal(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PARACLINICAL_ORDER,
+                orderId, AuditJson.object().put("reason", reason).build());
         throw new AppException(error);
     }
 }

@@ -33,8 +33,8 @@ public interface ParaclinicalWorkflowService {
 
     /**
      * Saves the result of a line in progress and completes it ({@code CapNhatKetQua}). When it was the last open
-     * line the order is complete too: the encounter goes back to "in progress" so the doctor can sign it off, and
-     * the ordering doctor is notified once the transaction has committed. Only the technician who took the line may
+     * line the order is complete too, and the ordering doctor is notified once the transaction has committed. The
+     * encounter stays in "awaiting results" until that doctor confirms reading them. Only the technician who took the line may
      * save it; a doctor is refused with the specific message.
      *
      * <p><b>Safe to retry.</b> Saving the same texts again for a line this technician already completed answers with

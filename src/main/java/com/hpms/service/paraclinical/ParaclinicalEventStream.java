@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * <p><b>Single node.</b> Streams live in this node's memory, so a doctor is only notified of orders completed on the
  * node they are connected to. With more than one node a shared channel (Redis pub/sub, which the application already
  * runs) must carry the events between nodes. Until then the screen must also be able to read the order
- * ({@code GET /encounters/{id}/paraclinical-order}), which is always correct; the event is a prompt to do so, never
+ * ({@code GET /encounters/{encounterId}/paraclinical-orders}), which is always correct; the event is a prompt to do so, never
  * the only way to find out.
  */
 @Component

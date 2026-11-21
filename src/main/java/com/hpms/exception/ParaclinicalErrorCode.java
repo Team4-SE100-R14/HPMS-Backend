@@ -7,9 +7,10 @@ import org.springframework.http.HttpStatus;
  */
 public enum ParaclinicalErrorCode implements BaseErrorCode {
 
-    ORDER_NOT_FOUND("CLS_001", "Lượt khám này chưa có phiếu chỉ định cận lâm sàng", HttpStatus.NOT_FOUND),
-    ORDER_ALREADY_EXISTS("CLS_002",
-            "Lượt khám đã có phiếu chỉ định cận lâm sàng, không thể tạo thêm phiếu thứ hai", HttpStatus.CONFLICT),
+    ORDER_NOT_FOUND("CLS_001", "Không tìm thấy phiếu chỉ định cận lâm sàng của lượt khám này", HttpStatus.NOT_FOUND),
+    OPEN_ORDER_EXISTS("CLS_002",
+            "Lượt khám đang có phiếu chỉ định cận lâm sàng chưa xác nhận đã xem kết quả. "
+                    + "Hãy chờ có kết quả và xác nhận đã xem trước khi chỉ định thêm", HttpStatus.CONFLICT),
     ENCOUNTER_NOT_IN_PROGRESS("CLS_003",
             "Chỉ chỉ định cận lâm sàng được cho lượt khám đang ở trạng thái Đang khám", HttpStatus.CONFLICT),
     SERVICE_NOT_AVAILABLE("CLS_004",
@@ -40,7 +41,11 @@ public enum ParaclinicalErrorCode implements BaseErrorCode {
     TOO_MANY_FILES("CLS_019", "Mỗi dịch vụ chỉ được đính kèm tối đa 20 tệp", HttpStatus.UNPROCESSABLE_ENTITY),
     FILE_ALREADY_ATTACHED("CLS_020", "Tệp này đã được đính kèm", HttpStatus.CONFLICT),
     RESULT_TECHNICIAN_ONLY("CLS_021",
-            "Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên", HttpStatus.FORBIDDEN);
+            "Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên", HttpStatus.FORBIDDEN),
+    IDEMPOTENCY_KEY_REUSED("CLS_022",
+            "Khóa Idempotency-Key này đã được dùng cho một yêu cầu chỉ định khác", HttpStatus.UNPROCESSABLE_ENTITY),
+    ORDER_NOT_COMPLETED("CLS_023",
+            "Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả", HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

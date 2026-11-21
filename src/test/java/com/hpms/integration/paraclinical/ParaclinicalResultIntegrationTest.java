@@ -86,7 +86,7 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
     }
 
     @Test
-    @DisplayName("The last result should close the order, return the encounter to in-progress and name the order complete")
+    @DisplayName("The last result should complete the order but leave the encounter waiting until the doctor reads it")
     void lastResultClosesTheOrder() throws Exception {
         Work work = startedWork(LAB_CBC, IMG_XRAY);
         saveResult(work.technician(), work.lines().get(0), RESULT, null).andExpect(status().isOk());
@@ -96,9 +96,13 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
                 .andExpect(jsonPath("$.data.orderStatus").value("COMPLETED"));
 
         assertThat(orderRepository.findById(work.orderId()).orElseThrow().getOverallStatus()).isEqualTo("COMPLETED");
+        assertThat(encounterRepository.findById(work.encounterId()).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
+        assertThat(orderRepository.findById(work.orderId()).orElseThrow().getAcknowledgedAt()).isNull();
+
+        acknowledge(work.doctor(), work.encounterId(), work.orderId()).andExpect(status().isOk());
         assertThat(encounterRepository.findById(work.encounterId()).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
-        assertThat(audits("UPDATE", work.lines().get(1))).hasSize(2)
-                .anySatisfy(entry -> assertThat(entry.getChangeDiff()).contains("encounterStatus", "AWAITING_LAB"));
+        assertThat(audits("UPDATE", work.orderId())).singleElement()
+                .satisfies(entry -> assertThat(entry.getChangeDiff()).contains("encounterStatus", "AWAITING_LAB", "IN_PROGRESS"));
     }
 
     @Test
@@ -197,7 +201,7 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("The doctor cannot sign off while results are missing, and can once the last result is saved")
+    @DisplayName("The doctor cannot sign off while results are missing or unread, and can once the doctor has read them")
     void signOffFollowsTheResults() throws Exception {
         Work work = startedWork(LAB_CBC, IMG_XRAY);
 
@@ -206,6 +210,10 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
         signOff(work.doctor(), work.encounterId(), "Theo dõi tại nhà").andExpect(status().isConflict());
 
         saveResult(work.technician(), work.lines().get(1), null, CONCLUSION).andExpect(status().isOk());
+        // all results are in, but the encounter still waits for the doctor to read them
+        signOff(work.doctor(), work.encounterId(), "Theo dõi tại nhà").andExpect(status().isConflict());
+
+        acknowledge(work.doctor(), work.encounterId(), work.orderId()).andExpect(status().isOk());
         signOff(work.doctor(), work.encounterId(), "Theo dõi tại nhà")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("COMPLETED"));
@@ -228,15 +236,15 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
         saveResult(work.technician(), work.lines().get(0), RESULT, null).andExpect(status().isOk());
         saveResult(work.technician(), work.lines().get(1), null, CONCLUSION).andExpect(status().isOk());
 
-        readOrder(work.doctor(), work.encounterId())
+        readOrders(work.doctor(), work.encounterId())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
-                .andExpect(jsonPath("$.data.details[0].quantitativeResult").value(RESULT))
-                .andExpect(jsonPath("$.data.details[0].technicianId").value(work.technician().staffId()))
-                .andExpect(jsonPath("$.data.details[1].qualitativeConclusion").value(CONCLUSION))
-                .andExpect(jsonPath("$.data.details[1].attachments.length()").value(1))
-                .andExpect(jsonPath("$.data.details[1].attachments[0].fileName").value("xquang.pdf"));
-        readOrder(doctor(), work.encounterId()).andExpect(status().isForbidden());
+                .andExpect(jsonPath("$.data[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data[0].details[0].quantitativeResult").value(RESULT))
+                .andExpect(jsonPath("$.data[0].details[0].technicianId").value(work.technician().staffId()))
+                .andExpect(jsonPath("$.data[0].details[1].qualitativeConclusion").value(CONCLUSION))
+                .andExpect(jsonPath("$.data[0].details[1].attachments.length()").value(1))
+                .andExpect(jsonPath("$.data[0].details[1].attachments[0].fileName").value("xquang.pdf"));
+        readOrders(doctor(), work.encounterId()).andExpect(status().isForbidden());
     }
 
     @Test
@@ -272,9 +280,11 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
         }
 
         assertThat(orderRepository.findById(orderId).orElseThrow().getOverallStatus()).isEqualTo("COMPLETED");
-        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
         long closures = lines.stream().flatMap(line -> audits("UPDATE", line).stream())
-                .filter(entry -> entry.getChangeDiff().contains("encounterStatus")).count();
+                // the audit column is jsonb: keys come back in its own order, so match the value, not the whole text
+                .filter(entry -> entry.getChangeDiff().contains("\"orderStatus\": {\"to\": \"COMPLETED\""))
+                .count();
         assertThat(closures).as("the order closes once").isEqualTo(1);
     }
 
@@ -347,7 +357,7 @@ class ParaclinicalResultIntegrationTest extends AbstractParaclinicalIntegrationT
 
         assertThat(countEvents(stream, work.orderId())).as("the doctor is told once").isEqualTo(1);
         assertThat(audits("UPDATE", line)).as("a replay writes no audit entry").hasSize(2);
-        assertThat(encounterRepository.findById(work.encounterId()).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
+        assertThat(encounterRepository.findById(work.encounterId()).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
     }
 
     @Test

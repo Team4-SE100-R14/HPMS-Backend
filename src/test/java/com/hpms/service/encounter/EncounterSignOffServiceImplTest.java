@@ -76,7 +76,7 @@ class EncounterSignOffServiceImplTest {
     @Test
     @DisplayName("A complete encounter should be completed and locked, stamped with the clock and audited as LOCK")
     void signsOff() {
-        when(orderRepository.findOverallStatusByEncounterId(ENCOUNTER_ID)).thenReturn(Optional.of("COMPLETED"));
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(false);
         when(staffRepository.getReferenceById(DOCTOR)).thenReturn(MedicalStaff.builder().staffId(DOCTOR).build());
 
         SignedEncounterResponse response = service.signOff(ENCOUNTER_ID, CONCLUSION, USER);
@@ -95,7 +95,7 @@ class EncounterSignOffServiceImplTest {
     @Test
     @DisplayName("An encounter without a paraclinical order should be signed off")
     void noOrderIsFine() {
-        when(orderRepository.findOverallStatusByEncounterId(ENCOUNTER_ID)).thenReturn(Optional.empty());
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(false);
         when(staffRepository.getReferenceById(DOCTOR)).thenReturn(MedicalStaff.builder().staffId(DOCTOR).build());
 
         assertThat(service.signOff(ENCOUNTER_ID, CONCLUSION, USER).status()).isEqualTo("COMPLETED");
@@ -104,7 +104,7 @@ class EncounterSignOffServiceImplTest {
     @Test
     @DisplayName("The audit entry should hold states only, never the clinical text")
     void auditHoldsNoClinicalText() {
-        when(orderRepository.findOverallStatusByEncounterId(ENCOUNTER_ID)).thenReturn(Optional.empty());
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(false);
         when(staffRepository.getReferenceById(DOCTOR)).thenReturn(MedicalStaff.builder().staffId(DOCTOR).build());
 
         service.signOff(ENCOUNTER_ID, CONCLUSION, USER);
@@ -178,17 +178,15 @@ class EncounterSignOffServiceImplTest {
     @Test
     @DisplayName("A paraclinical order that is not completed should block the sign-off")
     void unfinishedOrder() {
-        for (String status : new String[] {"PENDING", "PROCESSING"}) {
-            when(orderRepository.findOverallStatusByEncounterId(ENCOUNTER_ID)).thenReturn(Optional.of(status));
-            assertRefused(ENCOUNTER_ID, CONCLUSION, ClinicalErrorCode.PARACLINICAL_NOT_COMPLETED);
-        }
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(true);
+        assertRefused(ENCOUNTER_ID, CONCLUSION, ClinicalErrorCode.PARACLINICAL_NOT_COMPLETED);
         assertThat(encounter.getIsLocked()).isFalse();
     }
 
     @Test
     @DisplayName("A prescription still being edited should block the sign-off")
     void draftPrescription() {
-        when(orderRepository.findOverallStatusByEncounterId(ENCOUNTER_ID)).thenReturn(Optional.empty());
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(false);
         when(prescriptionRepository.existsByEncounterAndStatus(ENCOUNTER_ID, "DRAFT")).thenReturn(true);
 
         assertRefused(ENCOUNTER_ID, CONCLUSION, ClinicalErrorCode.PRESCRIPTION_DRAFT_PENDING);

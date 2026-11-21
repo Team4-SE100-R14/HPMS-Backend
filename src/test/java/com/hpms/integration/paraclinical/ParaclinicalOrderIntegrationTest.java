@@ -57,7 +57,7 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
                 .andExpect(jsonPath("$.data.details[1].serviceType").value("IMAGING"));
 
         assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
-        ParaclinicalOrder order = orderRepository.findByEncounterId(encounterId).orElseThrow();
+        ParaclinicalOrder order = orderRepository.findOpenByEncounterId(encounterId).orElseThrow();
         assertThat(order.getOverallStatus()).isEqualTo("PENDING");
 
         assertThat(audits("ADD", order.getOrderId())).singleElement().satisfies(entry -> {
@@ -79,7 +79,7 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
     }
 
     @Test
-    @DisplayName("A second order for the same encounter should be refused with 409 and leave the first one alone")
+    @DisplayName("A second order while the first one is open should be refused with 409 and leave the first one alone")
     void secondOrderIsRefused() throws Exception {
         seedCatalog();
         Staff doctor = doctor();
@@ -91,7 +91,7 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
                 .andExpect(jsonPath("$.errorCode").value("CLS_002"));
 
         assertThat(orderRepository.count()).isEqualTo(1);
-        assertThat(orderRepository.findByEncounterId(encounterId).orElseThrow().getProvisionalDiagnosis())
+        assertThat(orderRepository.findOpenByEncounterId(encounterId).orElseThrow().getProvisionalDiagnosis())
                 .isEqualTo(DIAGNOSIS);
     }
 
@@ -206,20 +206,32 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
     }
 
     @Test
-    @DisplayName("The examining doctor should read the order back; another doctor gets 403 and an unordered encounter 404")
-    void readingTheOrder() throws Exception {
+    @DisplayName("The examining doctor should read the orders of the encounter and one by id; another doctor gets 403")
+    void readingTheOrders() throws Exception {
         seedCatalog();
         Staff doctor = doctor();
         String encounterId = newEncounter(doctor, "IN_PROGRESS");
         String noOrder = newEncounter(doctor, "IN_PROGRESS");
-        placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC).andExpect(status().isCreated());
+        String orderId = orderOf(doctor, encounterId, LAB_CBC);
 
-        readOrder(doctor, encounterId)
+        readOrders(doctor, encounterId)
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.data.details[0].serviceName").value("Công thức máu toàn phần (CBC)"));
-        readOrder(doctor(), encounterId).andExpect(status().isForbidden());
-        readOrder(doctor, noOrder).andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("CLS_001"));
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].orderId").value(orderId))
+                .andExpect(jsonPath("$.data[0].acknowledgedAt").doesNotExist())
+                .andExpect(jsonPath("$.data[0].details[0].serviceName").value("Công thức máu toàn phần (CBC)"));
+        readOrder(doctor, encounterId, orderId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderId").value(orderId));
+        readOrders(doctor(), encounterId).andExpect(status().isForbidden());
+        readOrder(doctor(), encounterId, orderId).andExpect(status().isForbidden());
+
+        // an encounter without orders has an empty list; an order is found only through its own encounter
+        readOrders(doctor, noOrder).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0));
+        readOrder(doctor, noOrder, orderId).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("CLS_001"));
+        readOrder(doctor, encounterId, "CLS-26-9999").andExpect(status().isNotFound());
     }
 
     @Test
@@ -263,7 +275,7 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
         placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC, IMG_XRAY)
                 .andExpect(status().isCreated())
                 .andExpect(header().doesNotExist("Idempotent-Replayed"));
-        String orderId = orderRepository.findByEncounterId(encounterId).orElseThrow().getOrderId();
+        String orderId = orderRepository.findOpenByEncounterId(encounterId).orElseThrow().getOrderId();
 
         placeOrder(doctor, encounterId, DIAGNOSIS, LAB_CBC, IMG_XRAY)
                 .andExpect(status().isOk())
@@ -327,5 +339,195 @@ class ParaclinicalOrderIntegrationTest extends AbstractParaclinicalIntegrationTe
         placeOrder(doctor(), encounterId, DIAGNOSIS, LAB_CBC)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.errorCode").value("CLI_004"));
+    }
+
+    @Test
+    @DisplayName("After the doctor has read the results a second order should be accepted, and the encounter waits again")
+    void secondOrderAfterTheFirstWasRead() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        Staff technician = technician();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        String first = orderOf(doctor, encounterId, LAB_CBC);
+        completeAll(technician, first);
+
+        // the results are in but not read: the encounter still waits and nothing more can be ordered
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
+        placeOrder(doctor, encounterId, "Cần xét nghiệm bổ sung", IMG_XRAY)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_002"));
+
+        acknowledge(doctor, encounterId, first)
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.data.acknowledgedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.acknowledgedByStaffId").value(doctor.staffId()));
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
+
+        placeOrder(doctor, encounterId, "Cần xét nghiệm bổ sung", IMG_XRAY)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.orderId").value(org.hamcrest.Matchers.not(first)))
+                .andExpect(jsonPath("$.data.status").value("PENDING"));
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
+
+        readOrders(doctor, encounterId)
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].orderId").value(first))
+                .andExpect(jsonPath("$.data[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data[1].status").value("PENDING"))
+                .andExpect(jsonPath("$.data[1].acknowledgedAt").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Confirming the results should be refused while the order lacks results, and audited as a refusal")
+    void acknowledgeNeedsTheResults() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        Staff technician = technician();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        String orderId = orderOf(doctor, encounterId, LAB_CBC, IMG_XRAY);
+        String line = detailIds(orderId).get(0);
+
+        acknowledge(doctor, encounterId, orderId)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_023"));
+        accept(technician, line).andExpect(status().isOk());
+        saveResult(technician, line, "HGB 145 g/L", null).andExpect(status().isOk());
+        acknowledge(doctor, encounterId, orderId).andExpect(status().isConflict());
+
+        assertThat(orderRepository.findById(orderId).orElseThrow().getAcknowledgedAt()).isNull();
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
+        assertThat(audits("UPDATE", orderId)).hasSize(2)
+                .allSatisfy(entry -> assertThat(entry.getOutcome()).isEqualTo("FAILURE"));
+    }
+
+    @Test
+    @DisplayName("Confirming twice should answer 200 with the replay header and change nothing the second time")
+    void acknowledgeTwiceIsReplayed() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        String orderId = orderOf(doctor, encounterId, LAB_CBC);
+        completeAll(technician(), orderId);
+        acknowledge(doctor, encounterId, orderId).andExpect(status().isOk());
+        java.time.Instant firstTime = orderRepository.findById(orderId).orElseThrow().getAcknowledgedAt();
+
+        acknowledge(doctor, encounterId, orderId)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.acknowledgedAt").isNotEmpty());
+
+        assertThat(orderRepository.findById(orderId).orElseThrow().getAcknowledgedAt()).isEqualTo(firstTime);
+        assertThat(audits("UPDATE", orderId)).as("only the first confirmation is audited").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Only the examining doctor may confirm, and the order must belong to the encounter in the path")
+    void acknowledgeAccess() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        String other = newEncounter(doctor, "IN_PROGRESS");
+        String orderId = orderOf(doctor, encounterId, LAB_CBC);
+        completeAll(technician(), orderId);
+
+        acknowledge(doctor(), encounterId, orderId)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("CLI_004"));
+        acknowledge(technician(), encounterId, orderId).andExpect(status().isForbidden());
+        acknowledge(staff("NURSE"), encounterId, orderId).andExpect(status().isForbidden());
+        acknowledge(doctor, other, orderId).andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("CLS_001"));
+        acknowledge(doctor, encounterId, "CLS-26-9999").andExpect(status().isNotFound());
+
+        assertThat(orderRepository.findById(orderId).orElseThrow().getAcknowledgedAt()).isNull();
+        assertThat(encounterRepository.findById(encounterId).orElseThrow().getStatus()).isEqualTo("AWAITING_LAB");
+    }
+
+    @Test
+    @DisplayName("An Idempotency-Key should replay its order even after the next cycle, and create nothing new")
+    void keyReplaysAcrossCycles() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        Staff technician = technician();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+
+        placeOrderWithKey(doctor, encounterId, "key-order-1", DIAGNOSIS, LAB_CBC).andExpect(status().isCreated());
+        String first = orderRepository.findOpenByEncounterId(encounterId).orElseThrow().getOrderId();
+        completeAll(technician, first);
+        acknowledge(doctor, encounterId, first).andExpect(status().isOk());
+        placeOrderWithKey(doctor, encounterId, "key-order-2", "Cần xét nghiệm bổ sung", IMG_XRAY)
+                .andExpect(status().isCreated());
+        assertThat(orderRepository.count()).isEqualTo(2);
+
+        // the answer to the first request was lost and it is sent again, after a whole cycle has passed
+        placeOrderWithKey(doctor, encounterId, "key-order-1", DIAGNOSIS, LAB_CBC)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.orderId").value(first))
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+        placeOrderWithKey(doctor, encounterId, "key-order-2", "Cần xét nghiệm bổ sung", IMG_XRAY)
+                .andExpect(status().isOk()).andExpect(header().string("Idempotent-Replayed", "true"));
+
+        assertThat(orderRepository.count()).isEqualTo(2);
+        assertThat(detailRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("The same key for a different request should be refused with 422, and a new key for the same request while one is open with 409")
+    void keyRules() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        placeOrderWithKey(doctor, encounterId, "key-1", DIAGNOSIS, LAB_CBC).andExpect(status().isCreated());
+
+        placeOrderWithKey(doctor, encounterId, "key-1", DIAGNOSIS, IMG_XRAY)
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.errorCode").value("CLS_022"));
+        placeOrderWithKey(doctor, encounterId, "key-1", "Chẩn đoán khác", LAB_CBC)
+                .andExpect(status().isUnprocessableEntity());
+        // another key is another request: the open order is in the way, even if it asks for the same thing
+        placeOrderWithKey(doctor, encounterId, "key-2", DIAGNOSIS, LAB_CBC)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("CLS_002"));
+
+        assertThat(orderRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A key is per encounter, and an unsafe or too long key is refused with 400")
+    void keyScopeAndFormat() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String first = newEncounter(doctor, "IN_PROGRESS");
+        String second = newEncounter(doctor, "IN_PROGRESS");
+
+        placeOrderWithKey(doctor, first, "same-key", DIAGNOSIS, LAB_CBC).andExpect(status().isCreated());
+        placeOrderWithKey(doctor, second, "same-key", DIAGNOSIS, LAB_CBC).andExpect(status().isCreated());
+        placeOrderWithKey(doctor, second, "has space", DIAGNOSIS, LAB_CBC).andExpect(status().isBadRequest());
+        placeOrderWithKey(doctor, second, "k".repeat(65), DIAGNOSIS, LAB_CBC).andExpect(status().isBadRequest());
+
+        assertThat(orderRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("The database should keep the orders of an encounter sequential, and acknowledge only a completed order")
+    void databaseKeepsOrdersSequential() throws Exception {
+        seedCatalog();
+        Staff doctor = doctor();
+        String encounterId = newEncounter(doctor, "IN_PROGRESS");
+        String orderId = orderOf(doctor, encounterId, LAB_CBC);
+
+        // a second open order of the same encounter, however it gets there
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "insert into paraclinical_order (order_id, encounter_id, overall_status) values ('CLS-X-0001', ?, 'PENDING')",
+                encounterId)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        // a read receipt on an order that is not complete
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "update paraclinical_order set acknowledged_at = now() where order_id = ?", orderId))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        // the same idempotency key twice on one encounter
+        completeAll(technician(), orderId);
+        acknowledge(doctor, encounterId, orderId).andExpect(status().isOk());
+        jdbc.update("update paraclinical_order set idempotency_key = 'k' where order_id = ?", orderId);
+        jdbc.update("insert into paraclinical_order (order_id, encounter_id, overall_status, idempotency_key) "
+                + "values ('CLS-X-0002', ?, 'PENDING', 'other')", encounterId);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "update paraclinical_order set idempotency_key = 'k', acknowledged_at = now(), overall_status = 'COMPLETED' "
+                        + "where order_id = 'CLS-X-0002'")).isInstanceOf(org.springframework.dao.DataAccessException.class);
     }
 }

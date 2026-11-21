@@ -99,10 +99,8 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
     }
 
     private void requireNoOpenWork(String encounterId) {
-        boolean orderUnfinished = orderRepository.findOverallStatusByEncounterId(encounterId)
-                .map(status -> !ClinicalConstants.PARACLINICAL_COMPLETED.equals(status))
-                .orElse(false);
-        if (orderUnfinished) {
+        // an encounter may have had several paraclinical orders: none may still wait for its results
+        if (orderRepository.existsUnfinishedByEncounterId(encounterId)) {
             throw new AppException(ClinicalErrorCode.PARACLINICAL_NOT_COMPLETED);
         }
         if (prescriptionRepository.existsByEncounterAndStatus(encounterId, ClinicalConstants.PRESCRIPTION_DRAFT)) {

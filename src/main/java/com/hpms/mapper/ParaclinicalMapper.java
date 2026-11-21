@@ -43,6 +43,8 @@ public final class ParaclinicalMapper {
                 order.getOrderDateTime(),
                 doctor == null ? null : doctor.getStaffId(),
                 doctor == null ? null : doctor.getFullName(),
+                order.getAcknowledgedAt(),
+                order.getAcknowledgedBy() == null ? null : order.getAcknowledgedBy().getStaffId(),
                 details.stream()
                         .map(detail -> toDetail(detail, attachmentsByDetail.getOrDefault(detail.getDetailId(), List.of())))
                         .toList());

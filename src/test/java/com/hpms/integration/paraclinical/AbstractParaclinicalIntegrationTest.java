@@ -166,21 +166,56 @@ abstract class AbstractParaclinicalIntegrationTest extends AbstractIntegrationTe
         for (String code : serviceCodes) {
             codes.append(codes.isEmpty() ? "" : ",").append('"').append(code).append('"');
         }
-        return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/paraclinical-order")
+        return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/paraclinical-orders")
                 .header("Authorization", "Bearer " + doctor.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"provisionalDiagnosis\":\"" + diagnosis + "\",\"serviceCodes\":[" + codes + "]}"));
     }
 
-    protected ResultActions readOrder(Staff who, String encounterId) throws Exception {
-        return mockMvc.perform(get("/api/v1/encounters/" + encounterId + "/paraclinical-order")
+    /** Like {@link #placeOrder} with an {@code Idempotency-Key} header. */
+    protected ResultActions placeOrderWithKey(Staff doctor, String encounterId, String key, String diagnosis,
+                                              String... serviceCodes) throws Exception {
+        StringBuilder codes = new StringBuilder();
+        for (String code : serviceCodes) {
+            codes.append(codes.isEmpty() ? "" : ",").append('"').append(code).append('"');
+        }
+        return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/paraclinical-orders")
+                .header("Authorization", "Bearer " + doctor.token())
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"provisionalDiagnosis\":\"" + diagnosis + "\",\"serviceCodes\":[" + codes + "]}"));
+    }
+
+    /** Every order of the encounter. */
+    protected ResultActions readOrders(Staff who, String encounterId) throws Exception {
+        return mockMvc.perform(get("/api/v1/encounters/" + encounterId + "/paraclinical-orders")
                 .header("Authorization", "Bearer " + who.token()));
     }
 
-    /** Orders the given services as the encounter's own doctor and returns the order id. */
+    protected ResultActions readOrder(Staff who, String encounterId, String orderId) throws Exception {
+        return mockMvc.perform(get("/api/v1/encounters/" + encounterId + "/paraclinical-orders/" + orderId)
+                .header("Authorization", "Bearer " + who.token()));
+    }
+
+    /** The doctor confirms having read the results of the order. */
+    protected ResultActions acknowledge(Staff doctor, String encounterId, String orderId) throws Exception {
+        return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/paraclinical-orders/" + orderId
+                + "/acknowledge").header("Authorization", "Bearer " + doctor.token()));
+    }
+
+    /** Orders the given services as the encounter's own doctor and returns the id of the order that is open now. */
     protected String orderOf(Staff doctor, String encounterId, String... serviceCodes) throws Exception {
         placeOrder(doctor, encounterId, "Nghi ngờ viêm phổi", serviceCodes);
-        return orderRepository.findByEncounterId(encounterId).orElseThrow().getOrderId();
+        return orderRepository.findOpenByEncounterId(encounterId).orElseThrow().getOrderId();
+    }
+
+    /** A technician takes every line of the order and saves a result for each, so the order is complete. */
+    protected void completeAll(Staff technician, String orderId) throws Exception {
+        for (String line : detailIds(orderId)) {
+            accept(technician, line).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+            saveResult(technician, line, "Kết quả " + line, null)
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        }
     }
 
     /** The codes of the order's service lines, in the order they were requested. */

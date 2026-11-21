@@ -212,8 +212,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ORDER_NOT_FOUND | CLS_001 | Lượt khám này chưa có phiếu chỉ định cận lâm sàng (HTTP 404) |
-| ORDER_ALREADY_EXISTS | CLS_002 | Lượt khám đã có phiếu chỉ định cận lâm sàng, không thể tạo thêm phiếu thứ hai (HTTP 409) |
+| ORDER_NOT_FOUND | CLS_001 | Không tìm thấy phiếu chỉ định cận lâm sàng của lượt khám này (HTTP 404) |
+| OPEN_ORDER_EXISTS | CLS_002 | Lượt khám đang có phiếu chỉ định cận lâm sàng chưa xác nhận đã xem kết quả. Hãy chờ có kết quả và xác nhận đã xem trước khi chỉ định thêm (HTTP 409) |
 | ENCOUNTER_NOT_IN_PROGRESS | CLS_003 | Chỉ chỉ định cận lâm sàng được cho lượt khám đang ở trạng thái Đang khám (HTTP 409) |
 | SERVICE_NOT_AVAILABLE | CLS_004 | Có dịch vụ cận lâm sàng không tồn tại hoặc đã ngừng sử dụng (HTTP 422) |
 | DETAIL_NOT_FOUND | CLS_005 | Không tìm thấy dịch vụ cận lâm sàng (HTTP 404) |
@@ -233,3 +233,5 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | TOO_MANY_FILES | CLS_019 | Mỗi dịch vụ chỉ được đính kèm tối đa 20 tệp (HTTP 422) |
 | FILE_ALREADY_ATTACHED | CLS_020 | Tệp này đã được đính kèm (HTTP 409) |
 | RESULT_TECHNICIAN_ONLY | CLS_021 | Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên (HTTP 403) |
+| IDEMPOTENCY_KEY_REUSED | CLS_022 | Khóa Idempotency-Key này đã được dùng cho một yêu cầu chỉ định khác (HTTP 422) |
+| ORDER_NOT_COMPLETED | CLS_023 | Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả (HTTP 409) |

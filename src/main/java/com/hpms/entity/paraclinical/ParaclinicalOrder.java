@@ -22,8 +22,9 @@ public class ParaclinicalOrder {
     @Column(name = "order_id", length = 50)
     private String orderId;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "encounter_id", nullable = false, unique = true)
+    /** An encounter may have several orders, one after the other; at most one is open (see {@link #acknowledgedAt}). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "encounter_id", nullable = false)
     private ClinicalEncounter encounter;
 
     @Builder.Default
@@ -40,6 +41,21 @@ public class ParaclinicalOrder {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ordered_by")
     private MedicalStaff orderedBy;
+
+    /**
+     * When the ordering doctor confirmed reading the results; null while the order is open. An order stays open until
+     * then, and the encounter stays in "awaiting results" with it (diagram 3: the doctor reads the results).
+     */
+    @Column(name = "acknowledged_at")
+    private Instant acknowledgedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "acknowledged_by")
+    private MedicalStaff acknowledgedBy;
+
+    /** The {@code Idempotency-Key} of the request that created the order, if the client sent one. */
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
 
     @Builder.Default
     @Column(name = "created_at", nullable = false)
