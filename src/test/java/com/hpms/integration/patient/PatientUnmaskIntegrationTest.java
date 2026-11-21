@@ -125,7 +125,14 @@ class PatientUnmaskIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.value").value(citizenId));
 
+        // a locked encounter is a completed one: the database keeps the lock flag and the status together
+        Instant signedAt = Instant.now();
+        encounter.setStatus("IN_PROGRESS");
+        encounterRepository.save(encounter);
+        encounter.setStatus("COMPLETED");
         encounter.setIsLocked(true);
+        encounter.setCompletionTime(signedAt);
+        encounter.setLockedAt(signedAt);
         encounterRepository.save(encounter);
 
         unmask(doctor.token(), patientId, "CITIZEN_ID")

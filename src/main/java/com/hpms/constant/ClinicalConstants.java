@@ -17,6 +17,15 @@ public final class ClinicalConstants {
     public static final int ADDENDUM_REASON_MIN = 5;
     public static final int ADDENDUM_REASON_MAX = 255;
 
+    /** Request header carrying the client's key for an addendum, and the shape a key may have. */
+    public static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+    public static final String IDEMPOTENCY_KEY_PATTERN = "[A-Za-z0-9_-]{16,64}";
+    /** Response header set on the answer to a retried request, which created nothing new. */
+    public static final String REPLAYED_HEADER = "Idempotent-Replayed";
+
+    /** {@code closure_note} the 24-hour auto-lock job writes; the database allows a jump to COMPLETED only with it. */
+    public static final String AUTO_LOCK_NOTE = "AUTO_LOCKED_24H_INACTIVITY";
+
     /** Longest treatment conclusion accepted at sign-off. */
     public static final int CONCLUSION_MAX = 2000;
 

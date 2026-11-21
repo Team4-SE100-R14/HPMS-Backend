@@ -108,12 +108,18 @@ abstract class AbstractParaclinicalIntegrationTest extends AbstractIntegrationTe
     protected String newEncounter(String patientId, Staff doctor, String status) {
         String encounterId = "enc_" + UUID.randomUUID();
         inTransaction(() -> {
-            entityManager.persist(ClinicalEncounter.builder()
+            ClinicalEncounter.ClinicalEncounterBuilder builder = ClinicalEncounter.builder()
                     .encounterId(encounterId)
                     .patient(entityManager.getReference(Patient.class, patientId))
                     .healthRecord(entityManager.getReference(HealthRecord.class, "rec_" + patientId))
                     .doctor(entityManager.getReference(MedicalStaff.class, doctor.staffId()))
-                    .chiefComplaint("Sốt cao").status(status).build());
+                    .chiefComplaint("Sốt cao").status(status);
+            if ("COMPLETED".equals(status)) {
+                // the database requires a completed encounter to be locked and stamped (chk_encounter_*)
+                java.time.Instant now = java.time.Instant.now();
+                builder.isLocked(true).completionTime(now).lockedAt(now);
+            }
+            entityManager.persist(builder.build());
             return null;
         });
         return encounterId;

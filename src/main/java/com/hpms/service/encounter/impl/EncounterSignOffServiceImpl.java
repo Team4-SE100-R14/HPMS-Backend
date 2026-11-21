@@ -14,15 +14,30 @@ import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.encounter.EncounterRefusal;
 import com.hpms.service.encounter.EncounterSignOffService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 
+/**
+ * Signs an encounter off and locks it. Only the part that must be atomic runs in a transaction: taking the encounter
+ * row lock, checking what the sign-off depends on, writing the lock and its audit entry. Looking up who the caller is
+ * and recording a refusal happen outside it, so a connection is held only while the lock is.
+ *
+ * <p>Isolation is READ COMMITTED, deliberately. The encounter row lock ({@code SELECT ... FOR UPDATE}) is the mutex:
+ * a second sign-off waits for it and then sees the encounter completed. Each check after the lock is a new statement
+ * and so sees what committed while the lock was awaited. Work cannot slip in between the checks and the write,
+ * because the database refuses to add a prescription or paraclinical order to an encounter whose row is being locked
+ * (they take the row FOR SHARE, which waits for this lock). A stronger level would only add serialization failures to
+ * retry.
+ */
 @Service
 public class EncounterSignOffServiceImpl implements EncounterSignOffService {
 
@@ -36,6 +51,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
     private final EncounterAccessPolicy accessPolicy;
     private final AccountAuditRecorder audit;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     public EncounterSignOffServiceImpl(ClinicalEncounterRepository encounterRepository,
                                        ParaclinicalOrderRepository orderRepository,
@@ -43,7 +59,8 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
                                        MedicalStaffRepository medicalStaffRepository,
                                        EncounterAccessPolicy accessPolicy,
                                        AccountAuditRecorder audit,
-                                       Clock clock) {
+                                       Clock clock,
+                                       PlatformTransactionManager transactionManager) {
         this.encounterRepository = encounterRepository;
         this.orderRepository = orderRepository;
         this.prescriptionRepository = prescriptionRepository;
@@ -51,24 +68,42 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
         this.accessPolicy = accessPolicy;
         this.audit = audit;
         this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Override
-    @Transactional
     public SignedEncounterResponse signOff(String encounterId, SignOffRequest request, String actorUserId) {
-        // the row lock serialises two sign-offs: the second one finds the encounter completed
+        String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
+        String conclusion = request == null ? null : request.treatmentConclusion();
+        try {
+            return transaction.execute(status -> signOffUnderLock(encounterId, conclusion, actorUserId, staffId));
+        } catch (EncounterRefusal refusal) {
+            // the transaction is over and its lock released; the trace gets its own short transaction
+            audit.recordRefusal(actorUserId, AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_ENCOUNTER, encounterId,
+                    AuditJson.object().put("reason", refusal.reason()).build());
+            throw new AppException(refusal.error());
+        }
+    }
+
+    private SignedEncounterResponse signOffUnderLock(String encounterId, String conclusion, String actorUserId,
+                                                      String staffId) {
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
-        String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
 
         if (!accessPolicy.maySignOff(staffId, encounter)) {
-            refuse(actorUserId, encounterId, REFUSAL_NOT_EXAMINING_DOCTOR, ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
+            throw new EncounterRefusal(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED, REFUSAL_NOT_EXAMINING_DOCTOR);
         }
-        if (!EncounterStatus.IN_PROGRESS.is(encounter.getStatus()) || Boolean.TRUE.equals(encounter.getIsLocked())) {
-            refuse(actorUserId, encounterId, REFUSAL_NOT_IN_PROGRESS, ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS);
+        // the state machine: COMPLETED is reached from IN_PROGRESS only (from AWAITING_LAB the doctor first reads the
+        // results, which puts the encounter back in IN_PROGRESS), and a locked encounter never moves again
+        boolean mayComplete = !Boolean.TRUE.equals(encounter.getIsLocked())
+                && EncounterStatus.of(encounter.getStatus())
+                        .map(current -> current.canMoveTo(EncounterStatus.COMPLETED))
+                        .orElse(false);
+        if (!mayComplete) {
+            throw new EncounterRefusal(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS, REFUSAL_NOT_IN_PROGRESS);
         }
 
-        String conclusion = request == null ? null : request.treatmentConclusion();
         requireComplete(encounter, conclusion);
         requireNoOpenWork(encounterId);
 
@@ -80,7 +115,8 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
         encounter.setLockedAt(now);
         encounter.setLockedBy(medicalStaffRepository.getReferenceById(staffId));
 
-        // only states are recorded, never the clinical text: the audit trail must not become a second medical record
+        // only states are recorded, never the clinical text: the audit trail must not become a second medical record;
+        // it joins this transaction, so the lock and its trace are saved together or not at all
         audit.record(actorUserId, AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_ENCOUNTER, encounterId,
                 AuditJson.object()
                         .change("status", EncounterStatus.IN_PROGRESS.name(), EncounterStatus.COMPLETED.name())
@@ -106,13 +142,6 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
         if (prescriptionRepository.existsByEncounterAndStatus(encounterId, ClinicalConstants.PRESCRIPTION_DRAFT)) {
             throw new AppException(ClinicalErrorCode.PRESCRIPTION_DRAFT_PENDING);
         }
-    }
-
-    /** Keeps a trace of the refused attempt (its own transaction survives the rollback), then fails the request. */
-    private void refuse(String actorUserId, String encounterId, String reason, ClinicalErrorCode error) {
-        audit.recordRefusal(actorUserId, AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_ENCOUNTER, encounterId,
-                AuditJson.object().put("reason", reason).build());
-        throw new AppException(error);
     }
 
     private static boolean isBlank(String value) {
