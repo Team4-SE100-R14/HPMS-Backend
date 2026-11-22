@@ -13,6 +13,7 @@ import java.util.Optional;
  *
  * <ul>
  *   <li><b>Sign-off</b>: only the examining doctor of the encounter.</li>
+ *   <li><b>Paraclinical orders</b> (order, read results): the examining doctor of the encounter.</li>
  *   <li><b>Addenda</b> (add and list): the examining doctor, always, so someone can still correct a record when
  *       nobody else has access; or another doctor who is treating the same patient right now, that is who has an
  *       unlocked encounter of that patient in progress or awaiting lab results. That access ends as soon as the
@@ -37,6 +38,11 @@ public class EncounterAccessPolicy {
     }
 
     public boolean maySignOff(String staffId, ClinicalEncounter encounter) {
+        return isExaminingDoctor(staffId, encounter);
+    }
+
+    /** Ordering paraclinical services and reading their results: the examining doctor of the encounter. */
+    public boolean mayHandleParaclinical(String staffId, ClinicalEncounter encounter) {
         return isExaminingDoctor(staffId, encounter);
     }
 

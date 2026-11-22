@@ -46,6 +46,10 @@ public interface MedicalStaffRepository
     @EntityGraph(attributePaths = "account")
     Page<MedicalStaff> findAll(Specification<MedicalStaff> spec, Pageable pageable);
 
+    /** Role of the staff profile that belongs to the login account; empty for accounts without a staff profile. */
+    @Query("select s.role from MedicalStaff s where s.account.userId = :userId")
+    Optional<String> findRoleByAccountId(@Param("userId") String userId);
+
     /** Staff code of the person who owns the login account; empty for accounts without a staff profile. */
     @Query("select s.staffId from MedicalStaff s where s.account.userId = :userId")
     Optional<String> findStaffIdByAccountId(@Param("userId") String userId);

@@ -32,7 +32,7 @@ public class ParaclinicalOrderDetail {
     @Column(name = "service_type", nullable = false, length = 50)
     private String serviceType;
 
-    @Column(name = "quantitative_result")
+    @Column(name = "quantitative_result", columnDefinition = "TEXT")
     private String quantitativeResult;
 
     @Column(name = "qualitative_conclusion", columnDefinition = "TEXT")
@@ -41,6 +41,10 @@ public class ParaclinicalOrderDetail {
     @Builder.Default
     @Column(name = "detail_status", nullable = false, length = 30)
     private String detailStatus = "PENDING";
+
+    /** When a technician took the service over (intake). */
+    @Column(name = "started_time")
+    private Instant startedTime;
 
     @Column(name = "completed_time")
     private Instant completedTime;

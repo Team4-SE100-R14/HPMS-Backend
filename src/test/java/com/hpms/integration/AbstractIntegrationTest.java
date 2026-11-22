@@ -1,6 +1,8 @@
 package com.hpms.integration;
 
 import com.hpms.support.IntegrationTestCleaner;
+import com.hpms.support.FakeObjectStorage;
+import com.hpms.support.FakeStorageConfig;
 import com.hpms.support.TestContainers;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 import javax.sql.DataSource;
@@ -24,6 +27,7 @@ import javax.sql.DataSource;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(FakeStorageConfig.class)
 public abstract class AbstractIntegrationTest {
 
     @Autowired
@@ -34,6 +38,9 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    protected FakeObjectStorage storage;
 
     @DynamicPropertySource
     static void containerProperties(DynamicPropertyRegistry registry) {
@@ -54,5 +61,6 @@ public abstract class AbstractIntegrationTest {
     void cleanDatabaseAndCache() {
         // Built per test from this test's own context: a test with its own bean overrides gets its own context
         new IntegrationTestCleaner(dataSource, redis).clean();
+        storage.reset();
     }
 }

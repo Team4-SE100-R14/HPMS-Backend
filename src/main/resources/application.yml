@@ -58,6 +58,30 @@ app:
       backfill-on-startup: ${PII_BACKFILL_ON_STARTUP:false}
 
 # -------------------------------------------------------------------
+# File storage (paraclinical result images and reports)
+# -------------------------------------------------------------------
+# The browser uploads straight to S3 through signed URLs; the backend never carries file bytes.
+# Credentials are NOT configured here: the AWS SDK reads AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+# from the environment (or an IAM role when deployed on AWS).
+app.storage:
+  # s3 (default). "fake" is an in-memory store used by tests only.
+  type: ${STORAGE_TYPE:s3}
+  bucket: ${HPMS_S3_BUCKET:}
+  region: ${AWS_REGION:ap-southeast-2}
+  # REQUIRED, no default: the bucket may be shared by several environments, so each one writes under its own
+  # prefix (dev on a developer machine, prod in production).
+  key-prefix: ${HPMS_S3_PREFIX:}
+  url-ttl: ${HPMS_S3_URL_TTL:PT5M}
+
+# Size ceilings of paraclinical result files (CON-04): one PDF/JPEG/PNG, one DICOM key-image, all files of an order.
+# part-size is the size of one part of a multipart upload (S3 needs at least 5 MB per part but the last).
+app.paraclinical.upload:
+  document-max: ${PARACLINICAL_DOCUMENT_MAX:10MB}
+  dicom-max: ${PARACLINICAL_DICOM_MAX:100MB}
+  order-max: ${PARACLINICAL_ORDER_MAX:250MB}
+  part-size: ${PARACLINICAL_PART_SIZE:10MB}
+
+# -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration
 # -------------------------------------------------------------------
 cors:

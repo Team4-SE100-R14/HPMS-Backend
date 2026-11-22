@@ -11,6 +11,7 @@ They are intentionally separated from production Flyway schema migrations (`db/m
 src/main/resources/db/seed/
 ├── 01_seed_departments.sql     # Baseline hospital departments (5 representative departments from SRS)
 ├── 02_seed_role_accounts.sql   # Pre-configured user accounts & domain profiles for each role
+├── 03_seed_paraclinical_services.sql # Paraclinical service catalog (3 laboratory, 3 imaging)
 └── README.md                   # Seed documentation & credentials reference
 ```
 
