@@ -18,7 +18,8 @@ public enum SystemErrorCode implements BaseErrorCode {
     FORBIDDEN("SYS_009", "Bạn không có quyền thực hiện thao tác này", HttpStatus.FORBIDDEN),
     RATE_LIMIT_EXCEEDED("SYS_010", "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.", HttpStatus.TOO_MANY_REQUESTS),
     MALFORMED_REQUEST("SYS_011", "Nội dung yêu cầu sai định dạng hoặc không đọc được", HttpStatus.BAD_REQUEST),
-    UNSUPPORTED_MEDIA_TYPE("SYS_012", "Định dạng nội dung không được hỗ trợ", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    UNSUPPORTED_MEDIA_TYPE("SYS_012", "Định dạng nội dung không được hỗ trợ", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
+    STORAGE_UNAVAILABLE("SYS_013", "Dịch vụ lưu trữ tệp tạm thời không khả dụng. Vui lòng thử lại sau.", HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String code;
     private final String message;

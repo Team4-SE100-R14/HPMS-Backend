@@ -15,6 +15,10 @@ public final class PropertyKeys {
     public static final String TOKEN_REVOCATION_STORE = "app.security.token-revocation-store";
     public static final String PII_BACKFILL_ON_STARTUP = "app.security.pii.backfill-on-startup";
 
+    public static final String STORAGE_TYPE = "app.storage.type";
+    /** Value of {@code app.storage.type} for Amazon S3 (the default). */
+    public static final String STORAGE_S3 = "s3";
+
     /** Value of a {@code *-store} property that keeps the state in the application's memory. */
     public static final String STORE_MEMORY = "memory";
     /** Value of a {@code *-store} property that keeps the state in Redis (the default). */
