@@ -21,7 +21,7 @@ import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.service.encounter.EncounterAccessPolicy;
-import com.hpms.service.paraclinical.Idempotent;
+import com.hpms.common.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAccessPolicy;
 import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.UploadPolicy;
@@ -333,7 +333,8 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
     @Override
     public AttachmentDownloadResponse downloadUrl(String detailId, String attachmentId, String actorUserId) {
         MediaAttachment target = tx.execute(status -> {
-            MediaAttachment attachment = attachmentRepository.findById(attachmentId)
+            // one query fetches the attachment with its detail → order → encounter chain, avoiding lazy-load round trips
+            MediaAttachment attachment = attachmentRepository.findByIdForDownload(attachmentId)
                     .filter(found -> found.getOrderDetail().getDetailId().equals(detailId))
                     .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ATTACHMENT_NOT_FOUND));
             ClinicalEncounter encounter = attachment.getOrderDetail().getOrder().getEncounter();

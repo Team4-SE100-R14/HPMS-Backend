@@ -16,7 +16,7 @@ import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
-import com.hpms.service.paraclinical.Idempotent;
+import com.hpms.common.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAccessPolicy;
 import com.hpms.service.paraclinical.ParaclinicalOrderCompletedEvent;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;

@@ -5,7 +5,7 @@ import com.hpms.dto.response.paraclinical.ParaclinicalOrderResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ParaclinicalErrorCode;
-import com.hpms.service.paraclinical.Idempotent;
+import com.hpms.common.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalEventStream;
 import com.hpms.service.paraclinical.ParaclinicalOrderService;
 import com.hpms.support.ControllerSliceTest;

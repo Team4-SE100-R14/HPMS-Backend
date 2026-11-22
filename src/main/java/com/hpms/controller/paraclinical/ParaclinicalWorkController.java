@@ -18,7 +18,7 @@ import com.hpms.enums.ParaclinicalServiceType;
 import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
-import com.hpms.service.paraclinical.Idempotent;
+import com.hpms.common.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
 import jakarta.validation.Valid;

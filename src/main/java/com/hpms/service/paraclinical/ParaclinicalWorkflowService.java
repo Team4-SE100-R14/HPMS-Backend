@@ -1,5 +1,6 @@
 package com.hpms.service.paraclinical;
 
+import com.hpms.common.Idempotent;
 import com.hpms.dto.request.paraclinical.SaveResultRequest;
 import com.hpms.dto.response.paraclinical.ParaclinicalDetailUpdateResponse;
 import com.hpms.dto.response.paraclinical.WorklistItemResponse;

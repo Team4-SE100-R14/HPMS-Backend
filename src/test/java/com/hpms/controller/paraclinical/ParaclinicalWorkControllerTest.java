@@ -11,7 +11,7 @@ import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ParaclinicalErrorCode;
 import com.hpms.dto.response.paraclinical.MediaAttachmentResponse;
-import com.hpms.service.paraclinical.Idempotent;
+import com.hpms.common.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalAttachmentService;
 import com.hpms.service.paraclinical.ParaclinicalWorkflowService;
 import com.hpms.support.ControllerSliceTest;

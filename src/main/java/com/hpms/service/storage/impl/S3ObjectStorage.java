@@ -91,6 +91,13 @@ public class S3ObjectStorage implements ObjectStorage {
                 .build()).url().toString());
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Idempotent on the S3 side: when the upload was already joined (the browser retried a completion whose 200
+     * was lost in transit) S3 returns {@code NoSuchUpload} but the object is there, so the method returns normally
+     * rather than propagating an error.
+     */
     @Override
     public void completeMultipartUpload(String key, String uploadId, List<UploadedPart> parts) {
         List<CompletedPart> completed = parts.stream()

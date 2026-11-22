@@ -1,5 +1,6 @@
 package com.hpms.service.paraclinical;
 
+import com.hpms.common.Idempotent;
 import com.hpms.dto.request.paraclinical.AbortUploadRequest;
 import com.hpms.dto.request.paraclinical.CompleteUploadRequest;
 import com.hpms.dto.request.paraclinical.InitiateUploadRequest;

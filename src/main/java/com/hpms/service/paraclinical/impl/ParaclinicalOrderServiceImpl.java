@@ -23,7 +23,7 @@ import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.paraclinical.ParaclinicalServiceRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterAccessPolicy;
-import com.hpms.service.paraclinical.Idempotent;
+import com.hpms.common.Idempotent;
 import com.hpms.service.paraclinical.ParaclinicalOrderAssembler;
 import com.hpms.service.paraclinical.ParaclinicalOrderService;
 import com.hpms.service.security.audit.AccountAuditRecorder;

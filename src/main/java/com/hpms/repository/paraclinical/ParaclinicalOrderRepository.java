@@ -42,9 +42,14 @@ public interface ParaclinicalOrderRepository extends JpaRepository<ParaclinicalO
     @Query("select o from ParaclinicalOrder o where o.orderId = :orderId")
     Optional<ParaclinicalOrder> findByIdForUpdate(@Param("orderId") String orderId);
 
-    /** Same lock as {@link #findByIdForUpdate}, found from one of the order's service lines. */
+    /**
+     * Same lock as {@link #findByIdForUpdate}, found from one of the order's service lines. Also eagerly fetches
+     * {@code orderedBy} and its {@code account} so that {@code announceCompletion} can read the doctor's user-id
+     * without extra round trips when the last result arrives.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select o from ParaclinicalOrder o where o.orderId = "
-            + "(select d.order.orderId from ParaclinicalOrderDetail d where d.detailId = :detailId)")
+    @Query("select o from ParaclinicalOrder o "
+            + "left join fetch o.orderedBy ob left join fetch ob.account "
+            + "where o.orderId = (select d.order.orderId from ParaclinicalOrderDetail d where d.detailId = :detailId)")
     Optional<ParaclinicalOrder> findByDetailIdForUpdate(@Param("detailId") String detailId);
 }

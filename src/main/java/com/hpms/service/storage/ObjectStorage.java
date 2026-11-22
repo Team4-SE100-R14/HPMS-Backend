@@ -22,7 +22,15 @@ public interface ObjectStorage {
     /** Signed URL for one {@code PUT} of part {@code partNumber} (1-based) of a multipart upload. */
     String presignPart(String key, String uploadId, int partNumber);
 
-    /** Joins the uploaded parts into the object. */
+    /**
+     * Finalises a multipart upload by joining the parts the browser already sent directly to S3.
+     *
+     * <p><b>Why the backend calls this, not the browser:</b> the browser uploads each part straight to S3 through a
+     * short-lived presigned URL ({@link #presignPart}), so file bytes never pass through the application server.
+     * However, the S3 {@code CompleteMultipartUpload} API requires AWS credentials that must never be shared with a
+     * browser; it is therefore always the backend that calls it, after the browser reports back the ETag of every part
+     * it uploaded. The browser cannot complete an upload on its own.
+     */
     void completeMultipartUpload(String key, String uploadId, List<UploadedPart> parts);
 
     /** Discards a multipart upload and the parts already sent. Harmless when it no longer exists. */
