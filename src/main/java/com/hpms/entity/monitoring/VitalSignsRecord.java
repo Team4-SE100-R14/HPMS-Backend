@@ -57,7 +57,7 @@ public class VitalSignsRecord {
     @Column(name = "spo2")
     private Integer spo2;
 
-    @Column(name = "consciousness_level", nullable = false, length = 5)
+    @Column(name = "consciousness_level", length = 5)
     private String consciousnessLevel;
 
     @Builder.Default
@@ -73,6 +73,17 @@ public class VitalSignsRecord {
 
     @Column(name = "vitals_code", length = 50)
     private String vitalsCode;
+
+    /** Set when the sheet is voided; a voided sheet is ignored by charts and by later evaluations. */
+    @Column(name = "voided_at")
+    private Instant voidedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "voided_by")
+    private MedicalStaff voidedBy;
+
+    @Column(name = "void_reason")
+    private String voidReason;
 
     @Builder.Default
     @Column(name = "created_at", nullable = false)

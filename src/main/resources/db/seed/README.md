@@ -12,6 +12,7 @@ src/main/resources/db/seed/
 ├── 01_seed_departments.sql     # Baseline hospital departments (5 representative departments from SRS)
 ├── 02_seed_role_accounts.sql   # Pre-configured user accounts & domain profiles for each role
 ├── 03_seed_paraclinical_services.sql # Paraclinical service catalog (3 laboratory, 3 imaging)
+├── 04_seed_inpatient_fixtures.sql # Two admitted patients in beds of the inpatient ward (vital sign monitoring dev data)
 └── README.md                   # Seed documentation & credentials reference
 ```
 

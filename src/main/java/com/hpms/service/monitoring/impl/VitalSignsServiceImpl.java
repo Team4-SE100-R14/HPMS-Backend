@@ -1,0 +1,199 @@
+package com.hpms.service.monitoring.impl;
+
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.MonitoringConstants;
+import com.hpms.dto.request.monitoring.RecordVitalsRequest;
+import com.hpms.dto.response.monitoring.AdmittedPatientResponse;
+import com.hpms.dto.response.monitoring.InpatientVitalsContextResponse;
+import com.hpms.dto.response.monitoring.InpatientVitalsContextResponse.ParameterLimit;
+import com.hpms.dto.response.monitoring.VitalSignsResponse;
+import com.hpms.entity.inpatient.Bed;
+import com.hpms.entity.inpatient.InpatientRecord;
+import com.hpms.entity.monitoring.VitalSignsRecord;
+import com.hpms.enums.InpatientStatus;
+import com.hpms.enums.VitalCompleteness;
+import com.hpms.exception.AppException;
+import com.hpms.exception.SystemErrorCode;
+import com.hpms.exception.VitalSignErrorCode;
+import com.hpms.mapper.VitalSignsMapper;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
+import com.hpms.repository.monitoring.VitalSignsRecordRepository;
+import com.hpms.service.account.CodeGenerator;
+import com.hpms.service.monitoring.VitalSignsRecordedEvent;
+import com.hpms.service.monitoring.VitalSignsService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.util.AuditJson;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Stores bedside sheets. A sheet is only ever added: the checks that do not need the database run first, then the
+ * inpatient record is read {@code FOR SHARE} so a discharge cannot slip in between the status check and the insert.
+ * The sheet, its code and its audit entry are one transaction; the rule engine is told about the sheet through an
+ * event it handles after the commit, so charting never waits for, or fails because of, the evaluation.
+ */
+@Service
+public class VitalSignsServiceImpl implements VitalSignsService {
+
+    private static final List<ParameterLimit> LIMITS = List.of(
+            new ParameterLimit("TEMPERATURE", "°C", MonitoringConstants.TEMPERATURE_MIN, MonitoringConstants.TEMPERATURE_MAX),
+            new ParameterLimit("SYSTOLIC_BP", "mmHg", String.valueOf(MonitoringConstants.SYSTOLIC_MIN),
+                    String.valueOf(MonitoringConstants.SYSTOLIC_MAX)),
+            new ParameterLimit("DIASTOLIC_BP", "mmHg", String.valueOf(MonitoringConstants.DIASTOLIC_MIN),
+                    String.valueOf(MonitoringConstants.DIASTOLIC_MAX)),
+            new ParameterLimit("PULSE_RATE", "bpm", String.valueOf(MonitoringConstants.PULSE_MIN),
+                    String.valueOf(MonitoringConstants.PULSE_MAX)),
+            new ParameterLimit("RESPIRATORY_RATE", "breaths/min", String.valueOf(MonitoringConstants.RESPIRATORY_MIN),
+                    String.valueOf(MonitoringConstants.RESPIRATORY_MAX)),
+            new ParameterLimit("SPO2", "%", String.valueOf(MonitoringConstants.SPO2_MIN),
+                    String.valueOf(MonitoringConstants.SPO2_MAX)));
+
+    private final InpatientRecordRepository inpatientRepository;
+    private final VitalSignsRecordRepository vitalsRepository;
+    private final MedicalStaffRepository staffRepository;
+    private final CodeGenerator codeGenerator;
+    private final AccountAuditRecorder audit;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+
+    public VitalSignsServiceImpl(InpatientRecordRepository inpatientRepository,
+                                 VitalSignsRecordRepository vitalsRepository,
+                                 MedicalStaffRepository staffRepository,
+                                 CodeGenerator codeGenerator,
+                                 AccountAuditRecorder audit,
+                                 ApplicationEventPublisher events,
+                                 Clock clock) {
+        this.inpatientRepository = inpatientRepository;
+        this.vitalsRepository = vitalsRepository;
+        this.staffRepository = staffRepository;
+        this.codeGenerator = codeGenerator;
+        this.audit = audit;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdmittedPatientResponse> admittedPatients(Collection<String> departmentCodes) {
+        if (departmentCodes == null || departmentCodes.isEmpty()) {
+            return List.of();
+        }
+        return inpatientRepository.findByStatusInDepartments(InpatientStatus.UNDER_TREATMENT.name(), departmentCodes)
+                .stream()
+                .map(record -> new AdmittedPatientResponse(
+                        record.getInpatientId(),
+                        record.getHealthRecord().getPatient().getPatientId(),
+                        record.getHealthRecord().getPatient().getFullName(),
+                        wardOf(record),
+                        record.getCurrentBed() == null ? null : record.getCurrentBed().getRoomNumber(),
+                        record.getCurrentBed() == null ? null : record.getCurrentBed().getBedId(),
+                        record.getAdmissionDateTime()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public InpatientVitalsContextResponse context(String inpatientId) {
+        InpatientRecord record = inpatientRepository.findById(inpatientId)
+                .orElseThrow(() -> new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
+        requireUnderTreatment(record);
+        Bed bed = record.getCurrentBed();
+        VitalSignsResponse latest = vitalsRepository.findValidByInpatient(inpatientId, PageRequest.of(0, 1)).stream()
+                .findFirst().map(VitalSignsMapper::toResponse).orElse(null);
+        return new InpatientVitalsContextResponse(
+                record.getInpatientId(),
+                record.getHealthRecord().getPatient().getPatientId(),
+                record.getHealthRecord().getPatient().getFullName(),
+                wardOf(record),
+                bed == null ? null : bed.getRoomNumber(),
+                bed == null ? null : bed.getBedId(),
+                record.getAdmissionDateTime(),
+                LIMITS,
+                latest);
+    }
+
+    @Override
+    @Transactional
+    public VitalSignsResponse record(RecordVitalsRequest request, String actorUserId) {
+        String staffId = staffRepository.findStaffIdByAccountId(actorUserId)
+                .orElseThrow(() -> new AppException(SystemErrorCode.FORBIDDEN));
+        requireAtLeastOneValue(request);
+        requireDiastolicBelowSystolic(request);
+        Instant now = clock.instant();
+        if (request.measuredAt().isAfter(now)) {
+            throw new AppException(VitalSignErrorCode.MEASUREMENT_TIME_IN_FUTURE);
+        }
+
+        InpatientRecord record = inpatientRepository.findByIdForShare(request.inpatientId())
+                .orElseThrow(() -> new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
+        requireUnderTreatment(record);
+
+        VitalSignsRecord sheet = VitalSignsRecord.builder()
+                .vitalsId("vit_" + UUID.randomUUID())
+                .vitalsCode(codeGenerator.next(MonitoringConstants.VITALS_CODE_PREFIX))
+                .inpatientRecord(record)
+                .measurementContext(MonitoringConstants.CONTEXT_INPATIENT)
+                .recordedDateTime(request.measuredAt())
+                .pulseRate(request.pulseRate())
+                .temperature(request.temperature())
+                .systolicBp(request.systolicBp())
+                .diastolicBp(request.diastolicBp())
+                .respiratoryRate(request.respiratoryRate())
+                .spo2(request.spo2())
+                .consciousnessLevel(request.consciousnessLevel())
+                .supplementalOxygen(Boolean.TRUE.equals(request.supplementalOxygen()))
+                .recordedBy(staffRepository.getReferenceById(staffId))
+                .createdAt(now)
+                .build();
+        boolean complete = VitalSignsMapper.missingParameters(sheet).isEmpty();
+        sheet.setCompletenessStatus((complete ? VitalCompleteness.COMPLETE
+                : VitalCompleteness.INCOMPLETE_VITAL_SIGNS).name());
+        vitalsRepository.save(sheet);
+
+        // the audit trail keeps who charted what sheet, never the measured values
+        audit.record(actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_VITAL_SIGNS, sheet.getVitalsId(),
+                AuditJson.object()
+                        .put("vitalsCode", sheet.getVitalsCode())
+                        .put("inpatientId", record.getInpatientId())
+                        .put("completeness", sheet.getCompletenessStatus())
+                        .build());
+        events.publishEvent(new VitalSignsRecordedEvent(sheet.getVitalsId(), record.getInpatientId()));
+        return VitalSignsMapper.toResponse(sheet);
+    }
+
+    private static void requireUnderTreatment(InpatientRecord record) {
+        if (!InpatientStatus.UNDER_TREATMENT.is(record.getStatus())) {
+            throw new AppException(VitalSignErrorCode.INPATIENT_NOT_UNDER_TREATMENT);
+        }
+    }
+
+    private static void requireAtLeastOneValue(RecordVitalsRequest request) {
+        if (request.pulseRate() == null && request.temperature() == null && request.systolicBp() == null
+                && request.diastolicBp() == null && request.respiratoryRate() == null && request.spo2() == null) {
+            throw new AppException(VitalSignErrorCode.NO_VITAL_VALUE);
+        }
+    }
+
+    /** Both pressures present: the diastolic one must be the lower (REQ-REC-01 exception 1). */
+    private static void requireDiastolicBelowSystolic(RecordVitalsRequest request) {
+        if (request.systolicBp() != null && request.diastolicBp() != null
+                && request.diastolicBp() >= request.systolicBp()) {
+            throw new AppException(VitalSignErrorCode.BLOOD_PRESSURE_INVALID);
+        }
+    }
+
+    private static String wardOf(InpatientRecord record) {
+        return record.getCurrentBed() != null
+                ? record.getCurrentBed().getDepartment().getDepartmentCode()
+                : record.getAdmittingDepartment().getDepartmentCode();
+    }
+}

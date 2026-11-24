@@ -20,6 +20,7 @@ public final class AuditConstants {
     public static final String ACTION_LOGOUT = "LOGOUT";
     public static final String ACTION_UNMASK = "UNMASK";
     public static final String ACTION_VIEW = "VIEW";
+    public static final String ACTION_CANCEL = "CANCEL";
 
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
@@ -34,6 +35,9 @@ public final class AuditConstants {
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
+
+    // data_entity: vital signs
+    public static final String ENTITY_VITAL_SIGNS = "vital_signs_record";
 
     // data_entity: paraclinical orders and results
     public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";

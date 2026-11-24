@@ -1,9 +1,15 @@
 package com.hpms.repository.inpatient;
 
 import com.hpms.entity.inpatient.InpatientRecord;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 
 public interface InpatientRecordRepository extends JpaRepository<InpatientRecord, String> {
 
@@ -14,4 +20,23 @@ public interface InpatientRecordRepository extends JpaRepository<InpatientRecord
     boolean existsByAttendingDoctorAndStatus(@Param("patientId") String patientId,
                                              @Param("staffId") String staffId,
                                              @Param("status") String status);
+
+    /**
+     * Loads the record and takes its row {@code FOR SHARE} until the transaction ends: charting vital signs and
+     * a discharge (which updates the row) cannot interleave, so no sheet lands on a record being discharged.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select r from InpatientRecord r where r.inpatientId = :inpatientId")
+    Optional<InpatientRecord> findByIdForShare(@Param("inpatientId") String inpatientId);
+
+    /**
+     * Admitted patients of the wards, that is of the departments of their bed, or of the admitting department while
+     * they have no bed: the worklist a nurse picks a patient from.
+     */
+    @Query("select r from InpatientRecord r left join r.currentBed b "
+            + "where r.status = :status and coalesce(b.department.departmentCode, r.admittingDepartment.departmentCode) "
+            + "in :departmentCodes "
+            + "order by b.roomNumber, b.bedId, r.inpatientId")
+    List<InpatientRecord> findByStatusInDepartments(@Param("status") String status,
+                                                    @Param("departmentCodes") Collection<String> departmentCodes);
 }
