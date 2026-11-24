@@ -8,6 +8,8 @@ import com.hpms.entity.prescription.PrescriptionDetail;
 import com.hpms.repository.consultation.ChronicConditionRow;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.PatientEncounterRow;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
+import com.hpms.repository.inpatient.InpatientSummaryRow;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
 import com.hpms.repository.prescription.PrescriptionDetailRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
@@ -71,6 +73,7 @@ class PatientPortalRepositoryTest {
     @Autowired private PrescriptionRepository prescriptions;
     @Autowired private PrescriptionDetailRepository prescriptionDetails;
     @Autowired private ParaclinicalOrderDetailRepository results;
+    @Autowired private InpatientRecordRepository inpatients;
     @Autowired private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -360,5 +363,66 @@ class PatientPortalRepositoryTest {
 
         assertThat(results.findByEncounterIdAndStatus("PK-1", "COMPLETED"))
                 .extracting(ParaclinicalOrderDetail::getDetailId).containsExactly("L-1", "L-2");
+    }
+
+    // ---------------- inpatient admissions ----------------
+
+    private void admission(String id, String patient, String status, Instant admitted, Instant discharged,
+                           String icd10, String conclusion) {
+        jdbc.update("INSERT INTO inpatient_record (inpatient_id, record_id, admission_date_time, discharge_date_time, "
+                        + "admitting_department_code, admission_diagnosis, status, attending_doctor_id, icd10_code, "
+                        + "discharge_conclusion) VALUES (?, ?, ?, ?, 'DEP_CARDIO', 'Viêm phổi', ?, 'NV-1', ?, ?)",
+                id, "rec-" + patient, Timestamp.from(admitted), discharged == null ? null : Timestamp.from(discharged),
+                status, icd10, conclusion);
+    }
+
+    @Test
+    @DisplayName("The admissions are the discharged ones of the patient only, the most recently admitted first, with "
+            + "the department, the ICD-10 diagnosis and the conclusion")
+    void dischargedAdmissions() {
+        admission("BA-1", "BN-1", "DISCHARGED", JULY, JULY.plusSeconds(86400 * 5), "I10", "Ổn định");
+        admission("BA-2", "BN-1", "DISCHARGED", SEPTEMBER, SEPTEMBER.plusSeconds(86400 * 3), null, null);
+        admission("BA-3", "BN-1", "UNDER_TREATMENT", AUGUST, null, "J00", null);   // still in treatment
+        admission("BA-4", "BN-1", "INITIALIZED", AUGUST, null, null, null);        // waiting for a bed
+        admission("BA-5", "BN-2", "DISCHARGED", SEPTEMBER, SEPTEMBER.plusSeconds(86400), "I10", "Đỡ"); // another patient
+
+        Page<InpatientSummaryRow> page = inpatients.findPatientAdmissions("BN-1", "DISCHARGED", PageRequest.of(0, 10));
+
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getContent()).extracting(InpatientSummaryRow::inpatientId).containsExactly("BA-2", "BA-1");
+        InpatientSummaryRow older = page.getContent().get(1);
+        assertThat(older.departmentName()).isEqualTo("Khoa Tim mạch");
+        assertThat(older.admissionDateTime()).isEqualTo(JULY);
+        assertThat(older.dischargeDateTime()).isEqualTo(JULY.plusSeconds(86400 * 5));
+        assertThat(older.admissionDiagnosis()).isEqualTo("Viêm phổi");
+        assertThat(older.icd10Code()).isEqualTo("I10");
+        assertThat(older.diseaseName()).isEqualTo("Bệnh tăng huyết áp vô căn (nguyên phát)");
+        assertThat(older.dischargeConclusion()).isEqualTo("Ổn định");
+        // an admission with no ICD-10 code or conclusion is still listed
+        assertThat(page.getContent().get(0).icd10Code()).isNull();
+        assertThat(page.getContent().get(0).dischargeConclusion()).isNull();
+    }
+
+    @Test
+    @DisplayName("The admissions are paged and the total counts every discharged one")
+    void admissionsArePaged() {
+        admission("BA-1", "BN-1", "DISCHARGED", JULY, JULY.plusSeconds(3600), "I10", "Ổn định");
+        admission("BA-2", "BN-1", "DISCHARGED", AUGUST, AUGUST.plusSeconds(3600), "I10", "Ổn định");
+        admission("BA-3", "BN-1", "DISCHARGED", SEPTEMBER, SEPTEMBER.plusSeconds(3600), "I10", "Ổn định");
+
+        Page<InpatientSummaryRow> second = inpatients.findPatientAdmissions("BN-1", "DISCHARGED", PageRequest.of(1, 2));
+
+        assertThat(second.getTotalElements()).isEqualTo(3);
+        assertThat(second.getTotalPages()).isEqualTo(2);
+        assertThat(second.getContent()).extracting(InpatientSummaryRow::inpatientId).containsExactly("BA-1");
+    }
+
+    @Test
+    @DisplayName("A patient with no admission gets an empty page")
+    void noAdmissions() {
+        admission("BA-1", "BN-2", "DISCHARGED", JULY, JULY.plusSeconds(3600), "I10", "Ổn định");
+
+        assertThat(inpatients.findPatientAdmissions("BN-1", "DISCHARGED", PageRequest.of(0, 10)).getContent())
+                .isEmpty();
     }
 }

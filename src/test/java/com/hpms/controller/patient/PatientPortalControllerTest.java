@@ -4,12 +4,14 @@ import com.hpms.dto.response.patient.DiagnosisResponse;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
+import com.hpms.dto.response.patient.PatientInpatientSummaryResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.enums.PiiField;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.service.patient.PatientEncounterPortalService;
+import com.hpms.service.patient.PatientInpatientPortalService;
 import com.hpms.service.patient.PatientPortalService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
@@ -58,6 +60,7 @@ class PatientPortalControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PatientPortalService portalService;
     @MockitoBean private PatientEncounterPortalService encounterService;
+    @MockitoBean private PatientInpatientPortalService inpatientService;
 
     @Test
     @DisplayName("A patient reads their profile: 200, masked identifiers, allergies, and nothing cacheable")
@@ -115,7 +118,7 @@ class PatientPortalControllerTest {
         for (Role role : List.of(Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
             mockMvc.perform(get(URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
         }
-        verifyNoInteractions(portalService, encounterService);
+        verifyNoInteractions(portalService, encounterService, inpatientService);
     }
 
     @Test
@@ -289,5 +292,69 @@ class PatientPortalControllerTest {
         }
         mockMvc.perform(get(ENCOUNTERS_URL)).andExpect(status().isUnauthorized());
         verifyNoInteractions(encounterService);
+    }
+
+    // ---------------- inpatient admissions ----------------
+
+    private static final String INPATIENT_URL = "/api/v1/patient/inpatient-records";
+    private static final PatientInpatientSummaryResponse ADMISSION = new PatientInpatientSummaryResponse("BA-26-0041",
+            "Khoa Nội trú chung", LocalDate.of(2026, 8, 12), LocalDate.of(2026, 8, 18), "DISCHARGED",
+            "Viêm phổi, không xác định tác nhân", new DiagnosisResponse("J18", "Viêm phổi, tác nhân không xác định"),
+            "Ổn định, tiếp tục uống thuốc theo đơn");
+
+    @Test
+    @DisplayName("A patient lists their inpatient admissions: 200, the page, its metadata, and nothing cacheable")
+    void listInpatientRecords() throws Exception {
+        when(inpatientService.list(any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(ADMISSION), PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get(INPATIENT_URL).with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(jsonPath("$.data[0].inpatientId").value("BA-26-0041"))
+                .andExpect(jsonPath("$.data[0].departmentName").value("Khoa Nội trú chung"))
+                .andExpect(jsonPath("$.data[0].admittedAt").value("2026-08-12"))
+                .andExpect(jsonPath("$.data[0].dischargedAt").value("2026-08-18"))
+                .andExpect(jsonPath("$.data[0].status").value("DISCHARGED"))
+                .andExpect(jsonPath("$.data[0].admissionDiagnosis").value("Viêm phổi, không xác định tác nhân"))
+                .andExpect(jsonPath("$.data[0].diagnosis.icd10Code").value("J18"))
+                .andExpect(jsonPath("$.data[0].dischargeConclusion").value("Ổn định, tiếp tục uống thuốc theo đơn"))
+                .andExpect(jsonPath("$.pagination.totalElements").value(1));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(inpatientService).list(eq(TestTokens.USER_ID), eq(null), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("A page or size outside the limits is 400 and never reaches the service")
+    void listInpatientRecordsValidation() throws Exception {
+        for (String[] query : new String[][]{{"page", "-1"}, {"size", "0"}, {"size", "51"}}) {
+            mockMvc.perform(get(INPATIENT_URL).param(query[0], query[1]).with(TestTokens.access(Role.PATIENT)))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(inpatientService);
+    }
+
+    @Test
+    @DisplayName("Another patient asked for in the query is handed to the service, which refuses it with PAT_013")
+    void inpatientOfAnotherPatient() throws Exception {
+        when(inpatientService.list(any(), eq("BN-26-0002"), any()))
+                .thenThrow(new AppException(PatientErrorCode.HEALTH_RECORD_ACCESS_FORBIDDEN));
+
+        mockMvc.perform(get(INPATIENT_URL).param("patientId", "BN-26-0002").with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("PAT_013"));
+    }
+
+    @Test
+    @DisplayName("Only a patient may read the admissions: staff get 403, and without a token it is 401")
+    void inpatientOnlyForPatients() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(get(INPATIENT_URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get(INPATIENT_URL)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(inpatientService);
     }
 }
