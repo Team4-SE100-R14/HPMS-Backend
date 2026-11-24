@@ -425,4 +425,50 @@ class PatientPortalRepositoryTest {
         assertThat(inpatients.findPatientAdmissions("BN-1", "DISCHARGED", PageRequest.of(0, 10)).getContent())
                 .isEmpty();
     }
+
+    // ---------------- the medicines taken now ----------------
+
+    @Test
+    @DisplayName("The lines to filter are those of issued prescriptions from completed visits that nothing replaced, "
+            + "of the patient only, the most recently prescribed first")
+    void currentMedicineLines() {
+        medication("M-1", "Amlodipine");
+        medication("M-2", "Losartan");
+        openEncounter("PK-1", "BN-1", "I10", AUGUST);
+        openEncounter("PK-2", "BN-1", "I10", SEPTEMBER);
+        openEncounter("PK-3", "BN-1", "I10", SEPTEMBER);   // never completed
+        openEncounter("PK-4", "BN-2", "I10", SEPTEMBER);   // another patient
+        prescription("P-OLD", "PK-1", "LOCKED", null, AUGUST);
+        prescription("P-NEW", "PK-1", "LOCKED", "P-OLD", AUGUST.plusSeconds(60));          // replaces P-OLD
+        prescription("P-DRAFT", "PK-1", "DRAFT", null, AUGUST);
+        prescription("P-2", "PK-2", "LOCKED", null, SEPTEMBER);
+        prescription("P-3", "PK-3", "LOCKED", null, SEPTEMBER);
+        prescription("P-4", "PK-4", "LOCKED", null, SEPTEMBER);
+        prescriptionLine("D-OLD", "P-OLD", "M-1", 30);
+        prescriptionLine("D-NEW", "P-NEW", "M-1", 20);
+        prescriptionLine("D-DRAFT", "P-DRAFT", "M-1", 10);
+        prescriptionLine("D-2A", "P-2", "M-1", 30);
+        prescriptionLine("D-2B", "P-2", "M-2", 60);
+        prescriptionLine("D-3", "P-3", "M-1", 30);
+        prescriptionLine("D-4", "P-4", "M-1", 30);
+        complete("PK-1", AUGUST.plusSeconds(3600));
+        complete("PK-2", SEPTEMBER.plusSeconds(3600));
+        complete("PK-4", SEPTEMBER.plusSeconds(3600));
+
+        List<PrescriptionDetail> lines = prescriptionDetails.findCurrentByPatient("BN-1", "COMPLETED", "LOCKED");
+
+        assertThat(lines).extracting(PrescriptionDetail::getDetailId).containsExactly("D-2A", "D-2B", "D-NEW");
+        PrescriptionDetail first = lines.get(0);
+        assertThat(first.getMedication().getCommercialName()).isEqualTo("Amlodipine");
+        assertThat(first.getPrescription().getPrescriptionCode()).isEqualTo("DT-P-2");
+        assertThat(first.getPrescription().getDoctor().getFullName()).isEqualTo("Phan Huỳnh Hùng");
+        assertThat(first.getPrescription().getEncounter().getEncounterId()).isEqualTo("PK-2");
+        assertThat(first.getDurationDays()).isEqualTo(30);
+    }
+
+    @Test
+    @DisplayName("A patient with no completed prescription has no line to filter")
+    void noMedicineLines() {
+        assertThat(prescriptionDetails.findCurrentByPatient("BN-1", "COMPLETED", "LOCKED")).isEmpty();
+    }
 }

@@ -8,11 +8,13 @@ import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.dto.response.patient.PatientInpatientSummaryResponse;
+import com.hpms.dto.response.patient.PatientMedicationResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.service.patient.PatientEncounterPortalService;
 import com.hpms.service.patient.PatientInpatientPortalService;
+import com.hpms.service.patient.PatientMedicationPortalService;
 import com.hpms.service.patient.PatientPortalService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -46,13 +48,16 @@ public class PatientPortalController {
     private final PatientPortalService portalService;
     private final PatientEncounterPortalService encounterService;
     private final PatientInpatientPortalService inpatientService;
+    private final PatientMedicationPortalService medicationService;
 
     public PatientPortalController(PatientPortalService portalService,
                                    PatientEncounterPortalService encounterService,
-                                   PatientInpatientPortalService inpatientService) {
+                                   PatientInpatientPortalService inpatientService,
+                                   PatientMedicationPortalService medicationService) {
         this.portalService = portalService;
         this.encounterService = encounterService;
         this.inpatientService = inpatientService;
+        this.medicationService = medicationService;
     }
 
     /**
@@ -130,5 +135,25 @@ public class PatientPortalController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.okPaged("Hồ sơ điều trị nội trú", result.getContent(), meta));
+    }
+
+    /** The medicines the patient is taking now, the most recently prescribed first. */
+    @GetMapping("/medications/current")
+    public ResponseEntity<BaseResponse<List<PatientMedicationResponse>>> currentMedications(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "" + PatientConstants.PORTAL_DEFAULT_PAGE_SIZE) int size) {
+        if (page < 0 || size < 1 || size > PatientConstants.PORTAL_MAX_PAGE_SIZE) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Trang phải từ 0 và kích thước trang từ 1 đến " + PatientConstants.PORTAL_MAX_PAGE_SIZE);
+        }
+        Page<PatientMedicationResponse> result = medicationService.listCurrent(jwt.getSubject(), patientId,
+                PageRequest.of(page, size));
+        PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages(), result.hasNext(), result.hasPrevious());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.okPaged("Đơn thuốc đang dùng", result.getContent(), meta));
     }
 }

@@ -5,6 +5,7 @@ import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.dto.response.patient.PatientInpatientSummaryResponse;
+import com.hpms.dto.response.patient.PatientMedicationResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.enums.PiiField;
 import com.hpms.enums.Role;
@@ -12,6 +13,7 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.service.patient.PatientEncounterPortalService;
 import com.hpms.service.patient.PatientInpatientPortalService;
+import com.hpms.service.patient.PatientMedicationPortalService;
 import com.hpms.service.patient.PatientPortalService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
@@ -61,6 +63,7 @@ class PatientPortalControllerTest {
     @MockitoBean private PatientPortalService portalService;
     @MockitoBean private PatientEncounterPortalService encounterService;
     @MockitoBean private PatientInpatientPortalService inpatientService;
+    @MockitoBean private PatientMedicationPortalService medicationService;
 
     @Test
     @DisplayName("A patient reads their profile: 200, masked identifiers, allergies, and nothing cacheable")
@@ -118,7 +121,7 @@ class PatientPortalControllerTest {
         for (Role role : List.of(Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
             mockMvc.perform(get(URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
         }
-        verifyNoInteractions(portalService, encounterService, inpatientService);
+        verifyNoInteractions(portalService, encounterService, inpatientService, medicationService);
     }
 
     @Test
@@ -356,5 +359,73 @@ class PatientPortalControllerTest {
         }
         mockMvc.perform(get(INPATIENT_URL)).andExpect(status().isUnauthorized());
         verifyNoInteractions(inpatientService);
+    }
+
+    // ---------------- medicines taken now ----------------
+
+    private static final String MEDICATIONS_URL = "/api/v1/patient/medications/current";
+    private static final PatientMedicationResponse MEDICINE = new PatientMedicationResponse("Amlodipine",
+            "Amlodipine besylate", "5mg", "1 viên/ngày", "Uống vào buổi sáng sau ăn", "ORAL", 30, "Viên", 30,
+            LocalDate.of(2026, 9, 28), LocalDate.of(2026, 10, 27), 17, "ACTIVE", "DT-26-0001", "PK-26-0128",
+            "Phan Huỳnh Hùng");
+
+    @Test
+    @DisplayName("A patient lists the medicines they take now: 200, the page, its metadata, and nothing cacheable")
+    void currentMedications() throws Exception {
+        when(medicationService.listCurrent(any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(MEDICINE), PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get(MEDICATIONS_URL).with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(jsonPath("$.data[0].medicationName").value("Amlodipine"))
+                .andExpect(jsonPath("$.data[0].strength").value("5mg"))
+                .andExpect(jsonPath("$.data[0].usageFrequency").value("1 viên/ngày"))
+                .andExpect(jsonPath("$.data[0].dosageInstructions").value("Uống vào buổi sáng sau ăn"))
+                .andExpect(jsonPath("$.data[0].quantity").value(30))
+                .andExpect(jsonPath("$.data[0].unit").value("Viên"))
+                .andExpect(jsonPath("$.data[0].startDate").value("2026-09-28"))
+                .andExpect(jsonPath("$.data[0].endDate").value("2026-10-27"))
+                .andExpect(jsonPath("$.data[0].daysLeft").value(17))
+                .andExpect(jsonPath("$.data[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data[0].prescriptionCode").value("DT-26-0001"))
+                .andExpect(jsonPath("$.data[0].encounterId").value("PK-26-0128"))
+                .andExpect(jsonPath("$.pagination.totalElements").value(1));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(medicationService).listCurrent(eq(TestTokens.USER_ID), eq(null), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("A page or size outside the limits is 400 and never reaches the service")
+    void currentMedicationsValidation() throws Exception {
+        for (String[] query : new String[][]{{"page", "-1"}, {"size", "0"}, {"size", "51"}}) {
+            mockMvc.perform(get(MEDICATIONS_URL).param(query[0], query[1]).with(TestTokens.access(Role.PATIENT)))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(medicationService);
+    }
+
+    @Test
+    @DisplayName("Another patient asked for in the query is handed to the service, which refuses it with PAT_013")
+    void medicationsOfAnotherPatient() throws Exception {
+        when(medicationService.listCurrent(any(), eq("BN-26-0002"), any()))
+                .thenThrow(new AppException(PatientErrorCode.HEALTH_RECORD_ACCESS_FORBIDDEN));
+
+        mockMvc.perform(get(MEDICATIONS_URL).param("patientId", "BN-26-0002").with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("PAT_013"));
+    }
+
+    @Test
+    @DisplayName("Only a patient may read the medicines: staff get 403, and without a token it is 401")
+    void medicationsOnlyForPatients() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(get(MEDICATIONS_URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get(MEDICATIONS_URL)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(medicationService);
     }
 }
