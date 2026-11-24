@@ -1,0 +1,225 @@
+package com.hpms.service.monitoring.impl;
+
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.MonitoringConstants;
+import com.hpms.entity.auth.Department;
+import com.hpms.entity.inpatient.Bed;
+import com.hpms.entity.inpatient.InpatientRecord;
+import com.hpms.entity.monitoring.MedicalAlert;
+import com.hpms.entity.monitoring.MedicalAlertParameter;
+import com.hpms.entity.monitoring.VitalParameterResult;
+import com.hpms.entity.monitoring.VitalSignsRecord;
+import com.hpms.enums.InpatientStatus;
+import com.hpms.enums.VitalAssessment;
+import com.hpms.enums.VitalLevel;
+import com.hpms.enums.VitalParameter;
+import com.hpms.mapper.VitalSignsMapper;
+import com.hpms.repository.monitoring.MedicalAlertParameterRepository;
+import com.hpms.repository.monitoring.MedicalAlertRepository;
+import com.hpms.repository.monitoring.VitalParameterResultRepository;
+import com.hpms.repository.monitoring.VitalSignsRecordRepository;
+import com.hpms.service.account.CodeGenerator;
+import com.hpms.service.monitoring.AlertNotification;
+import com.hpms.service.monitoring.AlertSuppression;
+import com.hpms.service.monitoring.EvaluationOutcome;
+import com.hpms.service.monitoring.EvaluationOutcome.Disposition;
+import com.hpms.service.monitoring.MonitoringConfigProvider;
+import com.hpms.service.monitoring.VitalSignsEvaluator;
+import com.hpms.service.monitoring.rule.Assessment;
+import com.hpms.service.monitoring.rule.ParameterReading;
+import com.hpms.service.monitoring.rule.RuleEngine;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.util.AuditJson;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * The rule engine of one sheet. Every parameter is classified and its level stored, whatever happens next. Then, for a
+ * sheet that is the newest of its patient, the rules decide; the parameters of a verdict that are not held back by
+ * the cooldown go into one alert, the held-back ones are only reported as silent telemetry.
+ *
+ * <p>The cooldown is taken parameter by parameter before the alert is stored and given back if the transaction does
+ * not commit, so a failed save never leaves a parameter silenced without an alert.
+ */
+@Service
+public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
+
+    private static final Logger log = LoggerFactory.getLogger(VitalSignsEvaluatorImpl.class);
+
+    private final VitalSignsRecordRepository vitalsRepository;
+    private final VitalParameterResultRepository resultRepository;
+    private final MedicalAlertRepository alertRepository;
+    private final MedicalAlertParameterRepository alertParameterRepository;
+    private final MonitoringConfigProvider config;
+    private final RuleEngine ruleEngine;
+    private final AlertSuppression suppression;
+    private final CodeGenerator codeGenerator;
+    private final AccountAuditRecorder audit;
+    private final Clock clock;
+
+    public VitalSignsEvaluatorImpl(VitalSignsRecordRepository vitalsRepository,
+                                   VitalParameterResultRepository resultRepository,
+                                   MedicalAlertRepository alertRepository,
+                                   MedicalAlertParameterRepository alertParameterRepository,
+                                   MonitoringConfigProvider config,
+                                   RuleEngine ruleEngine,
+                                   AlertSuppression suppression,
+                                   CodeGenerator codeGenerator,
+                                   AccountAuditRecorder audit,
+                                   Clock clock) {
+        this.vitalsRepository = vitalsRepository;
+        this.resultRepository = resultRepository;
+        this.alertRepository = alertRepository;
+        this.alertParameterRepository = alertParameterRepository;
+        this.config = config;
+        this.ruleEngine = ruleEngine;
+        this.suppression = suppression;
+        this.codeGenerator = codeGenerator;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional
+    public EvaluationOutcome evaluate(String vitalsId) {
+        VitalSignsRecord sheet = vitalsRepository.findById(vitalsId).orElse(null);
+        if (sheet == null || sheet.getInpatientRecord() == null || sheet.getVoidedAt() != null
+                || resultRepository.existsByVitalsRecordVitalsId(vitalsId)) {
+            return EvaluationOutcome.skipped(vitalsId, null);
+        }
+        InpatientRecord inpatient = sheet.getInpatientRecord();
+        String inpatientId = inpatient.getInpatientId();
+        Department ward = wardOf(inpatient);
+
+        List<ParameterReading> readings = classify(sheet);
+        storeResults(sheet, inpatientId, readings);
+
+        if (!InpatientStatus.UNDER_TREATMENT.is(inpatient.getStatus())) {
+            return EvaluationOutcome.skipped(vitalsId, inpatientId);
+        }
+        if (vitalsRepository.existsValidMeasuredAfter(inpatientId, vitalsId, sheet.getRecordedDateTime())) {
+            // an older reading entered late says nothing about how the patient is now
+            log.info("Sheet {} was measured before a sheet already charted: levels stored, no alert", vitalsId);
+            return new EvaluationOutcome(vitalsId, inpatientId, Disposition.BACKFILLED, null, null, List.of(),
+                    ward.getDepartmentCode());
+        }
+
+        readings.stream().filter(reading -> reading.level() == VitalLevel.NORMAL)
+                .forEach(reading -> suppression.reset(inpatientId, reading.parameter()));
+
+        Assessment assessment = ruleEngine.assess(readings);
+        if (assessment.verdict() != VitalAssessment.RED_ALERT && assessment.verdict() != VitalAssessment.YELLOW_ALERT) {
+            return new EvaluationOutcome(vitalsId, inpatientId, Disposition.EVALUATED, assessment.verdict(), null,
+                    List.of(), ward.getDepartmentCode());
+        }
+
+        VitalLevel severity = assessment.verdict() == VitalAssessment.RED_ALERT ? VitalLevel.RED : VitalLevel.YELLOW;
+        List<ParameterReading> admitted = new ArrayList<>();
+        List<ParameterReading> held = new ArrayList<>();
+        giveCooldownBackUnlessCommitted(inpatientId, admitted);
+        for (ParameterReading cause : assessment.causes()) {
+            (suppression.admit(inpatientId, cause.parameter(), cause.level()) ? admitted : held).add(cause);
+        }
+        if (admitted.isEmpty()) {
+            return new EvaluationOutcome(vitalsId, inpatientId, Disposition.EVALUATED, assessment.verdict(), null,
+                    held, ward.getDepartmentCode());
+        }
+        AlertNotification alert = storeAlert(sheet, inpatient, ward, severity, admitted);
+        return new EvaluationOutcome(vitalsId, inpatientId, Disposition.EVALUATED, assessment.verdict(), alert, held,
+                ward.getDepartmentCode());
+    }
+
+    private List<ParameterReading> classify(VitalSignsRecord sheet) {
+        List<ParameterReading> readings = new ArrayList<>();
+        for (VitalParameter parameter : VitalParameter.values()) {
+            var value = VitalSignsMapper.valueOf(sheet, parameter);
+            VitalLevel level = value == null ? VitalLevel.MISSING : config.band(parameter).classify(value);
+            readings.add(new ParameterReading(parameter, value, level));
+        }
+        return readings;
+    }
+
+    private void storeResults(VitalSignsRecord sheet, String inpatientId, List<ParameterReading> readings) {
+        Instant now = clock.instant();
+        resultRepository.saveAll(readings.stream().map(reading -> VitalParameterResult.builder()
+                .resultId("vpr_" + UUID.randomUUID())
+                .vitalsRecord(sheet)
+                .inpatientId(inpatientId)
+                .parameterName(reading.parameter().name())
+                .measuredValue(reading.value())
+                .thresholdLevel(reading.level().name())
+                .measuredAt(sheet.getRecordedDateTime())
+                .evaluatedAt(now)
+                .build()).toList());
+    }
+
+    private AlertNotification storeAlert(VitalSignsRecord sheet, InpatientRecord inpatient, Department ward,
+                                         VitalLevel severity, List<ParameterReading> parameters) {
+        Instant now = clock.instant();
+        Bed bed = inpatient.getCurrentBed();
+        String location = bed == null ? null : bed.getRoomNumber() + "/" + bed.getBedId();
+        MedicalAlert alert = MedicalAlert.builder()
+                .alertId("alr_" + UUID.randomUUID())
+                .alertCode(codeGenerator.next(MonitoringConstants.ALERT_CODE_PREFIX))
+                .vitalsRecord(sheet)
+                .inpatientRecord(inpatient)
+                .department(ward)
+                .detectedTime(now)
+                .severity(severity.name())
+                .violatingParameters(String.join("; ", parameters.stream()
+                        .map(reading -> reading.parameter().name() + "=" + reading.displayValue()).toList()))
+                .patientLocation(location)
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+        alertRepository.save(alert);
+        alertParameterRepository.saveAll(parameters.stream().map(reading -> MedicalAlertParameter.builder()
+                .alertParamId("alp_" + UUID.randomUUID())
+                .alert(alert)
+                .parameterName(reading.parameter().name())
+                .measuredValue(reading.displayValue())
+                .thresholdLevel(reading.level().name())
+                .createdAt(now)
+                .build()).toList());
+        audit.record(null, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_MEDICAL_ALERT, alert.getAlertId(),
+                AuditJson.object()
+                        .put("alertCode", alert.getAlertCode())
+                        .put("severity", severity.name())
+                        .put("vitalsId", sheet.getVitalsId())
+                        .build());
+        return new AlertNotification(alert.getAlertId(), alert.getAlertCode(), severity, sheet.getVitalsId(),
+                inpatient.getInpatientId(), ward.getDepartmentCode(), location, now, List.copyOf(parameters));
+    }
+
+    /** The cooldowns taken for this alert are released if its transaction ends in anything but a commit. */
+    private void giveCooldownBackUnlessCommitted(String inpatientId, List<ParameterReading> admitted) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    admitted.forEach(reading ->
+                            suppression.release(inpatientId, reading.parameter(), reading.level()));
+                }
+            }
+        });
+    }
+
+    private static Department wardOf(InpatientRecord inpatient) {
+        return inpatient.getCurrentBed() != null
+                ? inpatient.getCurrentBed().getDepartment()
+                : inpatient.getAdmittingDepartment();
+    }
+}

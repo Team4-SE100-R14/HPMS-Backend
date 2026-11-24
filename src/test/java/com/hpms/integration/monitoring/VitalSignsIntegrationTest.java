@@ -49,6 +49,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fixture = new InpatientFixture(jdbc);
+        com.hpms.support.MonitoringConfigFixture.seed(jdbc);
     }
 
     private record Caller(String userId, String staffId, String token) {
@@ -271,7 +272,9 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("The threshold configuration should hold the SRS values and the alerting policy")
     void thresholdSeed() {
-        // the test cleaner empties every table, so the migration data is checked on a fresh insert of the same shape
+        // the rows are seeded for every test; emptied here so the constraints, not the primary keys, are what refuse
+        jdbc.update("DELETE FROM vital_threshold_config");
+        jdbc.update("DELETE FROM monitoring_setting");
         jdbc.update("INSERT INTO vital_threshold_config (parameter_name, red_low_max, yellow_low_max, yellow_high_min, "
                 + "red_high_min) VALUES ('SPO2', 91, 93, NULL, NULL)");
         assertThatThrownBy(() -> jdbc.update("INSERT INTO vital_threshold_config (parameter_name, red_low_max, "

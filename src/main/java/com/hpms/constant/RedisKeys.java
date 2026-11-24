@@ -23,4 +23,6 @@ public final class RedisKeys {
     public static final String REVOKED_SESSION = ROOT + "revoked-session:";
     /** Display-masked patient detail cached by the front-desk lookup (cache-aside). */
     public static final String PATIENT_DETAIL = ROOT + "patient-detail:";
+    /** Cooldown of an alert per inpatient, parameter and level (UC-REC-05.4.a). */
+    public static final String ALERT_COOLDOWN = ROOT + "alert-cooldown:";
 }

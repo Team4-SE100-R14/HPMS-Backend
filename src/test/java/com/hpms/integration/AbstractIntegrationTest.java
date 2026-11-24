@@ -55,6 +55,9 @@ public abstract class AbstractIntegrationTest {
         // Redis is a shared, throw-away container: a pause in the test JVM must not look like an outage
         registry.add("spring.data.redis.timeout", () -> "5s");
         registry.add("spring.data.redis.connect-timeout", () -> "5s");
+        // Saving a sheet waits for its evaluation, so a test sees the alert as soon as the response arrives and the
+        // cleaner never truncates tables under a running evaluation
+        registry.add("hpms.monitoring.evaluation-budget", () -> "30s");
     }
 
     @AfterEach
