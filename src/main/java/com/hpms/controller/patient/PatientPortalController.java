@@ -3,10 +3,18 @@ package com.hpms.controller.patient;
 import com.hpms.constant.PatientConstants;
 import com.hpms.dto.request.patient.OwnUnmaskRequest;
 import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
+import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
+import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
+import com.hpms.exception.AppException;
+import com.hpms.exception.SystemErrorCode;
+import com.hpms.service.patient.PatientEncounterPortalService;
 import com.hpms.service.patient.PatientPortalService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -14,11 +22,14 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * The patient portal: a patient reads their own record, read-only. The patient is the one the access token belongs
@@ -31,9 +42,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class PatientPortalController {
 
     private final PatientPortalService portalService;
+    private final PatientEncounterPortalService encounterService;
 
-    public PatientPortalController(PatientPortalService portalService) {
+    public PatientPortalController(PatientPortalService portalService,
+                                   PatientEncounterPortalService encounterService) {
         this.portalService = portalService;
+        this.encounterService = encounterService;
     }
 
     /**
@@ -59,5 +73,37 @@ public class PatientPortalController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.ok("Hồ sơ sức khỏe của tôi", profile));
+    }
+
+    /** The patient's completed outpatient visits, the most recent first. */
+    @GetMapping("/encounters")
+    public ResponseEntity<BaseResponse<List<PatientEncounterSummaryResponse>>> listEncounters(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "" + PatientConstants.PORTAL_DEFAULT_PAGE_SIZE) int size) {
+        if (page < 0 || size < 1 || size > PatientConstants.PORTAL_MAX_PAGE_SIZE) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Trang phải từ 0 và kích thước trang từ 1 đến " + PatientConstants.PORTAL_MAX_PAGE_SIZE);
+        }
+        Page<PatientEncounterSummaryResponse> result = encounterService.list(jwt.getSubject(), patientId,
+                PageRequest.of(page, size));
+        PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages(), result.hasNext(), result.hasPrevious());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.okPaged("Lịch sử khám ngoại trú", result.getContent(), meta));
+    }
+
+    /** One completed outpatient visit of the patient. */
+    @GetMapping("/encounters/{encounterId}")
+    public ResponseEntity<BaseResponse<PatientEncounterDetailResponse>> encounterDetail(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String encounterId,
+            @RequestParam(required = false) String patientId) {
+        PatientEncounterDetailResponse detail = encounterService.detail(jwt.getSubject(), patientId, encounterId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Chi tiết lượt khám", detail));
     }
 }

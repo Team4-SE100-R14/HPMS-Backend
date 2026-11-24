@@ -34,4 +34,11 @@ public interface ParaclinicalOrderDetailRepository extends JpaRepository<Paracli
     /** Just the statuses of an order's service lines, to work out the status of the order. */
     @Query("select d.detailStatus from ParaclinicalOrderDetail d where d.order.orderId = :orderId")
     List<String> findStatusesByOrderId(@Param("orderId") String orderId);
+
+    /** The service lines of all orders of an encounter in the given status, in the order they were completed. */
+    @Query("select d from ParaclinicalOrderDetail d join fetch d.service "
+            + "where d.order.encounter.encounterId = :encounterId and d.detailStatus = :status "
+            + "order by d.completedTime, d.detailId")
+    List<ParaclinicalOrderDetail> findByEncounterIdAndStatus(@Param("encounterId") String encounterId,
+                                                             @Param("status") String status);
 }

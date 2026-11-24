@@ -1,7 +1,8 @@
 package com.hpms.service.patient.impl;
 
 import com.hpms.constant.AuditConstants;
-import com.hpms.constant.PiiConstants;
+import com.hpms.constant.AccountConstants;
+import com.hpms.enums.EncounterStatus;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.entity.patient.HealthRecord;
@@ -11,11 +12,13 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.exception.PiiDecryptionException;
 import com.hpms.exception.SystemErrorCode;
+import com.hpms.repository.consultation.ChronicConditionRow;
+import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
-import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.patient.PatientPortalService;
+import com.hpms.service.patient.PortalPatientResolver;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
@@ -38,20 +41,23 @@ public class PatientPortalServiceImpl implements PatientPortalService {
     private static final String CARD_PROFILE = "profile";
     private static final String CARD_UNMASK = "unmask";
 
-    private final PatientRepository patientRepository;
+    private final PortalPatientResolver patients;
     private final HealthRecordRepository healthRecordRepository;
     private final DrugAllergyHistoryRepository allergyRepository;
+    private final ClinicalEncounterRepository encounterRepository;
     private final PiiProtector protector;
     private final AccountAuditRecorder audit;
 
-    public PatientPortalServiceImpl(PatientRepository patientRepository,
+    public PatientPortalServiceImpl(PortalPatientResolver patients,
                                     HealthRecordRepository healthRecordRepository,
                                     DrugAllergyHistoryRepository allergyRepository,
+                                    ClinicalEncounterRepository encounterRepository,
                                     PiiProtector protector,
                                     AccountAuditRecorder audit) {
-        this.patientRepository = patientRepository;
+        this.patients = patients;
         this.healthRecordRepository = healthRecordRepository;
         this.allergyRepository = allergyRepository;
+        this.encounterRepository = encounterRepository;
         this.protector = protector;
         this.audit = audit;
     }
@@ -63,13 +69,16 @@ public class PatientPortalServiceImpl implements PatientPortalService {
     @Override
     @Transactional
     public PatientProfileResponse profile(String userId, String requestedPatientId) {
-        Patient patient = ownPatient(userId, requestedPatientId, CARD_PROFILE);
+        Patient patient = patients.resolve(userId, requestedPatientId, CARD_PROFILE);
 
         String healthRecordId = healthRecordRepository.findByPatient_PatientId(patient.getPatientId())
                 .map(HealthRecord::getRecordId).orElse(null);
         List<PatientProfileResponse.Allergy> allergies = allergyRepository
                 .findActiveByPatientId(patient.getPatientId()).stream().map(PatientPortalServiceImpl::toAllergy)
                 .toList();
+        List<PatientProfileResponse.ChronicCondition> chronicConditions = encounterRepository
+                .findChronicConditions(patient.getPatientId(), EncounterStatus.COMPLETED.name()).stream()
+                .map(PatientPortalServiceImpl::toChronicCondition).toList();
 
         PatientProfileResponse profile = new PatientProfileResponse(patient.getPatientId(), healthRecordId,
                 patient.getFullName(), patient.getDateOfBirth(), patient.getGender(), patient.getAddress(),
@@ -78,12 +87,13 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                 new PatientProfileResponse.EmergencyContact(patient.getEmergencyContactName(),
                         protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone())),
                 plain(patient.getHealthInsuranceNumber(), patient.getPatientId()),
-                patient.getRegistrationDate(), allergies);
+                patient.getRegistrationDate(), allergies, chronicConditions);
 
         audit.record(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, patient.getPatientId(),
                 AuditJson.object()
                         .put("card", CARD_PROFILE)
                         .put("allergyCount", String.valueOf(allergies.size()))
+                        .put("chronicConditionCount", String.valueOf(chronicConditions.size()))
                         .build());
         return profile;
     }
@@ -102,7 +112,7 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                         "Thuộc tính này không thuộc phạm vi che dữ liệu nên không có thao tác xem đầy đủ");
             }
         }
-        Patient patient = ownPatient(userId, requestedPatientId, CARD_UNMASK);
+        Patient patient = patients.resolve(userId, requestedPatientId, CARD_UNMASK);
 
         Map<PiiField, String> values = new LinkedHashMap<>();
         for (PiiField attribute : wanted) {
@@ -127,29 +137,6 @@ public class PatientPortalServiceImpl implements PatientPortalService {
         };
     }
 
-    /**
-     * The patient the account belongs to, after checking that the client did not ask for anyone else. A refusal is
-     * audited in its own transaction, so it is kept although the request fails.
-     */
-    private Patient ownPatient(String userId, String requestedPatientId, String card) {
-        Patient own = patientRepository.findByUser_UserId(userId).orElse(null);
-        if (own == null) {
-            audit.recordRefusal(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, null,
-                    AuditJson.object().put("card", card).put("reason", "account_not_linked").build());
-            throw new AppException(PatientErrorCode.PATIENT_ACCOUNT_NOT_LINKED);
-        }
-        String requested = requestedPatientId == null ? null : requestedPatientId.strip();
-        if (requested != null && !requested.isEmpty() && !requested.equals(own.getPatientId())) {
-            String target = requested.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                    ? requested.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : requested;
-            audit.recordRefusal(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, target,
-                    AuditJson.object().put("card", card).put("reason", "other_patient").build());
-            log.warn("User ID: {} asked for the health record of another patient", userId);
-            throw new AppException(PatientErrorCode.HEALTH_RECORD_ACCESS_FORBIDDEN);
-        }
-        return own;
-    }
-
     /** The plaintext of a stored value; a value that cannot be decrypted is never shown as it is. */
     private String plain(String stored, String patientId) {
         if (stored == null || stored.isBlank()) {
@@ -161,6 +148,12 @@ public class PatientPortalServiceImpl implements PatientPortalService {
             log.error("A stored value of patient ID: {} could not be decrypted", patientId);
             throw new AppException(PatientErrorCode.PII_DECRYPTION_FAILED);
         }
+    }
+
+    private static PatientProfileResponse.ChronicCondition toChronicCondition(ChronicConditionRow row) {
+        return new PatientProfileResponse.ChronicCondition(row.icd10Code(), row.diseaseName(),
+                row.firstDiagnosedAt().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate(),
+                row.lastDiagnosedAt().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate());
     }
 
     private static PatientProfileResponse.Allergy toAllergy(DrugAllergyRow row) {

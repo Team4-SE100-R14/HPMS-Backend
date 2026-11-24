@@ -36,4 +36,8 @@ public final class PatientConstants {
 
     /** Authorisation expression for the patient portal; the role name is {@code Role.PATIENT}. */
     public static final String PATIENT_ONLY = "hasRole('PATIENT')";
+
+    /** Page size of the portal's list of visits when the client sends none, and the most it may ask for. */
+    public static final int PORTAL_DEFAULT_PAGE_SIZE = 10;
+    public static final int PORTAL_MAX_PAGE_SIZE = 50;
 }

@@ -5,10 +5,23 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
+
 public interface PrescriptionRepository extends JpaRepository<Prescription, String> {
 
     /** Whether the encounter still has a prescription in this status (for example one still being edited). */
     @Query("select count(p) > 0 from Prescription p "
             + "where p.encounter.encounterId = :encounterId and p.status = :status")
     boolean existsByEncounterAndStatus(@Param("encounterId") String encounterId, @Param("status") String status);
+
+    /**
+     * The prescriptions of the encounter that stand: those in the given status that no later prescription in that
+     * status has replaced, in the order they were written.
+     */
+    @Query("select p from Prescription p where p.encounter.encounterId = :encounterId and p.status = :status "
+            + "and not exists (select c.prescriptionId from Prescription c "
+            + "where c.parentPrescription = p and c.status = :status) "
+            + "order by p.prescribedDateTime, p.prescriptionId")
+    List<Prescription> findCurrentByEncounterId(@Param("encounterId") String encounterId,
+                                                @Param("status") String status);
 }
