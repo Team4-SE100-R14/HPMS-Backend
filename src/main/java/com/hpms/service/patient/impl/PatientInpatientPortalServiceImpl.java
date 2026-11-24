@@ -43,7 +43,8 @@ public class PatientInpatientPortalServiceImpl implements PatientInpatientPortal
      */
     @Override
     @Transactional
-    public Page<PatientInpatientSummaryResponse> list(String userId, String requestedPatientId, Pageable pageable) {
+    public Page<PatientInpatientSummaryResponse> listDischargedAdmissions(String userId, String requestedPatientId,
+            Pageable pageable) {
         Patient patient = patients.resolve(userId, requestedPatientId, CARD_INPATIENT);
 
         Page<PatientInpatientSummaryResponse> page = inpatientRepository
@@ -61,12 +62,12 @@ public class PatientInpatientPortalServiceImpl implements PatientInpatientPortal
     private static PatientInpatientSummaryResponse toSummary(InpatientSummaryRow row) {
         DiagnosisResponse diagnosis = row.icd10Code() == null ? null
                 : new DiagnosisResponse(row.icd10Code(), row.diseaseName());
-        return new PatientInpatientSummaryResponse(row.inpatientId(), row.departmentName(), day(row.admissionDateTime()),
-                day(row.dischargeDateTime()), InpatientStatus.DISCHARGED.name(), row.admissionDiagnosis(), diagnosis,
-                row.dischargeConclusion());
+        return new PatientInpatientSummaryResponse(row.inpatientId(), row.departmentName(),
+                hospitalDayOf(row.admissionDateTime()), hospitalDayOf(row.dischargeDateTime()),
+                InpatientStatus.DISCHARGED.name(), row.admissionDiagnosis(), diagnosis, row.dischargeConclusion());
     }
 
-    private static LocalDate day(Instant moment) {
+    private static LocalDate hospitalDayOf(Instant moment) {
         return moment == null ? null : moment.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
     }
 }

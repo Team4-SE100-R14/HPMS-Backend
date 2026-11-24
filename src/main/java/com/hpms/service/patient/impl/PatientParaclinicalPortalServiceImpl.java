@@ -64,7 +64,7 @@ public class PatientParaclinicalPortalServiceImpl implements PatientParaclinical
      */
     @Override
     @Transactional
-    public Page<PatientParaclinicalResultSummaryResponse> list(String userId, String requestedPatientId,
+    public Page<PatientParaclinicalResultSummaryResponse> listPublishedResults(String userId, String requestedPatientId,
                                                                Pageable pageable) {
         Patient patient = patients.resolve(userId, requestedPatientId, CARD_RESULTS);
 
@@ -80,10 +80,11 @@ public class PatientParaclinicalPortalServiceImpl implements PatientParaclinical
         return page;
     }
 
-    /** Not read-only for the same reason as {@link #list}. */
+    /** Not read-only for the same reason as {@link #listPublishedResults}. */
     @Override
     @Transactional
-    public PatientParaclinicalResultDetailResponse detail(String userId, String requestedPatientId, String detailId) {
+    public PatientParaclinicalResultDetailResponse getPublishedResult(String userId, String requestedPatientId,
+            String detailId) {
         Patient patient = patients.resolve(userId, requestedPatientId, CARD_RESULT);
         ParaclinicalOrderDetail detail = requirePublished(userId, patient, detailId);
 
@@ -109,8 +110,9 @@ public class PatientParaclinicalPortalServiceImpl implements PatientParaclinical
     }
 
     /**
-     * Not read-only for the same reason as {@link #list}: the access is recorded in this transaction, so no URL is
-     * handed out for a file whose access could not be recorded. Signing the URL is a local computation.
+     * Not read-only for the same reason as {@link #listPublishedResults}: the access is recorded in this
+     * transaction, so no URL is handed out for a file whose access could not be recorded. Signing the URL is a
+     * local computation.
      */
     @Override
     @Transactional
@@ -136,12 +138,12 @@ public class PatientParaclinicalPortalServiceImpl implements PatientParaclinical
      * the same "not found", and a line of another patient is also audited as a refusal in its own transaction.
      */
     private ParaclinicalOrderDetail requirePublished(String userId, Patient patient, String detailId) {
-        ParaclinicalOrderDetail detail = detailRepository.findForPortalById(detailId)
+        ParaclinicalOrderDetail detail = detailRepository.findWithOrderAndPatientById(detailId)
                 .orElseThrow(() -> new AppException(PatientErrorCode.PORTAL_RESULT_NOT_FOUND));
         String owner = detail.getOrder().getEncounter().getPatient().getPatientId();
         if (!patient.getPatientId().equals(owner)) {
             audit.recordRefusal(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL,
-                    PortalPatientResolver.truncated(detailId),
+                    PortalPatientResolver.fitAuditTargetLength(detailId),
                     AuditJson.object().put("card", CARD_RESULT).put("reason", "other_patient").build());
             log.warn("User ID: {} asked for a paraclinical result of another patient", userId);
             throw new AppException(PatientErrorCode.PORTAL_RESULT_NOT_FOUND);

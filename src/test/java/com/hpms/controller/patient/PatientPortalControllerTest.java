@@ -222,7 +222,7 @@ class PatientPortalControllerTest {
     @Test
     @DisplayName("A patient lists their completed visits: 200, the page, its metadata, and nothing cacheable")
     void listEncounters() throws Exception {
-        when(encounterService.list(any(), any(), any()))
+        when(encounterService.listCompletedEncounters(any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(SUMMARY), PageRequest.of(0, 10), 1));
 
         mockMvc.perform(get(ENCOUNTERS_URL).with(TestTokens.access(Role.PATIENT)))
@@ -239,7 +239,7 @@ class PatientPortalControllerTest {
                 .andExpect(jsonPath("$.pagination.page").value(0));
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(encounterService).list(eq(TestTokens.USER_ID), eq(null), pageable.capture());
+        verify(encounterService).listCompletedEncounters(eq(TestTokens.USER_ID), eq(null), pageable.capture());
         assertThat(pageable.getValue().getPageSize()).isEqualTo(10);
     }
 
@@ -257,7 +257,7 @@ class PatientPortalControllerTest {
     @DisplayName("A patient opens one visit: the doctor, the diagnosis, the conclusion and the instructions apart, "
             + "the prescriptions and the results with their files")
     void encounterDetail() throws Exception {
-        when(encounterService.detail(any(), any(), eq("PK-26-0128"))).thenReturn(DETAIL);
+        when(encounterService.getCompletedEncounter(any(), any(), eq("PK-26-0128"))).thenReturn(DETAIL);
 
         mockMvc.perform(get(ENCOUNTERS_URL + "/PK-26-0128").with(TestTokens.access(Role.PATIENT)))
                 .andExpect(status().isOk())
@@ -277,13 +277,13 @@ class PatientPortalControllerTest {
                 .andExpect(jsonPath("$.data.paraclinicalResults[0].attachments[0].fileName").value("xquang.pdf"))
                 .andExpect(jsonPath("$.data.paraclinicalResults[0].attachments[0].filePath").doesNotExist());
 
-        verify(encounterService).detail(TestTokens.USER_ID, null, "PK-26-0128");
+        verify(encounterService).getCompletedEncounter(TestTokens.USER_ID, null, "PK-26-0128");
     }
 
     @Test
     @DisplayName("A visit that is not the patient's, not completed or unknown is 404 with PAT_015")
     void encounterNotFound() throws Exception {
-        when(encounterService.detail(any(), any(), any()))
+        when(encounterService.getCompletedEncounter(any(), any(), any()))
                 .thenThrow(new AppException(PatientErrorCode.PORTAL_ENCOUNTER_NOT_FOUND));
 
         mockMvc.perform(get(ENCOUNTERS_URL + "/PK-26-9999").with(TestTokens.access(Role.PATIENT)))
@@ -314,7 +314,7 @@ class PatientPortalControllerTest {
     @Test
     @DisplayName("A patient lists their inpatient admissions: 200, the page, its metadata, and nothing cacheable")
     void listInpatientRecords() throws Exception {
-        when(inpatientService.list(any(), any(), any()))
+        when(inpatientService.listDischargedAdmissions(any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(ADMISSION), PageRequest.of(0, 10), 1));
 
         mockMvc.perform(get(INPATIENT_URL).with(TestTokens.access(Role.PATIENT)))
@@ -332,7 +332,7 @@ class PatientPortalControllerTest {
                 .andExpect(jsonPath("$.pagination.totalElements").value(1));
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(inpatientService).list(eq(TestTokens.USER_ID), eq(null), pageable.capture());
+        verify(inpatientService).listDischargedAdmissions(eq(TestTokens.USER_ID), eq(null), pageable.capture());
         assertThat(pageable.getValue().getPageSize()).isEqualTo(10);
     }
 
@@ -349,7 +349,7 @@ class PatientPortalControllerTest {
     @Test
     @DisplayName("Another patient asked for in the query is handed to the service, which refuses it with PAT_013")
     void inpatientOfAnotherPatient() throws Exception {
-        when(inpatientService.list(any(), eq("BN-26-0002"), any()))
+        when(inpatientService.listDischargedAdmissions(any(), eq("BN-26-0002"), any()))
                 .thenThrow(new AppException(PatientErrorCode.HEALTH_RECORD_ACCESS_FORBIDDEN));
 
         mockMvc.perform(get(INPATIENT_URL).param("patientId", "BN-26-0002").with(TestTokens.access(Role.PATIENT)))
@@ -451,7 +451,7 @@ class PatientPortalControllerTest {
     @Test
     @DisplayName("A patient lists their paraclinical results: 200, the page, its metadata, and nothing cacheable")
     void listParaclinicalResults() throws Exception {
-        when(paraclinicalService.list(any(), any(), any()))
+        when(paraclinicalService.listPublishedResults(any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(RESULT), PageRequest.of(0, 1), 4));
 
         mockMvc.perform(get(RESULTS_URL).with(TestTokens.access(Role.PATIENT)))
@@ -469,7 +469,7 @@ class PatientPortalControllerTest {
                 .andExpect(jsonPath("$.pagination.totalElements").value(4));
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(paraclinicalService).list(eq(TestTokens.USER_ID), eq(null), pageable.capture());
+        verify(paraclinicalService).listPublishedResults(eq(TestTokens.USER_ID), eq(null), pageable.capture());
         assertThat(pageable.getValue().getPageSize()).isEqualTo(10);
     }
 
@@ -486,7 +486,7 @@ class PatientPortalControllerTest {
     @Test
     @DisplayName("A patient opens one result: the conclusion, the doctor, and the files described without any path")
     void paraclinicalResultDetail() throws Exception {
-        when(paraclinicalService.detail(any(), any(), eq("CTCLS-26-0001"))).thenReturn(RESULT_DETAIL);
+        when(paraclinicalService.getPublishedResult(any(), any(), eq("CTCLS-26-0001"))).thenReturn(RESULT_DETAIL);
 
         mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001").with(TestTokens.access(Role.PATIENT)))
                 .andExpect(status().isOk())
@@ -503,13 +503,13 @@ class PatientPortalControllerTest {
                 .andExpect(jsonPath("$.data.attachments[0].filePath").doesNotExist())
                 .andExpect(jsonPath("$.data.attachments[0].url").doesNotExist());
 
-        verify(paraclinicalService).detail(TestTokens.USER_ID, null, "CTCLS-26-0001");
+        verify(paraclinicalService).getPublishedResult(TestTokens.USER_ID, null, "CTCLS-26-0001");
     }
 
     @Test
     @DisplayName("A result that is not the patient's, not confirmed or unknown is 404 with PAT_016")
     void paraclinicalResultNotFound() throws Exception {
-        when(paraclinicalService.detail(any(), any(), any()))
+        when(paraclinicalService.getPublishedResult(any(), any(), any()))
                 .thenThrow(new AppException(PatientErrorCode.PORTAL_RESULT_NOT_FOUND));
 
         mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-9999").with(TestTokens.access(Role.PATIENT)))

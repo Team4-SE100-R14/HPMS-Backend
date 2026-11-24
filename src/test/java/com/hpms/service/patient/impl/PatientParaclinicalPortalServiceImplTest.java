@@ -81,7 +81,7 @@ class PatientParaclinicalPortalServiceImplTest {
                         .serviceType("IMAGING").build())
                 .qualitativeConclusion("Phổi không thấy tổn thương").detailStatus("COMPLETED")
                 .completedTime(Instant.parse("2026-09-28T03:45:00Z")).build();
-        when(detailRepository.findForPortalById(DETAIL)).thenReturn(Optional.of(detail));
+        when(detailRepository.findWithOrderAndPatientById(DETAIL)).thenReturn(Optional.of(detail));
 
         service = new PatientParaclinicalPortalServiceImpl(new PortalPatientResolver(patientRepository, audit),
                 detailRepository, attachmentRepository, storage,
@@ -113,7 +113,7 @@ class PatientParaclinicalPortalServiceImplTest {
                                 Instant.parse("2026-09-28T03:00:00Z"), "PK-26-0128", 0)),
                         PageRequest.of(0, 10), 2));
 
-        Page<PatientParaclinicalResultSummaryResponse> page = service.list("usr_patient", null, PageRequest.of(0, 10));
+        Page<PatientParaclinicalResultSummaryResponse> page = service.listPublishedResults("usr_patient", null, PageRequest.of(0, 10));
 
         assertThat(page.getTotalElements()).isEqualTo(2);
         PatientParaclinicalResultSummaryResponse first = page.getContent().get(0);
@@ -143,15 +143,15 @@ class PatientParaclinicalPortalServiceImplTest {
         when(detailRepository.findPublishedByPatient(any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-        assertThat(service.list("usr_patient", null, PageRequest.of(0, 10)).getContent()).isEmpty();
+        assertThat(service.listPublishedResults("usr_patient", null, PageRequest.of(0, 10)).getContent()).isEmpty();
     }
 
     @Test
     @DisplayName("Asking for another patient's list is PAT_013 and an account with no patient is PAT_014, "
             + "before anything is read")
     void listRefusals() {
-        assertRefusedWith(() -> service.list("usr_patient", "BN-26-0002", PageRequest.of(0, 10)), "PAT_013");
-        assertRefusedWith(() -> service.list("usr_orphan", null, PageRequest.of(0, 10)), "PAT_014");
+        assertRefusedWith(() -> service.listPublishedResults("usr_patient", "BN-26-0002", PageRequest.of(0, 10)), "PAT_013");
+        assertRefusedWith(() -> service.listPublishedResults("usr_orphan", null, PageRequest.of(0, 10)), "PAT_014");
 
         verifyNoInteractions(detailRepository);
     }
@@ -165,7 +165,7 @@ class PatientParaclinicalPortalServiceImplTest {
         when(attachmentRepository.findByDetailIds(List.of(DETAIL))).thenReturn(List.of(
                 file("att_01", "dien-tam-do.png", "image/png")));
 
-        PatientParaclinicalResultDetailResponse result = service.detail("usr_patient", null, DETAIL);
+        PatientParaclinicalResultDetailResponse result = service.getPublishedResult("usr_patient", null, DETAIL);
 
         assertThat(result.detailId()).isEqualTo(DETAIL);
         assertThat(result.orderId()).isEqualTo("CLS-26-0001");
@@ -192,7 +192,7 @@ class PatientParaclinicalPortalServiceImplTest {
         detail.setQuantitativeResult("5.4 mmol/L");
         when(attachmentRepository.findByDetailIds(List.of(DETAIL))).thenReturn(List.of());
 
-        PatientParaclinicalResultDetailResponse result = service.detail("usr_patient", null, DETAIL);
+        PatientParaclinicalResultDetailResponse result = service.getPublishedResult("usr_patient", null, DETAIL);
 
         assertThat(result.quantitativeResult()).isEqualTo("5.4 mmol/L");
         assertThat(result.attachments()).isEmpty();
@@ -204,7 +204,7 @@ class PatientParaclinicalPortalServiceImplTest {
         order.setOrderedBy(null);
         when(attachmentRepository.findByDetailIds(List.of(DETAIL))).thenReturn(List.of());
 
-        assertThat(service.detail("usr_patient", null, DETAIL).orderedBy()).isNull();
+        assertThat(service.getPublishedResult("usr_patient", null, DETAIL).orderedBy()).isNull();
     }
 
     @Test
@@ -212,7 +212,7 @@ class PatientParaclinicalPortalServiceImplTest {
     void detailIsAudited() {
         when(attachmentRepository.findByDetailIds(List.of(DETAIL))).thenReturn(List.of());
 
-        service.detail("usr_patient", null, DETAIL);
+        service.getPublishedResult("usr_patient", null, DETAIL);
 
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).record(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq(DETAIL), diff.capture());
@@ -227,7 +227,7 @@ class PatientParaclinicalPortalServiceImplTest {
     void resultOfAnotherPatient() {
         order.getEncounter().setPatient(Patient.builder().patientId("BN-26-0002").build());
 
-        assertRefusedWith(() -> service.detail("usr_patient", null, DETAIL), "PAT_016");
+        assertRefusedWith(() -> service.getPublishedResult("usr_patient", null, DETAIL), "PAT_016");
 
         verify(audit).recordRefusal(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq(DETAIL), anyString());
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
@@ -237,7 +237,7 @@ class PatientParaclinicalPortalServiceImplTest {
     @Test
     @DisplayName("A result that does not exist is PAT_016")
     void unknownResult() {
-        assertRefusedWith(() -> service.detail("usr_patient", null, "CTCLS-26-9999"), "PAT_016");
+        assertRefusedWith(() -> service.getPublishedResult("usr_patient", null, "CTCLS-26-9999"), "PAT_016");
 
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
     }
@@ -247,7 +247,7 @@ class PatientParaclinicalPortalServiceImplTest {
     void notConfirmedByTheDoctor() {
         order.setAcknowledgedAt(null);
 
-        assertRefusedWith(() -> service.detail("usr_patient", null, DETAIL), "PAT_016");
+        assertRefusedWith(() -> service.getPublishedResult("usr_patient", null, DETAIL), "PAT_016");
 
         verifyNoInteractions(attachmentRepository);
     }
@@ -258,7 +258,7 @@ class PatientParaclinicalPortalServiceImplTest {
         for (String status : List.of("PENDING", "PROCESSING")) {
             detail.setDetailStatus(status);
 
-            assertRefusedWith(() -> service.detail("usr_patient", null, DETAIL), "PAT_016");
+            assertRefusedWith(() -> service.getPublishedResult("usr_patient", null, DETAIL), "PAT_016");
         }
     }
 

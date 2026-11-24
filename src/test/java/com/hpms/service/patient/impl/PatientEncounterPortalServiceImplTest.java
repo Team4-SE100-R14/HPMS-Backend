@@ -84,7 +84,7 @@ class PatientEncounterPortalServiceImplTest {
                 .finalDiagnosis(Icd10Diagnosis.builder().icd10Code("I10")
                         .diseaseNameVi("Bệnh tăng huyết áp vô căn (nguyên phát)").build())
                 .treatmentConclusion("Bệnh nhân tuân thủ phác đồ thuốc, tái khám sau 30 ngày.").build();
-        when(encounterRepository.findForPortalById(ENCOUNTER)).thenReturn(Optional.of(encounter));
+        when(encounterRepository.findWithDoctorAndDiagnosisById(ENCOUNTER)).thenReturn(Optional.of(encounter));
 
         service = new PatientEncounterPortalServiceImpl(new PortalPatientResolver(patientRepository, audit),
                 encounterRepository, prescriptionRepository, prescriptionDetailRepository, resultRepository,
@@ -116,7 +116,7 @@ class PatientEncounterPortalServiceImplTest {
                                 null, null)),
                         PageRequest.of(0, 10), 2));
 
-        Page<PatientEncounterSummaryResponse> page = service.list("usr_patient", null, PageRequest.of(0, 10));
+        Page<PatientEncounterSummaryResponse> page = service.listCompletedEncounters("usr_patient", null, PageRequest.of(0, 10));
 
         assertThat(page.getTotalElements()).isEqualTo(2);
         PatientEncounterSummaryResponse first = page.getContent().get(0);
@@ -138,7 +138,7 @@ class PatientEncounterPortalServiceImplTest {
     @Test
     @DisplayName("Asking for another patient's list is refused with PAT_013 and nothing is read")
     void listOfAnotherPatient() {
-        assertRefusedWith(() -> service.list("usr_patient", "BN-26-0002", PageRequest.of(0, 10)), "PAT_013");
+        assertRefusedWith(() -> service.listCompletedEncounters("usr_patient", "BN-26-0002", PageRequest.of(0, 10)), "PAT_013");
 
         verifyNoInteractions(encounterRepository);
         verify(audit).recordRefusal(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq("BN-26-0002"),
@@ -148,7 +148,7 @@ class PatientEncounterPortalServiceImplTest {
     @Test
     @DisplayName("An account that belongs to no patient is refused with PAT_014")
     void listOfAnOrphanAccount() {
-        assertRefusedWith(() -> service.list("usr_orphan", null, PageRequest.of(0, 10)), "PAT_014");
+        assertRefusedWith(() -> service.listCompletedEncounters("usr_orphan", null, PageRequest.of(0, 10)), "PAT_014");
 
         verifyNoInteractions(encounterRepository);
     }
@@ -159,10 +159,10 @@ class PatientEncounterPortalServiceImplTest {
     @DisplayName("The detail has the doctor and the department, the diagnosis, and the conclusion apart from the "
             + "instructions")
     void detailHeader() {
-        when(prescriptionRepository.findCurrentByEncounterId(ENCOUNTER, "LOCKED"))
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED"))
                 .thenReturn(List.of(prescription("P1", "DT-26-0001", "Hạn chế ăn mặn.")));
 
-        PatientEncounterDetailResponse detail = service.detail("usr_patient", null, ENCOUNTER);
+        PatientEncounterDetailResponse detail = service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
 
         assertThat(detail.encounterId()).isEqualTo(ENCOUNTER);
         assertThat(detail.examDate()).isEqualTo(LocalDate.of(2026, 9, 28));
@@ -179,21 +179,21 @@ class PatientEncounterPortalServiceImplTest {
     @Test
     @DisplayName("The instructions of several prescriptions are joined one per line, each once; blank ones are left out")
     void instructionsOfSeveralPrescriptions() {
-        when(prescriptionRepository.findCurrentByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of(
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of(
                 prescription("P1", "DT-1", "Hạn chế ăn mặn."), prescription("P2", "DT-2", " Hạn chế ăn mặn. "),
                 prescription("P3", "DT-3", "Tái khám sau 30 ngày."), prescription("P4", "DT-4", "  "),
                 prescription("P5", "DT-5", null)));
 
-        assertThat(service.detail("usr_patient", null, ENCOUNTER).doctorInstructions())
+        assertThat(service.getCompletedEncounter("usr_patient", null, ENCOUNTER).doctorInstructions())
                 .isEqualTo("Hạn chế ăn mặn.\nTái khám sau 30 ngày.");
     }
 
     @Test
     @DisplayName("A visit without a prescription has no instructions, and no medicine is looked up")
     void noPrescription() {
-        when(prescriptionRepository.findCurrentByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
 
-        PatientEncounterDetailResponse detail = service.detail("usr_patient", null, ENCOUNTER);
+        PatientEncounterDetailResponse detail = service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
 
         assertThat(detail.doctorInstructions()).isNull();
         assertThat(detail.prescriptions()).isEmpty();
@@ -205,7 +205,7 @@ class PatientEncounterPortalServiceImplTest {
             + "frequency, how to take it")
     void prescriptions() {
         Prescription current = prescription("P1", "DT-26-0001", "Hạn chế ăn mặn.");
-        when(prescriptionRepository.findCurrentByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of(current));
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of(current));
         Medication amlodipine = Medication.builder().medicationId("M1").commercialName("Amlodipine")
                 .activeIngredient("Amlodipine besylate").dosageStrength("5mg").unitOfMeasure("Viên")
                 .administrationRoute("ORAL").build();
@@ -214,7 +214,7 @@ class PatientEncounterPortalServiceImplTest {
                         .usageFrequency("1 viên/ngày").dosageInstructions("Uống vào buổi sáng sau ăn")
                         .administrationRoute(null).durationDays(30).build()));
 
-        PatientEncounterDetailResponse detail = service.detail("usr_patient", null, ENCOUNTER);
+        PatientEncounterDetailResponse detail = service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
 
         assertThat(detail.prescriptions()).hasSize(1);
         PatientEncounterDetailResponse.Prescription prescription = detail.prescriptions().get(0);
@@ -247,13 +247,13 @@ class PatientEncounterPortalServiceImplTest {
                         .serviceType("LABORATORY").build())
                 .quantitativeResult("5.4 mmol/L").detailStatus("COMPLETED")
                 .completedTime(Instant.parse("2026-09-28T03:50:00Z")).build();
-        when(resultRepository.findByEncounterIdAndStatus(ENCOUNTER, "COMPLETED")).thenReturn(List.of(xray, blood));
+        when(resultRepository.findResultsByEncounterIdAndStatus(ENCOUNTER, "COMPLETED")).thenReturn(List.of(xray, blood));
         when(attachmentRepository.findByDetailIds(List.of("CT1", "CT2"))).thenReturn(List.of(
                 MediaAttachment.builder().attachmentId("ATT1").orderDetail(xray).originalFileName("xquang.pdf")
                         .storedFileName("secret-name.pdf").filePath("clinical/secret/key.pdf")
                         .mimeType("application/pdf").fileSizeBytes(20480L).build()));
 
-        PatientEncounterDetailResponse detail = service.detail("usr_patient", null, ENCOUNTER);
+        PatientEncounterDetailResponse detail = service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
 
         assertThat(detail.paraclinicalResults()).hasSize(2);
         PatientEncounterDetailResponse.ParaclinicalResult first = detail.paraclinicalResults().get(0);
@@ -276,9 +276,9 @@ class PatientEncounterPortalServiceImplTest {
     void missingDoctorAndDiagnosis() {
         encounter.setDoctor(null);
         encounter.setFinalDiagnosis(null);
-        when(prescriptionRepository.findCurrentByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
 
-        PatientEncounterDetailResponse detail = service.detail("usr_patient", null, ENCOUNTER);
+        PatientEncounterDetailResponse detail = service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
 
         assertThat(detail.doctor()).isNull();
         assertThat(detail.diagnosis()).isNull();
@@ -288,9 +288,9 @@ class PatientEncounterPortalServiceImplTest {
     @Test
     @DisplayName("Opening a visit is recorded in the audit by the visit's id, with counts and never the clinical text")
     void detailIsAudited() {
-        when(prescriptionRepository.findCurrentByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
 
-        service.detail("usr_patient", null, ENCOUNTER);
+        service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
 
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).record(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq(ENCOUNTER), diff.capture());
@@ -305,7 +305,7 @@ class PatientEncounterPortalServiceImplTest {
     void visitOfAnotherPatient() {
         encounter.setPatient(Patient.builder().patientId("BN-26-0002").build());
 
-        assertRefusedWith(() -> service.detail("usr_patient", null, ENCOUNTER), "PAT_015");
+        assertRefusedWith(() -> service.getCompletedEncounter("usr_patient", null, ENCOUNTER), "PAT_015");
 
         verify(audit).recordRefusal(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq(ENCOUNTER), anyString());
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
@@ -315,7 +315,7 @@ class PatientEncounterPortalServiceImplTest {
     @Test
     @DisplayName("A visit that does not exist is PAT_015")
     void unknownVisit() {
-        assertRefusedWith(() -> service.detail("usr_patient", null, "PK-26-9999"), "PAT_015");
+        assertRefusedWith(() -> service.getCompletedEncounter("usr_patient", null, "PK-26-9999"), "PAT_015");
 
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
     }
@@ -326,7 +326,7 @@ class PatientEncounterPortalServiceImplTest {
         for (String status : List.of("WAITING", "IN_PROGRESS", "AWAITING_LAB")) {
             encounter.setStatus(status);
 
-            assertRefusedWith(() -> service.detail("usr_patient", null, ENCOUNTER), "PAT_015");
+            assertRefusedWith(() -> service.getCompletedEncounter("usr_patient", null, ENCOUNTER), "PAT_015");
         }
 
         verifyNoInteractions(prescriptionRepository, resultRepository, attachmentRepository);
@@ -335,7 +335,7 @@ class PatientEncounterPortalServiceImplTest {
     @Test
     @DisplayName("Asking for another patient in the query is PAT_013, before any visit is read")
     void anotherPatientInTheQuery() {
-        assertRefusedWith(() -> service.detail("usr_patient", "BN-26-0002", ENCOUNTER), "PAT_013");
+        assertRefusedWith(() -> service.getCompletedEncounter("usr_patient", "BN-26-0002", ENCOUNTER), "PAT_013");
 
         verifyNoInteractions(encounterRepository);
     }

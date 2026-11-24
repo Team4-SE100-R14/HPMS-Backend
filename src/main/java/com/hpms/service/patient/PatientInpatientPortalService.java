@@ -18,5 +18,6 @@ public interface PatientInpatientPortalService {
      * @throws com.hpms.exception.AppException {@code PAT_013} (403) when another patient is asked for,
      *         {@code PAT_014} (404) when the account is not linked to a patient
      */
-    Page<PatientInpatientSummaryResponse> list(String userId, String requestedPatientId, Pageable pageable);
+    Page<PatientInpatientSummaryResponse> listDischargedAdmissions(String userId, String requestedPatientId,
+            Pageable pageable);
 }

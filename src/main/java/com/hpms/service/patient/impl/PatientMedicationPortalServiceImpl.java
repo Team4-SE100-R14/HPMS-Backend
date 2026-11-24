@@ -62,9 +62,9 @@ public class PatientMedicationPortalServiceImpl implements PatientMedicationPort
 
         LocalDate today = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
         List<PatientMedicationResponse> current = detailRepository
-                .findCurrentByPatient(patient.getPatientId(), EncounterStatus.COMPLETED.name(),
+                .findStandingByPatient(patient.getPatientId(), EncounterStatus.COMPLETED.name(),
                         ClinicalConstants.PRESCRIPTION_LOCKED).stream()
-                .map(line -> toResponse(line, today))
+                .map(line -> toResponseIfInCourse(line, today))
                 .flatMap(Optional::stream)
                 .toList();
 
@@ -81,7 +81,7 @@ public class PatientMedicationPortalServiceImpl implements PatientMedicationPort
     }
 
     /** The line as the portal shows it, or empty when its course has not started or has ended. */
-    private static Optional<PatientMedicationResponse> toResponse(PrescriptionDetail line, LocalDate today) {
+    private static Optional<PatientMedicationResponse> toResponseIfInCourse(PrescriptionDetail line, LocalDate today) {
         Prescription prescription = line.getPrescription();
         Integer durationDays = line.getDurationDays();
         if (durationDays == null || durationDays < 1) {

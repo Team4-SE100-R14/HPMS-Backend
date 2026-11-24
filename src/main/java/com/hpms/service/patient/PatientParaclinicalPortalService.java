@@ -22,16 +22,18 @@ public interface PatientParaclinicalPortalService {
      * @throws com.hpms.exception.AppException {@code PAT_013} (403) when another patient is asked for,
      *         {@code PAT_014} (404) when the account is not linked to a patient
      */
-    Page<PatientParaclinicalResultSummaryResponse> list(String userId, String requestedPatientId, Pageable pageable);
+    Page<PatientParaclinicalResultSummaryResponse> listPublishedResults(String userId, String requestedPatientId,
+            Pageable pageable);
 
     /**
      * One result with its conclusion and the description of its files.
      *
      * @throws com.hpms.exception.AppException {@code PAT_016} (404) when the result does not exist, is not published
      *         or is not the patient's (one answer for all three, so a patient cannot probe for other results);
-     *         {@code PAT_013} and {@code PAT_014} as for {@link #list}
+     *         {@code PAT_013} and {@code PAT_014} as for {@link #listPublishedResults}
      */
-    PatientParaclinicalResultDetailResponse detail(String userId, String requestedPatientId, String detailId);
+    PatientParaclinicalResultDetailResponse getPublishedResult(String userId, String requestedPatientId,
+            String detailId);
 
     /**
      * A short-lived signed URL to view or download one file of a result. The access is recorded before the URL is
@@ -39,7 +41,7 @@ public interface PatientParaclinicalPortalService {
      *
      * @throws com.hpms.exception.AppException {@code PAT_016} (404) when the result or the file is not one the patient
      *         may see, or the file is not a file of that result; {@code PAT_013} and {@code PAT_014} as for
-     *         {@link #list}
+     *         {@link #listPublishedResults}
      */
     AttachmentDownloadResponse downloadUrl(String userId, String requestedPatientId, String detailId,
                                            String attachmentId);

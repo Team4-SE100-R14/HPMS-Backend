@@ -86,7 +86,7 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                 protector.maskedView(PiiField.PHONE_NUMBER, patient.getPhoneNumber()),
                 new PatientProfileResponse.EmergencyContact(patient.getEmergencyContactName(),
                         protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone())),
-                plain(patient.getHealthInsuranceNumber(), patient.getPatientId()),
+                decryptStoredValue(patient.getHealthInsuranceNumber(), patient.getPatientId()),
                 patient.getRegistrationDate(), allergies, chronicConditions);
 
         audit.record(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, patient.getPatientId(),
@@ -116,7 +116,7 @@ public class PatientPortalServiceImpl implements PatientPortalService {
 
         Map<PiiField, String> values = new LinkedHashMap<>();
         for (PiiField attribute : wanted) {
-            values.put(attribute, plain(storedValue(patient, attribute), patient.getPatientId()));
+            values.put(attribute, decryptStoredValue(storedValue(patient, attribute), patient.getPatientId()));
         }
 
         // names of what was revealed, never the values
@@ -138,7 +138,7 @@ public class PatientPortalServiceImpl implements PatientPortalService {
     }
 
     /** The plaintext of a stored value; a value that cannot be decrypted is never shown as it is. */
-    private String plain(String stored, String patientId) {
+    private String decryptStoredValue(String stored, String patientId) {
         if (stored == null || stored.isBlank()) {
             return null;
         }

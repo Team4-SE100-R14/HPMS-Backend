@@ -67,5 +67,5 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     /** One visit with what the portal shows of it: the doctor, the doctor's department and the final diagnosis. */
     @Query("select e from ClinicalEncounter e left join fetch e.doctor doc left join fetch doc.department "
             + "left join fetch e.finalDiagnosis where e.encounterId = :encounterId")
-    Optional<ClinicalEncounter> findForPortalById(@Param("encounterId") String encounterId);
+    Optional<ClinicalEncounter> findWithDoctorAndDiagnosisById(@Param("encounterId") String encounterId);
 }

@@ -102,8 +102,8 @@ public class PatientPortalController {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + PatientConstants.PORTAL_MAX_PAGE_SIZE);
         }
-        Page<PatientEncounterSummaryResponse> result = encounterService.list(jwt.getSubject(), patientId,
-                PageRequest.of(page, size));
+        Page<PatientEncounterSummaryResponse> result = encounterService.listCompletedEncounters(jwt.getSubject(),
+                patientId, PageRequest.of(page, size));
         PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
                 result.getTotalPages(), result.hasNext(), result.hasPrevious());
         return ResponseEntity.ok()
@@ -114,10 +114,11 @@ public class PatientPortalController {
 
     /** One completed outpatient visit of the patient. */
     @GetMapping("/encounters/{encounterId}")
-    public ResponseEntity<BaseResponse<PatientEncounterDetailResponse>> encounterDetail(
+    public ResponseEntity<BaseResponse<PatientEncounterDetailResponse>> getEncounterDetail(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String encounterId,
             @RequestParam(required = false) String patientId) {
-        PatientEncounterDetailResponse detail = encounterService.detail(jwt.getSubject(), patientId, encounterId);
+        PatientEncounterDetailResponse detail = encounterService.getCompletedEncounter(jwt.getSubject(), patientId,
+                encounterId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
@@ -134,8 +135,8 @@ public class PatientPortalController {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + PatientConstants.PORTAL_MAX_PAGE_SIZE);
         }
-        Page<PatientInpatientSummaryResponse> result = inpatientService.list(jwt.getSubject(), patientId,
-                PageRequest.of(page, size));
+        Page<PatientInpatientSummaryResponse> result = inpatientService.listDischargedAdmissions(jwt.getSubject(),
+                patientId, PageRequest.of(page, size));
         PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
                 result.getTotalPages(), result.hasNext(), result.hasPrevious());
         return ResponseEntity.ok()
@@ -146,7 +147,7 @@ public class PatientPortalController {
 
     /** The medicines the patient is taking now, the most recently prescribed first. */
     @GetMapping("/medications/current")
-    public ResponseEntity<BaseResponse<List<PatientMedicationResponse>>> currentMedications(
+    public ResponseEntity<BaseResponse<List<PatientMedicationResponse>>> listCurrentMedications(
             @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + PatientConstants.PORTAL_DEFAULT_PAGE_SIZE) int size) {
@@ -174,8 +175,8 @@ public class PatientPortalController {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + PatientConstants.PORTAL_MAX_PAGE_SIZE);
         }
-        Page<PatientParaclinicalResultSummaryResponse> result = paraclinicalService.list(jwt.getSubject(), patientId,
-                PageRequest.of(page, size));
+        Page<PatientParaclinicalResultSummaryResponse> result = paraclinicalService
+                .listPublishedResults(jwt.getSubject(), patientId, PageRequest.of(page, size));
         PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
                 result.getTotalPages(), result.hasNext(), result.hasPrevious());
         return ResponseEntity.ok()
@@ -186,11 +187,11 @@ public class PatientPortalController {
 
     /** One paraclinical result: the conclusion and the description of its files. */
     @GetMapping("/paraclinical-results/{detailId}")
-    public ResponseEntity<BaseResponse<PatientParaclinicalResultDetailResponse>> paraclinicalResult(
+    public ResponseEntity<BaseResponse<PatientParaclinicalResultDetailResponse>> getParaclinicalResultDetail(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
             @RequestParam(required = false) String patientId) {
-        PatientParaclinicalResultDetailResponse detail = paraclinicalService.detail(jwt.getSubject(), patientId,
-                detailId);
+        PatientParaclinicalResultDetailResponse detail = paraclinicalService
+                .getPublishedResult(jwt.getSubject(), patientId, detailId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
@@ -199,7 +200,7 @@ public class PatientPortalController {
 
     /** A short-lived signed URL to view or download one file of a result; ask again when it expires. */
     @GetMapping("/paraclinical-results/{detailId}/attachments/{attachmentId}/download-url")
-    public ResponseEntity<BaseResponse<AttachmentDownloadResponse>> paraclinicalResultFile(
+    public ResponseEntity<BaseResponse<AttachmentDownloadResponse>> getParaclinicalResultFileUrl(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId, @PathVariable String attachmentId,
             @RequestParam(required = false) String patientId) {
         AttachmentDownloadResponse file = paraclinicalService.downloadUrl(jwt.getSubject(), patientId, detailId,

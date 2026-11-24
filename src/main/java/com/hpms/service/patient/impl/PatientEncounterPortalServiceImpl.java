@@ -79,7 +79,8 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
      */
     @Override
     @Transactional
-    public Page<PatientEncounterSummaryResponse> list(String userId, String requestedPatientId, Pageable pageable) {
+    public Page<PatientEncounterSummaryResponse> listCompletedEncounters(String userId, String requestedPatientId,
+            Pageable pageable) {
         Patient patient = patients.resolve(userId, requestedPatientId, CARD_ENCOUNTERS);
 
         Page<PatientEncounterSummaryResponse> page = encounterRepository
@@ -94,17 +95,18 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         return page;
     }
 
-    /** Not read-only for the same reason as {@link #list}. */
+    /** Not read-only for the same reason as {@link #listCompletedEncounters}. */
     @Override
     @Transactional
-    public PatientEncounterDetailResponse detail(String userId, String requestedPatientId, String encounterId) {
+    public PatientEncounterDetailResponse getCompletedEncounter(String userId, String requestedPatientId,
+            String encounterId) {
         Patient patient = patients.resolve(userId, requestedPatientId, CARD_ENCOUNTER);
 
-        ClinicalEncounter encounter = encounterRepository.findForPortalById(encounterId)
+        ClinicalEncounter encounter = encounterRepository.findWithDoctorAndDiagnosisById(encounterId)
                 .orElseThrow(() -> new AppException(PatientErrorCode.PORTAL_ENCOUNTER_NOT_FOUND));
         if (!patient.getPatientId().equals(encounter.getPatient().getPatientId())) {
             audit.recordRefusal(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL,
-                    PortalPatientResolver.truncated(encounterId),
+                    PortalPatientResolver.fitAuditTargetLength(encounterId),
                     AuditJson.object().put("card", CARD_ENCOUNTER).put("reason", "other_patient").build());
             log.warn("User ID: {} asked for a visit of another patient", userId);
             throw new AppException(PatientErrorCode.PORTAL_ENCOUNTER_NOT_FOUND);
@@ -114,14 +116,14 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         }
 
         List<Prescription> prescriptions = prescriptionRepository
-                .findCurrentByEncounterId(encounterId, ClinicalConstants.PRESCRIPTION_LOCKED);
-        Map<String, List<PrescriptionDetail>> medicinesByPrescription = medicinesOf(prescriptions);
-        List<PatientEncounterDetailResponse.ParaclinicalResult> results = resultsOf(encounterId);
+                .findStandingByEncounterId(encounterId, ClinicalConstants.PRESCRIPTION_LOCKED);
+        Map<String, List<PrescriptionDetail>> medicinesByPrescription = medicinesByPrescriptionId(prescriptions);
+        List<PatientEncounterDetailResponse.ParaclinicalResult> results = completedResultsOf(encounterId);
 
         PatientEncounterDetailResponse response = new PatientEncounterDetailResponse(
-                encounter.getEncounterId(), examDate(encounter.getExamDateTime()), encounter.getCompletionTime(),
+                encounter.getEncounterId(), hospitalDayOf(encounter.getExamDateTime()), encounter.getCompletionTime(),
                 encounter.getStatus(), doctorOf(encounter), diagnosisOf(encounter.getFinalDiagnosis()),
-                encounter.getTreatmentConclusion(), instructionsOf(prescriptions),
+                encounter.getTreatmentConclusion(), joinedInstructionsOf(prescriptions),
                 prescriptions.stream().map(prescription -> toPrescription(prescription,
                         medicinesByPrescription.getOrDefault(prescription.getPrescriptionId(), List.of()))).toList(),
                 results);
@@ -135,7 +137,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         return response;
     }
 
-    private Map<String, List<PrescriptionDetail>> medicinesOf(List<Prescription> prescriptions) {
+    private Map<String, List<PrescriptionDetail>> medicinesByPrescriptionId(List<Prescription> prescriptions) {
         if (prescriptions.isEmpty()) {
             return Map.of();
         }
@@ -145,9 +147,9 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
                         LinkedHashMap::new, Collectors.toList()));
     }
 
-    private List<PatientEncounterDetailResponse.ParaclinicalResult> resultsOf(String encounterId) {
+    private List<PatientEncounterDetailResponse.ParaclinicalResult> completedResultsOf(String encounterId) {
         List<ParaclinicalOrderDetail> details = resultRepository
-                .findByEncounterIdAndStatus(encounterId, ParaclinicalStatus.COMPLETED.name());
+                .findResultsByEncounterIdAndStatus(encounterId, ParaclinicalStatus.COMPLETED.name());
         if (details.isEmpty()) {
             return List.of();
         }
@@ -165,7 +167,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
      * The instructions of the prescriptions that stand, one per line; {@code null} when there are none. Each is
      * written once even when several prescriptions carry the same words.
      */
-    private static String instructionsOf(List<Prescription> prescriptions) {
+    private static String joinedInstructionsOf(List<Prescription> prescriptions) {
         String instructions = prescriptions.stream()
                 .map(Prescription::getDoctorInstructions)
                 .filter(text -> text != null && !text.isBlank())
@@ -212,11 +214,11 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
     private static PatientEncounterSummaryResponse toSummary(PatientEncounterRow row) {
         DiagnosisResponse diagnosis = row.icd10Code() == null ? null
                 : new DiagnosisResponse(row.icd10Code(), row.diseaseName());
-        return new PatientEncounterSummaryResponse(row.encounterId(), examDate(row.examDateTime()),
+        return new PatientEncounterSummaryResponse(row.encounterId(), hospitalDayOf(row.examDateTime()),
                 EncounterStatus.COMPLETED.name(), row.doctorName(), row.departmentName(), diagnosis);
     }
 
-    private static LocalDate examDate(java.time.Instant examDateTime) {
+    private static LocalDate hospitalDayOf(java.time.Instant examDateTime) {
         return examDateTime.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
     }
 }

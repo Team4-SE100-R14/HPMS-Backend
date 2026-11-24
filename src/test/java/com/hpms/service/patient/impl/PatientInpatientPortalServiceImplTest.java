@@ -68,7 +68,7 @@ class PatientInpatientPortalServiceImplTest {
                         "Viêm phổi, không xác định tác nhân", "J18", "Viêm phổi, tác nhân không xác định",
                         "Ổn định, tiếp tục uống thuốc theo đơn")), PageRequest.of(0, 10), 1));
 
-        Page<PatientInpatientSummaryResponse> page = service.list("usr_patient", null, PageRequest.of(0, 10));
+        Page<PatientInpatientSummaryResponse> page = service.listDischargedAdmissions("usr_patient", null, PageRequest.of(0, 10));
 
         assertThat(page.getTotalElements()).isEqualTo(1);
         PatientInpatientSummaryResponse admission = page.getContent().get(0);
@@ -92,7 +92,7 @@ class PatientInpatientPortalServiceImplTest {
                         Instant.parse("2026-03-03T01:00:00Z"), null, "Sốt xuất huyết", null, null, null)),
                         PageRequest.of(0, 10), 1));
 
-        PatientInpatientSummaryResponse admission = service.list("usr_patient", null, PageRequest.of(0, 10))
+        PatientInpatientSummaryResponse admission = service.listDischargedAdmissions("usr_patient", null, PageRequest.of(0, 10))
                 .getContent().get(0);
 
         assertThat(admission.diagnosis()).isNull();
@@ -107,7 +107,7 @@ class PatientInpatientPortalServiceImplTest {
         when(inpatientRepository.findPatientAdmissions(any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-        assertThat(service.list("usr_patient", null, PageRequest.of(0, 10)).getContent()).isEmpty();
+        assertThat(service.listDischargedAdmissions("usr_patient", null, PageRequest.of(0, 10)).getContent()).isEmpty();
     }
 
     @Test
@@ -117,7 +117,7 @@ class PatientInpatientPortalServiceImplTest {
                 new PageImpl<>(List.of(new InpatientSummaryRow("BA-26-0041", "Khoa", Instant.now(), Instant.now(),
                         "Viêm phổi", "J18", "Viêm phổi", "Ổn định")), PageRequest.of(0, 10), 1));
 
-        service.list("usr_patient", null, PageRequest.of(0, 10));
+        service.listDischargedAdmissions("usr_patient", null, PageRequest.of(0, 10));
 
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).record(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq("BN-26-0001"), diff.capture());
@@ -127,7 +127,7 @@ class PatientInpatientPortalServiceImplTest {
     @Test
     @DisplayName("Asking for another patient is refused with PAT_013 and nothing is read")
     void anotherPatient() {
-        assertRefusedWith(() -> service.list("usr_patient", "BN-26-0002", PageRequest.of(0, 10)), "PAT_013");
+        assertRefusedWith(() -> service.listDischargedAdmissions("usr_patient", "BN-26-0002", PageRequest.of(0, 10)), "PAT_013");
 
         verifyNoInteractions(inpatientRepository);
         verify(audit).recordRefusal(eq("usr_patient"), eq("VIEW"), eq("patient.portal"), eq("BN-26-0002"),
@@ -137,7 +137,7 @@ class PatientInpatientPortalServiceImplTest {
     @Test
     @DisplayName("An account that belongs to no patient is refused with PAT_014")
     void orphanAccount() {
-        assertRefusedWith(() -> service.list("usr_orphan", null, PageRequest.of(0, 10)), "PAT_014");
+        assertRefusedWith(() -> service.listDischargedAdmissions("usr_orphan", null, PageRequest.of(0, 10)), "PAT_014");
 
         verifyNoInteractions(inpatientRepository);
     }

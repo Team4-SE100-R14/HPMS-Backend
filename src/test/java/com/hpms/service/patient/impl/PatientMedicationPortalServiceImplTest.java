@@ -85,7 +85,7 @@ class PatientMedicationPortalServiceImplTest {
     }
 
     private Page<PatientMedicationResponse> listAt(String instant, PrescriptionDetail... lines) {
-        when(detailRepository.findCurrentByPatient("BN-26-0001", "COMPLETED", "LOCKED")).thenReturn(List.of(lines));
+        when(detailRepository.findStandingByPatient("BN-26-0001", "COMPLETED", "LOCKED")).thenReturn(List.of(lines));
         return serviceAt(instant).listCurrent("usr_patient", null, PageRequest.of(0, 10));
     }
 
@@ -206,7 +206,7 @@ class PatientMedicationPortalServiceImplTest {
             lines.add(line(String.valueOf(i), "Thuốc " + i, PRESCRIBED, 30));
         }
         lines.add(line("old", "Thuốc cũ", Instant.parse("2026-01-01T03:00:00Z"), 5));   // long over
-        when(detailRepository.findCurrentByPatient("BN-26-0001", "COMPLETED", "LOCKED")).thenReturn(lines);
+        when(detailRepository.findStandingByPatient("BN-26-0001", "COMPLETED", "LOCKED")).thenReturn(lines);
         PatientMedicationPortalServiceImpl service = serviceAt("2026-10-10T03:00:00Z");
 
         Page<PatientMedicationResponse> second = service.listCurrent("usr_patient", null, PageRequest.of(1, 2));

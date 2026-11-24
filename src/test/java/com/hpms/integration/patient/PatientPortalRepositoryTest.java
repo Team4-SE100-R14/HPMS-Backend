@@ -204,7 +204,7 @@ class PatientPortalRepositoryTest {
     void visitForThePortal() {
         completedEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
 
-        Optional<ClinicalEncounter> found = encounters.findForPortalById("PK-1");
+        Optional<ClinicalEncounter> found = encounters.findWithDoctorAndDiagnosisById("PK-1");
 
         assertThat(found).isPresent();
         ClinicalEncounter encounter = found.get();
@@ -213,7 +213,7 @@ class PatientPortalRepositoryTest {
         assertThat(encounter.getDoctor().getDepartment().getDepartmentName()).isEqualTo("Khoa Tim mạch");
         assertThat(encounter.getFinalDiagnosis().getDiseaseNameVi()).isEqualTo("Bệnh tăng huyết áp vô căn (nguyên phát)");
         assertThat(encounter.getTreatmentConclusion()).isEqualTo("Tái khám sau 30 ngày");
-        assertThat(encounters.findForPortalById("PK-404")).isEmpty();
+        assertThat(encounters.findWithDoctorAndDiagnosisById("PK-404")).isEmpty();
     }
 
     // ---------------- prescriptions ----------------
@@ -248,7 +248,7 @@ class PatientPortalRepositoryTest {
         prescription("P-OTHER", "PK-1", "DRAFT", null, SEPTEMBER);
         complete("PK-1", SEPTEMBER.plusSeconds(3600));
 
-        List<Prescription> current = prescriptions.findCurrentByEncounterId("PK-1", "LOCKED");
+        List<Prescription> current = prescriptions.findStandingByEncounterId("PK-1", "LOCKED");
 
         assertThat(current).extracting(Prescription::getPrescriptionId).containsExactly("P-NEW");
         assertThat(current.get(0).getPrescriptionCode()).isEqualTo("DT-P-NEW");
@@ -266,7 +266,7 @@ class PatientPortalRepositoryTest {
         prescription("P-SEPARATE", "PK-1", "LOCKED", null, SEPTEMBER.plusSeconds(30));
         complete("PK-1", SEPTEMBER.plusSeconds(3600));
 
-        assertThat(prescriptions.findCurrentByEncounterId("PK-1", "LOCKED"))
+        assertThat(prescriptions.findStandingByEncounterId("PK-1", "LOCKED"))
                 .extracting(Prescription::getPrescriptionId).containsExactly("P-SEPARATE", "P-C");
     }
 
@@ -280,7 +280,7 @@ class PatientPortalRepositoryTest {
         complete("PK-1", SEPTEMBER.plusSeconds(3600));
         complete("PK-2", AUGUST.plusSeconds(3600));
 
-        assertThat(prescriptions.findCurrentByEncounterId("PK-1", "LOCKED"))
+        assertThat(prescriptions.findStandingByEncounterId("PK-1", "LOCKED"))
                 .extracting(Prescription::getPrescriptionId).containsExactly("P-1");
     }
 
@@ -341,7 +341,7 @@ class PatientPortalRepositoryTest {
         line("L-3", "O-1", "XN-DH", "LABORATORY", "PENDING", null);
         complete("PK-1", SEPTEMBER.plusSeconds(3600));
 
-        List<ParaclinicalOrderDetail> found = results.findByEncounterIdAndStatus("PK-1", "COMPLETED");
+        List<ParaclinicalOrderDetail> found = results.findResultsByEncounterIdAndStatus("PK-1", "COMPLETED");
 
         assertThat(found).extracting(ParaclinicalOrderDetail::getDetailId).containsExactly("L-1", "L-2");
         assertThat(found.get(0).getService().getServiceName()).isEqualTo("X-Quang ngực thẳng");
@@ -362,7 +362,7 @@ class PatientPortalRepositoryTest {
         line("L-2", "O-2", "CDHA-XQ", "IMAGING", "COMPLETED", SEPTEMBER.plusSeconds(900));
         line("L-3", "O-3", "XN-CBC", "LABORATORY", "COMPLETED", AUGUST.plusSeconds(300));
 
-        assertThat(results.findByEncounterIdAndStatus("PK-1", "COMPLETED"))
+        assertThat(results.findResultsByEncounterIdAndStatus("PK-1", "COMPLETED"))
                 .extracting(ParaclinicalOrderDetail::getDetailId).containsExactly("L-1", "L-2");
     }
 
@@ -456,7 +456,7 @@ class PatientPortalRepositoryTest {
         complete("PK-2", SEPTEMBER.plusSeconds(3600));
         complete("PK-4", SEPTEMBER.plusSeconds(3600));
 
-        List<PrescriptionDetail> lines = prescriptionDetails.findCurrentByPatient("BN-1", "COMPLETED", "LOCKED");
+        List<PrescriptionDetail> lines = prescriptionDetails.findStandingByPatient("BN-1", "COMPLETED", "LOCKED");
 
         assertThat(lines).extracting(PrescriptionDetail::getDetailId).containsExactly("D-2A", "D-2B", "D-NEW");
         PrescriptionDetail first = lines.get(0);
@@ -470,7 +470,7 @@ class PatientPortalRepositoryTest {
     @Test
     @DisplayName("A patient with no completed prescription has no line to filter")
     void noMedicineLines() {
-        assertThat(prescriptionDetails.findCurrentByPatient("BN-1", "COMPLETED", "LOCKED")).isEmpty();
+        assertThat(prescriptionDetails.findStandingByPatient("BN-1", "COMPLETED", "LOCKED")).isEmpty();
     }
 
     // ---------------- paraclinical results the patient may see ----------------
@@ -558,7 +558,7 @@ class PatientPortalRepositoryTest {
         acknowledgedOrder("O-1", "PK-1");
         line("L-1", "O-1", "CDHA-XQ", "IMAGING", "COMPLETED", SEPTEMBER);
 
-        Optional<ParaclinicalOrderDetail> found = results.findForPortalById("L-1");
+        Optional<ParaclinicalOrderDetail> found = results.findWithOrderAndPatientById("L-1");
 
         assertThat(found).isPresent();
         ParaclinicalOrderDetail detail = found.get();
@@ -568,6 +568,6 @@ class PatientPortalRepositoryTest {
         assertThat(detail.getOrder().getOrderedBy()).isNull();   // the helper writes an order with no doctor
         assertThat(detail.getOrder().getEncounter().getPatient().getPatientId()).isEqualTo("BN-1");
         assertThat(detail.getQualitativeConclusion()).isEqualTo("Bình thường");
-        assertThat(results.findForPortalById("L-404")).isEmpty();
+        assertThat(results.findWithOrderAndPatientById("L-404")).isEmpty();
     }
 }

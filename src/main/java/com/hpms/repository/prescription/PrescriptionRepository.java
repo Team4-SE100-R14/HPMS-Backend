@@ -22,6 +22,6 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, Stri
             + "and not exists (select c.prescriptionId from Prescription c "
             + "where c.parentPrescription = p and c.status = :status) "
             + "order by p.prescribedDateTime, p.prescriptionId")
-    List<Prescription> findCurrentByEncounterId(@Param("encounterId") String encounterId,
+    List<Prescription> findStandingByEncounterId(@Param("encounterId") String encounterId,
                                                 @Param("status") String status);
 }

@@ -40,7 +40,7 @@ public interface ParaclinicalOrderDetailRepository extends JpaRepository<Paracli
     @Query("select d from ParaclinicalOrderDetail d join fetch d.service "
             + "where d.order.encounter.encounterId = :encounterId and d.detailStatus = :status "
             + "order by d.completedTime, d.detailId")
-    List<ParaclinicalOrderDetail> findByEncounterIdAndStatus(@Param("encounterId") String encounterId,
+    List<ParaclinicalOrderDetail> findResultsByEncounterIdAndStatus(@Param("encounterId") String encounterId,
                                                              @Param("status") String status);
 
     /**
@@ -63,5 +63,5 @@ public interface ParaclinicalOrderDetailRepository extends JpaRepository<Paracli
     @Query("select d from ParaclinicalOrderDetail d join fetch d.service join fetch d.order o "
             + "join fetch o.encounter e join fetch e.patient left join fetch o.orderedBy "
             + "where d.detailId = :detailId")
-    Optional<ParaclinicalOrderDetail> findForPortalById(@Param("detailId") String detailId);
+    Optional<ParaclinicalOrderDetail> findWithOrderAndPatientById(@Param("detailId") String detailId);
 }
