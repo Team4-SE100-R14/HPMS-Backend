@@ -51,6 +51,13 @@ PII_ENCRYPTION_KEY=$(aws ssm get-parameter --name "/hpms/prod/pii/encryption_key
 PII_BLIND_INDEX_KEY=$(aws ssm get-parameter --name "/hpms/prod/pii/blind_index_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
 REDIS_HOST=$(aws ssm get-parameter --name "/hpms/prod/redis/host" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "10.0.2.133")
 
+# Paraclinical result files (Amazon S3). The container reaches S3 through the instance role, so no access key is passed.
+# The prefix is fixed to "prod": the same bucket is also used from developer machines under "dev", and the backend
+# refuses to read or delete any object outside its own prefix. The role needs s3:PutObject, GetObject, DeleteObject,
+# AbortMultipartUpload and ListBucketMultipartUploads on arn:aws:s3:::<bucket>/prod/*.
+HPMS_S3_BUCKET=$(aws ssm get-parameter --name "/hpms/prod/storage/s3_bucket" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "hpms-prod-diagnostic-media-518270655156")
+HPMS_S3_PREFIX="prod"
+
 # 5. Fast back-to-back container swap
 echo "[ApplicationStart] Image ready on disk. Swapping $CONTAINER_NAME container..."
 if docker ps -q --filter "name=^/${CONTAINER_NAME}$" | grep -q .; then
@@ -90,6 +97,9 @@ docker run -d \
   -e PII_ENCRYPTION_KEY="$PII_ENCRYPTION_KEY" \
   -e PII_BLIND_INDEX_KEY="$PII_BLIND_INDEX_KEY" \
   -e REDIS_HOST="$REDIS_HOST" \
+  -e AWS_REGION="$AWS_REGION" \
+  -e HPMS_S3_BUCKET="$HPMS_S3_BUCKET" \
+  -e HPMS_S3_PREFIX="$HPMS_S3_PREFIX" \
   "$TARGET_IMAGE"
 
 # 6. Clean up dangling images AFTER new container is running (preserves layer cache during pull)

@@ -12,6 +12,7 @@ public final class AuditConstants {
     // action_type
     public static final String ACTION_ADD = "ADD";
     public static final String ACTION_UPDATE = "UPDATE";
+    public static final String ACTION_DELETE = "DELETE";
     public static final String ACTION_LOCK = "LOCK";
     public static final String ACTION_RESET_MFA = "RESET_MFA";
     public static final String ACTION_LOGIN = "LOGIN";
@@ -33,6 +34,12 @@ public final class AuditConstants {
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";
+    public static final String ENTITY_ADDENDUM = "clinical_addendum";
+
+    // data_entity: paraclinical orders and results
+    public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";
+    public static final String ENTITY_PARACLINICAL_DETAIL = "paraclinical_order_detail";
+    public static final String ENTITY_MEDIA_ATTACHMENT = "media_attachment";
 
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";

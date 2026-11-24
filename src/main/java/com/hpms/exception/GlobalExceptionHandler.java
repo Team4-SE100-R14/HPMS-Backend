@@ -15,6 +15,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -95,6 +96,18 @@ public class GlobalExceptionHandler {
                 firstMessage,
                 SystemErrorCode.VALIDATION_ERROR.code(),
                 errors
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    /** A path or query parameter of the wrong type, such as an unknown enum value. The value itself is not echoed. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<BaseResponse<Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        log.warn("Invalid value for parameter '{}'", ex.getName());
+        BaseResponse<Object> response = BaseResponse.error(
+                HttpStatus.BAD_REQUEST.value(),
+                "Giá trị của tham số '" + ex.getName() + "' không hợp lệ",
+                SystemErrorCode.INVALID_PARAMETER.code()
         );
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }

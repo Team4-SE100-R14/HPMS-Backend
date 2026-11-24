@@ -1,5 +1,6 @@
 package com.hpms.config;
 
+import com.hpms.controller.IdempotentResponses;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -67,6 +68,8 @@ public class CorsConfig {
         config.setAllowedHeaders(trimmedHeaders);
         config.setAllowedMethods(trimmedMethods);
         config.setMaxAge(maxAge);
+        // headers a cross-origin page may read: Idempotent-Replayed tells a client its retry created nothing new
+        config.setExposedHeaders(List.of(IdempotentResponses.HEADER_REPLAYED));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

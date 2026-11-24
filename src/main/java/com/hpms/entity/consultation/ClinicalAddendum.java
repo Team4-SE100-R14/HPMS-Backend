@@ -42,4 +42,12 @@ public class ClinicalAddendum {
     @Builder.Default
     @Column(name = "is_locked", nullable = false)
     private Boolean isLocked = true;
+
+    /** The client's {@code Idempotency-Key} for the request that created this addendum. */
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
+
+    /** SHA-256 of the request content, to tell a retry from a different request that reuses the key. */
+    @Column(name = "request_fingerprint", length = 64)
+    private String requestFingerprint;
 }

@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V20261117100000: Index of the waiting queue
+-- Migration V20261122100000: Index of the waiting queue
 -- ==============================================================================
 -- clinical_encounter is written on every reception, so an index is kept only where a query
 -- needs it, and is shaped like that query.

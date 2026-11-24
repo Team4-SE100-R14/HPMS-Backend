@@ -95,6 +95,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | RATE_LIMIT_EXCEEDED | SYS_010 | Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau. |
 | MALFORMED_REQUEST | SYS_011 | Nội dung yêu cầu sai định dạng hoặc không đọc được |
 | UNSUPPORTED_MEDIA_TYPE | SYS_012 | Định dạng nội dung không được hỗ trợ |
+| STORAGE_UNAVAILABLE | SYS_013 | Dịch vụ lưu trữ tệp tạm thời không khả dụng. Vui lòng thử lại sau. (HTTP 503) |
 
 ## Authentication & MFA (`AuthErrorCode`)
 
@@ -165,11 +166,18 @@ HPMS uses a centralized, domain-driven error handling architecture:
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ENCOUNTER_NOT_FOUND | CLI_001 | Không tìm thấy lượt khám |
-| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Lượt khám đã hoàn tất và bị khóa |
-| INVALID_ICD10_CODE | CLI_003 | Mã chẩn đoán ICD-10 không hợp lệ |
-| DOCTOR_NOT_ASSIGNED | CLI_004 | Bác sĩ điều trị chưa được phân công cho lượt khám này |
-| DIAGNOSIS_REQUIRED | CLI_005 | Cần có chẩn đoán lâm sàng trước khi đóng lượt khám |
+| ENCOUNTER_NOT_FOUND | CLI_001 | Không tìm thấy lượt khám (HTTP 404) |
+| ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Lượt khám đã hoàn tất và bị khóa (HTTP 403; mọi yêu cầu sửa hoặc xóa lượt khám đã khóa) |
+| INVALID_ICD10_CODE | CLI_003 | Mã chẩn đoán ICD-10 không hợp lệ (HTTP 400; dự kiến, chưa dùng) |
+| DOCTOR_NOT_ASSIGNED | CLI_004 | Bác sĩ không được phân công cho lượt khám này (HTTP 403) |
+| DIAGNOSIS_REQUIRED | CLI_005 | Từ chối ký duyệt: Yêu cầu bắt buộc phải có Chẩn đoán ICD-10 và Kết luận điều trị (HTTP 422) |
+| ENCOUNTER_NOT_IN_PROGRESS | CLI_006 | Chỉ ký duyệt được lượt khám đang ở trạng thái Đang khám (HTTP 409; gồm ký lại lượt đã hoàn tất) |
+| SYMPTOMS_REQUIRED | CLI_007 | Từ chối ký duyệt: Cần mô tả triệu chứng lâm sàng trước khi ký duyệt (HTTP 422) |
+| PARACLINICAL_NOT_COMPLETED | CLI_008 | Không thể hoàn tất khám khi chỉ định cận lâm sàng chưa có kết quả (HTTP 409) |
+| PRESCRIPTION_DRAFT_PENDING | CLI_009 | Không thể hoàn tất khám khi còn đơn thuốc đang soạn. Vui lòng khóa hoặc hủy đơn nháp trước khi ký duyệt. (HTTP 409) |
+| ENCOUNTER_NOT_LOCKED | CLI_010 | Chỉ bổ sung phụ lục cho lượt khám đã hoàn tất và bị khóa (HTTP 409) |
+| IDEMPOTENCY_KEY_INVALID | CLI_011 | Thiếu hoặc sai định dạng khóa chống gửi trùng (header `Idempotency-Key`, 16 đến 64 ký tự chữ, số, gạch ngang hoặc gạch dưới) (HTTP 400) |
+| IDEMPOTENCY_KEY_REUSED | CLI_012 | Khóa chống gửi trùng này đã được dùng cho một phụ lục có nội dung khác (HTTP 422) |
 
 ## Vital Signs Telemetry (`VitalSignErrorCode`)
 
@@ -212,11 +220,30 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Liều thuốc kê vượt ngưỡng an toàn lâm sàng |
 | PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Đơn thuốc đã được cấp phát và không thể thay đổi |
 
-## Laboratory & Paraclinical (`LabErrorCode`)
+## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| LAB_ORDER_NOT_FOUND | LAB_001 | Không tìm thấy phiếu chỉ định cận lâm sàng |
-| LAB_ORDER_ALREADY_PROCESSED | LAB_002 | Phiếu chỉ định cận lâm sàng đã được xử lý |
-| INVALID_TEST_PANEL | LAB_003 | Gói xét nghiệm không được nhận diện |
-| LAB_RESULT_VALUE_INVALID | LAB_004 | Định dạng kết quả xét nghiệm không hợp lệ cho loại chỉ số này |
+| ORDER_NOT_FOUND | CLS_001 | Không tìm thấy phiếu chỉ định cận lâm sàng của lượt khám này (HTTP 404) |
+| OPEN_ORDER_EXISTS | CLS_002 | Lượt khám đang có phiếu chỉ định cận lâm sàng chưa xác nhận đã xem kết quả. Hãy chờ có kết quả và xác nhận đã xem trước khi chỉ định thêm (HTTP 409) |
+| ENCOUNTER_NOT_IN_PROGRESS | CLS_003 | Chỉ chỉ định cận lâm sàng được cho lượt khám đang ở trạng thái Đang khám (HTTP 409) |
+| SERVICE_NOT_AVAILABLE | CLS_004 | Có dịch vụ cận lâm sàng không tồn tại hoặc đã ngừng sử dụng (HTTP 422) |
+| DETAIL_NOT_FOUND | CLS_005 | Không tìm thấy dịch vụ cận lâm sàng (HTTP 404) |
+| TECHNICIAN_ONLY | CLS_006 | Chỉ Kỹ thuật viên CLS mới có quyền tiếp nhận dịch vụ (HTTP 403) |
+| DETAIL_NOT_PENDING | CLS_007 | Dịch vụ không còn ở trạng thái chờ thực hiện nên không thể tiếp nhận (HTTP 409) |
+| DETAIL_NOT_PROCESSING | CLS_008 | Chỉ nhập kết quả hoặc đính kèm tệp cho dịch vụ đang thực hiện (HTTP 409) |
+| RESULT_REQUIRED | CLS_009 | Phải nhập ít nhất một kết quả định lượng hoặc kết luận mô tả trước khi lưu (HTTP 422) |
+| DOCTOR_CANNOT_EDIT_RESULT | CLS_010 | Bác sĩ không được phép sửa kết quả do Kỹ thuật viên nhập (HTTP 403) |
+| NOT_ASSIGNED_TECHNICIAN | CLS_011 | Dịch vụ này do kỹ thuật viên khác tiếp nhận (HTTP 403) |
+| FILE_TYPE_NOT_SUPPORTED | CLS_012 | Định dạng tệp không được hỗ trợ. Chỉ nhận tệp PDF, JPEG, PNG và ảnh DICOM (HTTP 422) |
+| FILE_TOO_LARGE | CLS_013 | Tệp vượt quá dung lượng tối đa cho phép {X} MB; {X} được điền theo loại tệp (HTTP 422) |
+| ORDER_FILES_TOO_LARGE | CLS_014 | Tổng dung lượng các tệp của phiếu không được vượt quá {X} MB (HTTP 422) |
+| FILE_NOT_UPLOADED | CLS_015 | Không tìm thấy tệp đã tải lên. Vui lòng tải lại tệp (HTTP 422) |
+| FILE_KEY_INVALID | CLS_016 | Mã tệp tải lên không hợp lệ (HTTP 400) |
+| FILE_CONTENT_MISMATCH | CLS_017 | Nội dung tệp không đúng với định dạng được khai báo; tệp bị xóa khỏi kho lưu trữ (HTTP 422) |
+| ATTACHMENT_NOT_FOUND | CLS_018 | Không tìm thấy tệp đính kèm (HTTP 404) |
+| TOO_MANY_FILES | CLS_019 | Mỗi dịch vụ chỉ được đính kèm tối đa 20 tệp (HTTP 422) |
+| FILE_ALREADY_ATTACHED | CLS_020 | Tệp này đã được đính kèm (HTTP 409) |
+| RESULT_TECHNICIAN_ONLY | CLS_021 | Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên (HTTP 403) |
+| IDEMPOTENCY_KEY_REUSED | CLS_022 | Khóa Idempotency-Key này đã được dùng cho một yêu cầu chỉ định khác (HTTP 422) |
+| ORDER_NOT_COMPLETED | CLS_023 | Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả (HTTP 409) |

@@ -80,6 +80,13 @@ class EncounterQueueSchemaTest {
                 + (day == null ? "NULL" : "DATE '" + day + "'") + ", '" + status + "')");
     }
 
+    /** Closes a waiting visit the way the state machine allows: it is examined first, then signed off and locked. */
+    private static void complete(Statement stmt, String id) throws SQLException {
+        stmt.execute("UPDATE clinical_encounter SET status = 'IN_PROGRESS' WHERE encounter_id = '" + id + "'");
+        stmt.execute("UPDATE clinical_encounter SET status = 'COMPLETED', is_locked = TRUE, "
+                + "completion_time = now(), locked_at = now() WHERE encounter_id = '" + id + "'");
+    }
+
     // ---------------- what the schema accepts ----------------
 
     @Test
@@ -138,7 +145,7 @@ class EncounterQueueSchemaTest {
             // another patient is not affected
             insertEncounter(stmt, "PK-2", "p2", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 2, "2026-11-17", "WAITING");
 
-            stmt.execute("UPDATE clinical_encounter SET status = 'COMPLETED' WHERE encounter_id = 'PK-1'");
+            complete(stmt, "PK-1");
             insertEncounter(stmt, "PK-3", "p1", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 3, "2026-11-17", "WAITING");
         }
     }
@@ -150,14 +157,14 @@ class EncounterQueueSchemaTest {
     void queueNumbersAreUniquePerDepartmentAndDay() throws Exception {
         try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement()) {
             insertEncounter(stmt, "PK-1", "p1", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 1, "2026-11-17", "WAITING");
-            stmt.execute("UPDATE clinical_encounter SET status = 'COMPLETED' WHERE encounter_id = 'PK-1'");
+            complete(stmt, "PK-1");
 
             // same department, same day, same number
             assertThatThrownBy(() -> insertEncounter(stmt, "PK-2", "p1", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 1,
                     "2026-11-17", "WAITING")).isInstanceOf(SQLException.class);
             // another day, another department: the number may repeat
             insertEncounter(stmt, "PK-3", "p1", "NON_EMERGENCY", 2, "DEP_OUTPATIENT", 1, "2026-11-18", "WAITING");
-            stmt.execute("UPDATE clinical_encounter SET status = 'COMPLETED' WHERE encounter_id = 'PK-3'");
+            complete(stmt, "PK-3");
             insertEncounter(stmt, "PK-4", "p1", "EMERGENCY", 1, "DEP_EMERGENCY", 1, "2026-11-18", "WAITING");
         }
     }

@@ -98,10 +98,13 @@ class EncounterQueueRepositoryTest {
 
     private ClinicalEncounter visit(String id, Patient patient, Department department, String acuity, int priority,
                                     int number, LocalDate day, String status, Instant at) {
+        boolean completed = "COMPLETED".equals(status);
         return encounters.save(ClinicalEncounter.builder().encounterId(id).patient(patient)
                 .healthRecord(healthRecords.findByPatient_PatientId(patient.getPatientId()).orElseThrow())
                 .department(department).chiefComplaint("Sốt cao").acuityCategory(acuity).priorityLevel(priority)
-                .queueNumber(number).queueDate(day).status(status).examDateTime(at).createdAt(at).build());
+                .queueNumber(number).queueDate(day).status(status).examDateTime(at).createdAt(at)
+                // a completed visit is locked and stamped, as the database requires
+                .isLocked(completed).completionTime(completed ? at : null).lockedAt(completed ? at : null).build());
     }
 
     // ---------------- mapping ----------------

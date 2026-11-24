@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration V20261116100000: Reception Queue (UC-ADM-03)
+-- Migration V20261122090000: Reception Queue (UC-ADM-03)
 -- ==============================================================================
 -- A receptionist registers a visit and the patient joins the queue of one department:
 -- EMERGENCY goes to the emergency department (priority 1), everything else to the outpatient
