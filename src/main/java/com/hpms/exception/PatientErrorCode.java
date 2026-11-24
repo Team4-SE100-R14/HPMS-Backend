@@ -29,7 +29,9 @@ public enum PatientErrorCode implements BaseErrorCode {
     PATIENT_ACCOUNT_NOT_LINKED("PAT_014",
             "Tài khoản chưa được liên kết với hồ sơ bệnh nhân. Vui lòng liên hệ bệnh viện.", HttpStatus.NOT_FOUND),
     PORTAL_ENCOUNTER_NOT_FOUND("PAT_015",
-            "Không tìm thấy lượt khám đã hoàn tất này trong hồ sơ của bạn.", HttpStatus.NOT_FOUND);
+            "Không tìm thấy lượt khám đã hoàn tất này trong hồ sơ của bạn.", HttpStatus.NOT_FOUND),
+    PORTAL_RESULT_NOT_FOUND("PAT_016",
+            "Không tìm thấy kết quả cận lâm sàng này trong hồ sơ của bạn.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;

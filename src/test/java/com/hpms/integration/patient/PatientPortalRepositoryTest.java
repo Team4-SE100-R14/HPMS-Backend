@@ -8,6 +8,7 @@ import com.hpms.entity.prescription.PrescriptionDetail;
 import com.hpms.repository.consultation.ChronicConditionRow;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.PatientEncounterRow;
+import com.hpms.repository.paraclinical.PatientResultRow;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.inpatient.InpatientSummaryRow;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
@@ -470,5 +471,103 @@ class PatientPortalRepositoryTest {
     @DisplayName("A patient with no completed prescription has no line to filter")
     void noMedicineLines() {
         assertThat(prescriptionDetails.findCurrentByPatient("BN-1", "COMPLETED", "LOCKED")).isEmpty();
+    }
+
+    // ---------------- paraclinical results the patient may see ----------------
+
+    private void attachment(String id, String detail) {
+        jdbc.update("INSERT INTO media_attachment (attachment_id, detail_id, original_file_name, stored_file_name, "
+                + "file_path, mime_type, file_size_bytes) VALUES (?, ?, 'ecg.png', ?, ?, 'image/png', 20480)",
+                id, detail, "stored-" + id, "dev/clinical/" + id);
+    }
+
+    @Test
+    @DisplayName("The published results are the completed lines of orders the doctor confirmed, of the patient only, "
+            + "the most recently completed first, with the order, the visit and the number of files")
+    void publishedResults() {
+        openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
+        openEncounter("PK-2", "BN-1", "I10", AUGUST);
+        openEncounter("PK-3", "BN-2", "I10", SEPTEMBER);   // another patient
+        service("CDHA-XQ", "X-Quang ngực thẳng", "IMAGING");
+        service("XN-CBC", "Công thức máu", "LABORATORY");
+        service("XN-DH", "Đường huyết", "LABORATORY");
+        acknowledgedOrder("O-1", "PK-1");                  // confirmed by the doctor
+        acknowledgedOrder("O-2", "PK-2");
+        order("O-3", "PK-3");
+        // files are attached while the line is still being worked on: the database refuses them once it is completed
+        line("L-XQ", "O-1", "CDHA-XQ", "IMAGING", "PROCESSING", null);
+        attachment("att_1", "L-XQ");
+        attachment("att_2", "L-XQ");
+        jdbc.update("UPDATE paraclinical_order_detail SET detail_status = 'COMPLETED', completed_time = ? "
+                + "WHERE detail_id = 'L-XQ'", Timestamp.from(SEPTEMBER.plusSeconds(600)));
+        line("L-CBC", "O-1", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER.plusSeconds(300));
+        line("L-OLD", "O-2", "XN-DH", "LABORATORY", "COMPLETED", AUGUST.plusSeconds(300));
+        line("L-OTHER", "O-3", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER);
+
+        Page<PatientResultRow> page = results.findPublishedByPatient("BN-1", "COMPLETED", PageRequest.of(0, 10));
+
+        assertThat(page.getTotalElements()).isEqualTo(3);
+        assertThat(page.getContent()).extracting(PatientResultRow::detailId).containsExactly("L-XQ", "L-CBC", "L-OLD");
+        PatientResultRow first = page.getContent().get(0);
+        assertThat(first.orderId()).isEqualTo("O-1");
+        assertThat(first.serviceName()).isEqualTo("X-Quang ngực thẳng");
+        assertThat(first.serviceType()).isEqualTo("IMAGING");
+        assertThat(first.completedTime()).isEqualTo(SEPTEMBER.plusSeconds(600));
+        assertThat(first.encounterId()).isEqualTo("PK-1");
+        assertThat(first.attachmentCount()).isEqualTo(2);
+        assertThat(page.getContent().get(1).attachmentCount()).isZero();
+        // two lines of one order share its code
+        assertThat(page.getContent().get(1).orderId()).isEqualTo("O-1");
+    }
+
+    @Test
+    @DisplayName("A completed line in an order the doctor has not confirmed, and a line still waiting, are not published")
+    void unpublishedResults() {
+        openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
+        service("CDHA-XQ", "X-Quang ngực thẳng", "IMAGING");
+        service("XN-CBC", "Công thức máu", "LABORATORY");
+        order("O-1", "PK-1");                              // completed lines, but not confirmed
+        line("L-1", "O-1", "CDHA-XQ", "IMAGING", "COMPLETED", SEPTEMBER);
+        line("L-2", "O-1", "XN-CBC", "LABORATORY", "PENDING", null);
+
+        assertThat(results.findPublishedByPatient("BN-1", "COMPLETED", PageRequest.of(0, 10)).getContent()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("The published results are paged and the total counts every service line")
+    void publishedResultsArePaged() {
+        openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
+        service("XN-CBC", "Công thức máu", "LABORATORY");
+        acknowledgedOrder("O-1", "PK-1");
+        line("L-1", "O-1", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER.plusSeconds(100));
+        line("L-2", "O-1", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER.plusSeconds(200));
+        line("L-3", "O-1", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER.plusSeconds(300));
+
+        Page<PatientResultRow> second = results.findPublishedByPatient("BN-1", "COMPLETED", PageRequest.of(1, 2));
+
+        assertThat(second.getTotalElements()).isEqualTo(3);
+        assertThat(second.getTotalPages()).isEqualTo(2);
+        assertThat(second.getContent()).extracting(PatientResultRow::detailId).containsExactly("L-1");
+    }
+
+    @Test
+    @DisplayName("One result is read with its service, its order, the doctor and the visit's patient; an unknown id is empty")
+    void resultForThePortal() {
+        openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
+        service("CDHA-XQ", "X-Quang ngực thẳng", "IMAGING");
+        acknowledgedOrder("O-1", "PK-1");
+        line("L-1", "O-1", "CDHA-XQ", "IMAGING", "COMPLETED", SEPTEMBER);
+
+        Optional<ParaclinicalOrderDetail> found = results.findForPortalById("L-1");
+
+        assertThat(found).isPresent();
+        ParaclinicalOrderDetail detail = found.get();
+        assertThat(detail.getService().getServiceName()).isEqualTo("X-Quang ngực thẳng");
+        assertThat(detail.getOrder().getOrderId()).isEqualTo("O-1");
+        assertThat(detail.getOrder().getAcknowledgedAt()).isNotNull();
+        assertThat(detail.getOrder().getOrderedBy()).isNull();   // the helper writes an order with no doctor
+        assertThat(detail.getOrder().getEncounter().getPatient().getPatientId()).isEqualTo("BN-1");
+        assertThat(detail.getQualitativeConclusion()).isEqualTo("Bình thường");
+        assertThat(results.findForPortalById("L-404")).isEmpty();
     }
 }

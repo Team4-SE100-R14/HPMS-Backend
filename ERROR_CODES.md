@@ -153,6 +153,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | INVALID_BLOOD_TYPE | PAT_012 | Nhóm máu không hợp lệ (dự kiến, chưa có trong code) |
 | HEALTH_RECORD_ACCESS_FORBIDDEN | PAT_013 | Bạn không có quyền xem hồ sơ sức khỏe ngoài tài khoản đã đăng ký (HTTP 403; cổng bệnh nhân, mã bệnh nhân khác với tài khoản đăng nhập) |
 | PATIENT_ACCOUNT_NOT_LINKED | PAT_014 | Tài khoản chưa được liên kết với hồ sơ bệnh nhân. Vui lòng liên hệ bệnh viện (HTTP 404) |
+| PORTAL_RESULT_NOT_FOUND | PAT_016 | Không tìm thấy kết quả cận lâm sàng này trong hồ sơ của bạn (HTTP 404; cùng một câu trả lời cho kết quả hoặc tệp không tồn tại, của bệnh nhân khác hoặc chưa được bác sĩ xác nhận) |
 | PORTAL_ENCOUNTER_NOT_FOUND | PAT_015 | Không tìm thấy lượt khám đã hoàn tất này trong hồ sơ của bạn (HTTP 404; cùng một câu trả lời cho lượt khám không tồn tại, của bệnh nhân khác hoặc chưa hoàn tất) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)

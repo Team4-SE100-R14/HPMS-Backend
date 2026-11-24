@@ -1,11 +1,14 @@
 package com.hpms.controller.patient;
 
+import com.hpms.dto.response.paraclinical.AttachmentDownloadResponse;
 import com.hpms.dto.response.patient.DiagnosisResponse;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.dto.response.patient.PatientInpatientSummaryResponse;
 import com.hpms.dto.response.patient.PatientMedicationResponse;
+import com.hpms.dto.response.patient.PatientParaclinicalResultDetailResponse;
+import com.hpms.dto.response.patient.PatientParaclinicalResultSummaryResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.enums.PiiField;
 import com.hpms.enums.Role;
@@ -14,6 +17,7 @@ import com.hpms.exception.PatientErrorCode;
 import com.hpms.service.patient.PatientEncounterPortalService;
 import com.hpms.service.patient.PatientInpatientPortalService;
 import com.hpms.service.patient.PatientMedicationPortalService;
+import com.hpms.service.patient.PatientParaclinicalPortalService;
 import com.hpms.service.patient.PatientPortalService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
@@ -64,6 +68,7 @@ class PatientPortalControllerTest {
     @MockitoBean private PatientEncounterPortalService encounterService;
     @MockitoBean private PatientInpatientPortalService inpatientService;
     @MockitoBean private PatientMedicationPortalService medicationService;
+    @MockitoBean private PatientParaclinicalPortalService paraclinicalService;
 
     @Test
     @DisplayName("A patient reads their profile: 200, masked identifiers, allergies, and nothing cacheable")
@@ -121,7 +126,8 @@ class PatientPortalControllerTest {
         for (Role role : List.of(Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
             mockMvc.perform(get(URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
         }
-        verifyNoInteractions(portalService, encounterService, inpatientService, medicationService);
+        verifyNoInteractions(portalService, encounterService, inpatientService, medicationService,
+                paraclinicalService);
     }
 
     @Test
@@ -427,5 +433,140 @@ class PatientPortalControllerTest {
         }
         mockMvc.perform(get(MEDICATIONS_URL)).andExpect(status().isUnauthorized());
         verifyNoInteractions(medicationService);
+    }
+
+    // ---------------- paraclinical results ----------------
+
+    private static final String RESULTS_URL = "/api/v1/patient/paraclinical-results";
+    private static final PatientParaclinicalResultSummaryResponse RESULT = new PatientParaclinicalResultSummaryResponse(
+            "CTCLS-26-0001", "CLS-26-0001", "Điện tâm đồ ECG thường quy", "IMAGING", LocalDate.of(2026, 9, 28),
+            "COMPLETED", "PK-26-0128", 1);
+    private static final PatientParaclinicalResultDetailResponse RESULT_DETAIL =
+            new PatientParaclinicalResultDetailResponse("CTCLS-26-0001", "CLS-26-0001", "Điện tâm đồ ECG thường quy",
+                    "IMAGING", Instant.parse("2026-09-28T03:45:00Z"), "COMPLETED", "PK-26-0128", "Phan Huỳnh Hùng",
+                    null, "Nhịp xoang đều, tần số 72 lần/phút. Trục tim bình thường.",
+                    List.of(new PatientParaclinicalResultDetailResponse.Attachment("att_01", "ecg.png", "image/png",
+                            20480)));
+
+    @Test
+    @DisplayName("A patient lists their paraclinical results: 200, the page, its metadata, and nothing cacheable")
+    void listParaclinicalResults() throws Exception {
+        when(paraclinicalService.list(any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(RESULT), PageRequest.of(0, 1), 4));
+
+        mockMvc.perform(get(RESULTS_URL).with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(jsonPath("$.data[0].detailId").value("CTCLS-26-0001"))
+                .andExpect(jsonPath("$.data[0].orderId").value("CLS-26-0001"))
+                .andExpect(jsonPath("$.data[0].serviceName").value("Điện tâm đồ ECG thường quy"))
+                .andExpect(jsonPath("$.data[0].serviceType").value("IMAGING"))
+                .andExpect(jsonPath("$.data[0].completedAt").value("2026-09-28"))
+                .andExpect(jsonPath("$.data[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data[0].encounterId").value("PK-26-0128"))
+                .andExpect(jsonPath("$.data[0].attachmentCount").value(1))
+                .andExpect(jsonPath("$.pagination.totalElements").value(4));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(paraclinicalService).list(eq(TestTokens.USER_ID), eq(null), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("A page or size outside the limits is 400 and never reaches the service")
+    void listParaclinicalResultsValidation() throws Exception {
+        for (String[] query : new String[][]{{"page", "-1"}, {"size", "0"}, {"size", "51"}}) {
+            mockMvc.perform(get(RESULTS_URL).param(query[0], query[1]).with(TestTokens.access(Role.PATIENT)))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(paraclinicalService);
+    }
+
+    @Test
+    @DisplayName("A patient opens one result: the conclusion, the doctor, and the files described without any path")
+    void paraclinicalResultDetail() throws Exception {
+        when(paraclinicalService.detail(any(), any(), eq("CTCLS-26-0001"))).thenReturn(RESULT_DETAIL);
+
+        mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001").with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.detailId").value("CTCLS-26-0001"))
+                .andExpect(jsonPath("$.data.orderId").value("CLS-26-0001"))
+                .andExpect(jsonPath("$.data.orderedBy").value("Phan Huỳnh Hùng"))
+                .andExpect(jsonPath("$.data.qualitativeConclusion")
+                        .value("Nhịp xoang đều, tần số 72 lần/phút. Trục tim bình thường."))
+                .andExpect(jsonPath("$.data.attachments[0].attachmentId").value("att_01"))
+                .andExpect(jsonPath("$.data.attachments[0].fileName").value("ecg.png"))
+                .andExpect(jsonPath("$.data.attachments[0].mimeType").value("image/png"))
+                .andExpect(jsonPath("$.data.attachments[0].sizeBytes").value(20480))
+                .andExpect(jsonPath("$.data.attachments[0].filePath").doesNotExist())
+                .andExpect(jsonPath("$.data.attachments[0].url").doesNotExist());
+
+        verify(paraclinicalService).detail(TestTokens.USER_ID, null, "CTCLS-26-0001");
+    }
+
+    @Test
+    @DisplayName("A result that is not the patient's, not confirmed or unknown is 404 with PAT_016")
+    void paraclinicalResultNotFound() throws Exception {
+        when(paraclinicalService.detail(any(), any(), any()))
+                .thenThrow(new AppException(PatientErrorCode.PORTAL_RESULT_NOT_FOUND));
+
+        mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-9999").with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("PAT_016"));
+    }
+
+    @Test
+    @DisplayName("A patient asks for the URL of a file: 200, the signed URL with its lifetime, and nothing cacheable")
+    void paraclinicalResultFile() throws Exception {
+        when(paraclinicalService.downloadUrl(any(), any(), eq("CTCLS-26-0001"), eq("att_01")))
+                .thenReturn(new AttachmentDownloadResponse("https://bucket.s3.amazonaws.com/key?X-Amz-Signature=abc",
+                        "ecg.png", "image/png", 300));
+
+        mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001/attachments/att_01/download-url")
+                        .with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.url").value("https://bucket.s3.amazonaws.com/key?X-Amz-Signature=abc"))
+                .andExpect(jsonPath("$.data.fileName").value("ecg.png"))
+                .andExpect(jsonPath("$.data.mimeType").value("image/png"))
+                .andExpect(jsonPath("$.data.expiresInSeconds").value(300));
+
+        verify(paraclinicalService).downloadUrl(TestTokens.USER_ID, null, "CTCLS-26-0001", "att_01");
+    }
+
+    @Test
+    @DisplayName("A file that is not the patient's is 404 with PAT_016, and another patient in the query is 403")
+    void paraclinicalResultFileRefused() throws Exception {
+        when(paraclinicalService.downloadUrl(any(), eq(null), any(), eq("att_99")))
+                .thenThrow(new AppException(PatientErrorCode.PORTAL_RESULT_NOT_FOUND));
+        when(paraclinicalService.downloadUrl(any(), eq("BN-26-0002"), any(), any()))
+                .thenThrow(new AppException(PatientErrorCode.HEALTH_RECORD_ACCESS_FORBIDDEN));
+
+        mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001/attachments/att_99/download-url")
+                        .with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("PAT_016"));
+        mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001/attachments/att_01/download-url")
+                        .param("patientId", "BN-26-0002").with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("PAT_013"));
+    }
+
+    @Test
+    @DisplayName("Only a patient may read the results and their files: staff get 403, and without a token it is 401")
+    void paraclinicalOnlyForPatients() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(get(RESULTS_URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
+            mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001").with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001/attachments/att_01/download-url")
+                    .with(TestTokens.access(role))).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get(RESULTS_URL)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(RESULTS_URL + "/CTCLS-26-0001/attachments/att_01/download-url"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(paraclinicalService);
     }
 }

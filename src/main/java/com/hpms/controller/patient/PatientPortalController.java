@@ -4,17 +4,21 @@ import com.hpms.constant.PatientConstants;
 import com.hpms.dto.request.patient.OwnUnmaskRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
+import com.hpms.dto.response.paraclinical.AttachmentDownloadResponse;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.dto.response.patient.PatientInpatientSummaryResponse;
 import com.hpms.dto.response.patient.PatientMedicationResponse;
+import com.hpms.dto.response.patient.PatientParaclinicalResultDetailResponse;
+import com.hpms.dto.response.patient.PatientParaclinicalResultSummaryResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.service.patient.PatientEncounterPortalService;
 import com.hpms.service.patient.PatientInpatientPortalService;
 import com.hpms.service.patient.PatientMedicationPortalService;
+import com.hpms.service.patient.PatientParaclinicalPortalService;
 import com.hpms.service.patient.PatientPortalService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -49,15 +53,18 @@ public class PatientPortalController {
     private final PatientEncounterPortalService encounterService;
     private final PatientInpatientPortalService inpatientService;
     private final PatientMedicationPortalService medicationService;
+    private final PatientParaclinicalPortalService paraclinicalService;
 
     public PatientPortalController(PatientPortalService portalService,
                                    PatientEncounterPortalService encounterService,
                                    PatientInpatientPortalService inpatientService,
-                                   PatientMedicationPortalService medicationService) {
+                                   PatientMedicationPortalService medicationService,
+                                   PatientParaclinicalPortalService paraclinicalService) {
         this.portalService = portalService;
         this.encounterService = encounterService;
         this.inpatientService = inpatientService;
         this.medicationService = medicationService;
+        this.paraclinicalService = paraclinicalService;
     }
 
     /**
@@ -155,5 +162,51 @@ public class PatientPortalController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.okPaged("Đơn thuốc đang dùng", result.getContent(), meta));
+    }
+
+    /** The patient's paraclinical results the doctor has confirmed, the most recently completed first. */
+    @GetMapping("/paraclinical-results")
+    public ResponseEntity<BaseResponse<List<PatientParaclinicalResultSummaryResponse>>> listParaclinicalResults(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "" + PatientConstants.PORTAL_DEFAULT_PAGE_SIZE) int size) {
+        if (page < 0 || size < 1 || size > PatientConstants.PORTAL_MAX_PAGE_SIZE) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Trang phải từ 0 và kích thước trang từ 1 đến " + PatientConstants.PORTAL_MAX_PAGE_SIZE);
+        }
+        Page<PatientParaclinicalResultSummaryResponse> result = paraclinicalService.list(jwt.getSubject(), patientId,
+                PageRequest.of(page, size));
+        PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages(), result.hasNext(), result.hasPrevious());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.okPaged("Kết quả cận lâm sàng", result.getContent(), meta));
+    }
+
+    /** One paraclinical result: the conclusion and the description of its files. */
+    @GetMapping("/paraclinical-results/{detailId}")
+    public ResponseEntity<BaseResponse<PatientParaclinicalResultDetailResponse>> paraclinicalResult(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId,
+            @RequestParam(required = false) String patientId) {
+        PatientParaclinicalResultDetailResponse detail = paraclinicalService.detail(jwt.getSubject(), patientId,
+                detailId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Chi tiết kết quả cận lâm sàng", detail));
+    }
+
+    /** A short-lived signed URL to view or download one file of a result; ask again when it expires. */
+    @GetMapping("/paraclinical-results/{detailId}/attachments/{attachmentId}/download-url")
+    public ResponseEntity<BaseResponse<AttachmentDownloadResponse>> paraclinicalResultFile(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId, @PathVariable String attachmentId,
+            @RequestParam(required = false) String patientId) {
+        AttachmentDownloadResponse file = paraclinicalService.downloadUrl(jwt.getSubject(), patientId, detailId,
+                attachmentId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Liên kết xem tệp", file));
     }
 }
