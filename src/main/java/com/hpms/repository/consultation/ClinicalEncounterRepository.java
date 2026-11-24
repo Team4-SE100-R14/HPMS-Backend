@@ -33,11 +33,11 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
             + "e.acuityCategory, e.priorityLevel, e.queueNumber, d.departmentCode, d.departmentName, "
             + "e.status, e.createdAt, e.queueDate) "
             + "from ClinicalEncounter e join e.patient p join e.department d "
-            + "where d.departmentCode in :departments and e.status = :status "
+            + "where d.departmentCode in :departmentCodes and e.status = :status "
             + "order by e.priorityLevel, e.queueDate, e.queueNumber",
             countQuery = "select count(e) from ClinicalEncounter e join e.department d "
-                    + "where d.departmentCode in :departments and e.status = :status")
-    Page<EncounterQueueRow> findQueue(@Param("departments") Collection<String> departments,
+                    + "where d.departmentCode in :departmentCodes and e.status = :status")
+    Page<EncounterQueueRow> findQueueRows(@Param("departmentCodes") Collection<String> departmentCodes,
                                       @Param("status") String status,
                                       Pageable pageable);
 }

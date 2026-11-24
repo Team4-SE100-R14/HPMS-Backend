@@ -39,7 +39,7 @@ public class JdbcQueueCounterRepository implements QueueCounterRepository {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public int next(String departmentCode, LocalDate day) {
+    public int nextQueueNumber(String departmentCode, LocalDate day) {
         Integer number = jdbc.queryForObject(NEXT_NUMBER, Integer.class, departmentCode, Date.valueOf(day));
         if (number == null) {
             throw new IllegalStateException("The queue counter returned no number");

@@ -20,33 +20,33 @@ public final class EncounterConstants {
     /** Priority of an emergency visit; the lowest number is called first. */
     public static final int PRIORITY_EMERGENCY = 1;
     /** Priority of every other visit, called in order of arrival. */
-    public static final int PRIORITY_STANDARD = 2;
+    public static final int PRIORITY_NON_EMERGENCY = 2;
 
     /** The two queues of the reception. */
     public static final String DEPARTMENT_EMERGENCY = "DEP_EMERGENCY";
     public static final String DEPARTMENT_OUTPATIENT = "DEP_OUTPATIENT";
 
     /** A queue number is taken again when the database is too busy, up to this many attempts. */
-    public static final int MAX_QUEUE_ATTEMPTS = 3;
+    public static final int MAX_RECEPTION_ATTEMPTS = 3;
 
     /** Page sizes of a queue listing. */
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 100;
 
     /** Name of the event that tells a screen a patient joined its queue. */
-    public static final String STREAM_EVENT_NAME = "ENCOUNTER_QUEUED";
+    public static final String QUEUED_EVENT_NAME = "ENCOUNTER_QUEUED";
 
     /**
      * A screen that reconnects with {@code Last-Event-ID} is sent what it missed, from the last events of each
      * department: at most this many, and none older than the window. What the buffer no longer holds is read again
      * from the queue in the database.
      */
-    public static final int REPLAY_BUFFER_SIZE = 500;
+    public static final int REPLAY_BUFFER_EVENTS_PER_DEPARTMENT = 500;
     public static final Duration REPLAY_WINDOW = Duration.ofMinutes(5);
 
     /** A comment sent now and then keeps proxies from closing a stream that has nothing to say. */
     public static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(15);
 
     /** Roles that may read a queue; a nurse or a doctor only sees the queues of their own departments. */
-    public static final String QUEUE_VIEWERS = "hasAnyRole('RECEPTIONIST', 'NURSE', 'DOCTOR')";
+    public static final String CAN_READ_QUEUE_EXPRESSION = "hasAnyRole('RECEPTIONIST', 'NURSE', 'DOCTOR')";
 }

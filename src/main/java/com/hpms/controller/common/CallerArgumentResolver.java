@@ -42,11 +42,11 @@ public class CallerArgumentResolver implements HandlerMethodArgumentResolver, We
         if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
             throw new IllegalStateException("A Caller was asked for on a request that has no access token");
         }
-        return of(jwt);
+        return callerFrom(jwt);
     }
 
     /** A token without a department claim (a receptionist's) gives no departments. */
-    static Caller of(Jwt jwt) {
+    static Caller callerFrom(Jwt jwt) {
         List<String> departments = jwt.getClaimAsStringList(AuthConstants.CLAIM_DEPARTMENT_IDS);
         return new Caller(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_ROLE),
                 departments == null ? List.of() : departments);

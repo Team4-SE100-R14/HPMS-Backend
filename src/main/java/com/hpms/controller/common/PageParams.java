@@ -16,7 +16,7 @@ public final class PageParams {
      * @param size page size, from 1 to {@code maxSize}
      * @throws AppException {@code SYS_006} (400) when either is out of range
      */
-    public static Pageable of(int page, int size, int maxSize) {
+    public static Pageable validatedPageable(int page, int size, int maxSize) {
         if (page < 0 || size < 1 || size > maxSize) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + maxSize);

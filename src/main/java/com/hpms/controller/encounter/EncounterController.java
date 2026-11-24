@@ -56,9 +56,9 @@ public class EncounterController {
     /** Puts a patient in the queue of the department that follows from the classification and takes the next number. */
     @PostMapping
     @PreAuthorize(PatientConstants.RECEPTIONIST_ONLY)
-    public ResponseEntity<BaseResponse<EncounterQueuedResponse>> register(
+    public ResponseEntity<BaseResponse<EncounterQueuedResponse>> receiveEncounter(
             Caller caller, @Valid @RequestBody CreateEncounterRequest request) {
-        EncounterQueuedResponse queued = intakeService.register(request, caller.userId());
+        EncounterQueuedResponse queued = intakeService.receiveIntoQueue(request, caller.userId());
         return ResponseEntity.status(201)
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
@@ -71,12 +71,12 @@ public class EncounterController {
      * client may have missed is read again from {@code /queue}.
      */
     @GetMapping(path = "/queue/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    @PreAuthorize(EncounterConstants.QUEUE_VIEWERS)
-    public ResponseEntity<SseEmitter> stream(
+    @PreAuthorize(EncounterConstants.CAN_READ_QUEUE_EXPRESSION)
+    public ResponseEntity<SseEmitter> streamQueueEvents(
             Caller caller, @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
         // the stream lasts as long as the token, which is why it also needs the token itself
-        SseEmitter emitter = queueStream.subscribe(caller, jwt.getExpiresAt(), lastEventId);
+        SseEmitter emitter = queueStream.openQueueStream(caller, jwt.getExpiresAt(), lastEventId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 // tell a reverse proxy not to hold the events back
@@ -86,20 +86,21 @@ public class EncounterController {
 
     /** Waiting visits of today, in calling order, read from the database. */
     @GetMapping("/queue")
-    @PreAuthorize(EncounterConstants.QUEUE_VIEWERS)
-    public ResponseEntity<BaseResponse<List<QueueItemResponse>>> queue(
+    @PreAuthorize(EncounterConstants.CAN_READ_QUEUE_EXPRESSION)
+    public ResponseEntity<BaseResponse<List<QueueItemResponse>>> listWaitingQueue(
             Caller caller,
             @RequestParam(required = false) String department,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + EncounterConstants.DEFAULT_PAGE_SIZE) int size) {
-        Pageable paging = PageParams.of(page, size, EncounterConstants.MAX_PAGE_SIZE);
+        Pageable pageable = PageParams.validatedPageable(page, size, EncounterConstants.MAX_PAGE_SIZE);
 
-        Page<QueueItemResponse> result = queueService.list(caller,
-                department == null || department.isBlank() ? null : department.strip(), paging);
-        PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements());
+        Page<QueueItemResponse> queuePage = queueService.listWaitingQueueItems(caller,
+                department == null || department.isBlank() ? null : department.strip(), pageable);
+        PaginationMeta meta = PaginationMeta.of(queuePage.getNumber(), queuePage.getSize(),
+                queuePage.getTotalElements());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(BaseResponse.okPaged("Danh sách chờ khám", result.getContent(), meta));
+                .body(BaseResponse.okPaged("Danh sách chờ khám", queuePage.getContent(), meta));
     }
 }

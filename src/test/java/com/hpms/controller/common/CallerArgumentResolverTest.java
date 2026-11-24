@@ -60,20 +60,20 @@ class CallerArgumentResolverTest {
     @Test
     @DisplayName("The caller is the subject, the role and the departments of the access token")
     void readsTheClaims() {
-        Caller caller = CallerArgumentResolver.of(token("NURSE", List.of("DEP_EMERGENCY")));
+        Caller caller = CallerArgumentResolver.callerFrom(token("NURSE", List.of("DEP_EMERGENCY")));
 
         assertThat(caller.userId()).isEqualTo("usr_1");
         assertThat(caller.role()).isEqualTo("NURSE");
-        assertThat(caller.departmentIds()).containsExactly("DEP_EMERGENCY");
+        assertThat(caller.departmentCodes()).containsExactly("DEP_EMERGENCY");
     }
 
     @Test
     @DisplayName("A token without a department claim, like a receptionist's, gives no departments")
     void noDepartmentClaim() {
-        Caller caller = CallerArgumentResolver.of(token("RECEPTIONIST", null));
+        Caller caller = CallerArgumentResolver.callerFrom(token("RECEPTIONIST", null));
 
         assertThat(caller.role()).isEqualTo("RECEPTIONIST");
-        assertThat(caller.departmentIds()).isEmpty();
+        assertThat(caller.departmentCodes()).isEmpty();
     }
 
     @Test

@@ -15,5 +15,5 @@ public interface EncounterQueueNotifier {
      *
      * @throws RuntimeException when the message could not be handed over
      */
-    void queued(QueueItemResponse item);
+    void notifyEncounterQueued(QueueItemResponse item);
 }

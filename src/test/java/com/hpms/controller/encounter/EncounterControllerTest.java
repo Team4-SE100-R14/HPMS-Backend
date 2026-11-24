@@ -66,7 +66,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A receptionist registers a visit: 201, the place in the queue, and nothing cacheable")
     void register() throws Exception {
-        when(intakeService.register(any(CreateEncounterRequest.class), eq(TestTokens.USER_ID))).thenReturn(QUEUED);
+        when(intakeService.receiveIntoQueue(any(CreateEncounterRequest.class), eq(TestTokens.USER_ID))).thenReturn(QUEUED);
 
         mockMvc.perform(post("/api/v1/encounters").with(TestTokens.access(Role.RECEPTIONIST))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -80,7 +80,7 @@ class EncounterControllerTest {
                 .andExpect(jsonPath("$.data.queueNumber").value(3))
                 .andExpect(jsonPath("$.data.notifyFailed").value(false));
 
-        verify(intakeService).register(
+        verify(intakeService).receiveIntoQueue(
                 new CreateEncounterRequest("BN-26-0001", "Sốt cao liên tục 3 ngày", "NON_EMERGENCY"),
                 TestTokens.USER_ID);
     }
@@ -126,7 +126,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A patient who already waits is a 409 with the code of the reception")
     void openEncounterIsAConflict() throws Exception {
-        when(intakeService.register(any(), any()))
+        when(intakeService.receiveIntoQueue(any(), any()))
                 .thenThrow(new AppException(EncounterErrorCode.OPEN_ENCOUNTER_EXISTS));
 
         mockMvc.perform(post("/api/v1/encounters").with(TestTokens.access(Role.RECEPTIONIST))
@@ -142,7 +142,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A receptionist reads the queues: waiting visits with a page and nothing cacheable")
     void queueForAReceptionist() throws Exception {
-        when(queueService.list(any(), any(), any()))
+        when(queueService.listWaitingQueueItems(any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(ITEM), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/v1/encounters/queue").with(TestTokens.access(Role.RECEPTIONIST)))
@@ -164,7 +164,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A nurse is passed on with the departments of the token, and the requested department")
     void queueForANurse() throws Exception {
-        when(queueService.list(any(), any(), any())).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+        when(queueService.listWaitingQueueItems(any(), any(), any())).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get("/api/v1/encounters/queue").param("department", "DEP_EMERGENCY")
                         .with(TestTokens.access(Role.NURSE, "DEP_EMERGENCY")))
@@ -172,17 +172,17 @@ class EncounterControllerTest {
 
         ArgumentCaptor<Caller> viewer = ArgumentCaptor.forClass(Caller.class);
         ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
-        verify(queueService).list(viewer.capture(), eq("DEP_EMERGENCY"), page.capture());
+        verify(queueService).listWaitingQueueItems(viewer.capture(), eq("DEP_EMERGENCY"), page.capture());
         assertThat(viewer.getValue().userId()).isEqualTo(TestTokens.USER_ID);
         assertThat(viewer.getValue().role()).isEqualTo("NURSE");
-        assertThat(viewer.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
+        assertThat(viewer.getValue().departmentCodes()).containsExactly("DEP_EMERGENCY");
         assertThat(page.getValue().getPageSize()).isEqualTo(20);
     }
 
     @Test
     @DisplayName("A doctor may read a queue; an admin, a patient and a technician may not")
     void whoMayReadAQueue() throws Exception {
-        when(queueService.list(any(), any(), any())).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+        when(queueService.listWaitingQueueItems(any(), any(), any())).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get("/api/v1/encounters/queue").with(TestTokens.access(Role.DOCTOR, "DEP_OUTPATIENT")))
                 .andExpect(status().isOk());
@@ -196,7 +196,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A queue of another department is the 403 of the service")
     void queueOfAnotherDepartment() throws Exception {
-        when(queueService.list(any(), any(), any()))
+        when(queueService.listWaitingQueueItems(any(), any(), any()))
                 .thenThrow(new AppException(EncounterErrorCode.QUEUE_DEPARTMENT_FORBIDDEN));
 
         mockMvc.perform(get("/api/v1/encounters/queue").param("department", "DEP_OUTPATIENT")
@@ -223,7 +223,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A nurse opens the stream: an event stream that proxies must not buffer, with her departments and the last event id")
     void stream() throws Exception {
-        when(queueStream.subscribe(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
+        when(queueStream.openQueueStream(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
 
         mockMvc.perform(get("/api/v1/encounters/queue/stream").header("Last-Event-ID", "41")
                         .accept(MediaType.TEXT_EVENT_STREAM)
@@ -235,15 +235,15 @@ class EncounterControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
 
         ArgumentCaptor<Caller> viewer = ArgumentCaptor.forClass(Caller.class);
-        verify(queueStream).subscribe(viewer.capture(), any(), eq("41"));
+        verify(queueStream).openQueueStream(viewer.capture(), any(), eq("41"));
         assertThat(viewer.getValue().role()).isEqualTo("NURSE");
-        assertThat(viewer.getValue().departmentIds()).containsExactly("DEP_EMERGENCY");
+        assertThat(viewer.getValue().departmentCodes()).containsExactly("DEP_EMERGENCY");
     }
 
     @Test
     @DisplayName("Receptionists, nurses and doctors may open the stream; an admin, a patient and a technician may not")
     void whoMayOpenTheStream() throws Exception {
-        when(queueStream.subscribe(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
+        when(queueStream.openQueueStream(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
 
         for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.DOCTOR)) {
             mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM)

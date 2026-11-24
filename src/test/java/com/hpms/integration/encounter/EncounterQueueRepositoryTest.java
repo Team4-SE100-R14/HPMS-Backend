@@ -172,7 +172,7 @@ class EncounterQueueRepositoryTest {
         // the emergency queue
         visit("PK-Q-5", patient("BN-Q-5", "Cấp cứu"), emergency, "EMERGENCY", 1, 1, DAY, "WAITING", at);
 
-        Page<EncounterQueueRow> outpatientQueue = encounters.findQueue(Set.of("DEP_OUTPATIENT"), "WAITING",
+        Page<EncounterQueueRow> outpatientQueue = encounters.findQueueRows(Set.of("DEP_OUTPATIENT"), "WAITING",
                 PageRequest.of(0, 20));
         // yesterday's visit that is still waiting is not lost: it comes first, then today's by number
         assertThat(outpatientQueue.getContent()).extracting(EncounterQueueRow::encounterId)
@@ -187,7 +187,7 @@ class EncounterQueueRepositoryTest {
         });
 
         // both departments: the emergency visit (priority 1) is called first
-        Page<EncounterQueueRow> both = encounters.findQueue(Set.of("DEP_OUTPATIENT", "DEP_EMERGENCY"), "WAITING",
+        Page<EncounterQueueRow> both = encounters.findQueueRows(Set.of("DEP_OUTPATIENT", "DEP_EMERGENCY"), "WAITING",
                 PageRequest.of(0, 20));
         assertThat(both.getContent()).extracting(EncounterQueueRow::encounterId)
                 .containsExactly("PK-Q-5", "PK-Q-4", "PK-Q-2", "PK-Q-1");
@@ -203,7 +203,7 @@ class EncounterQueueRepositoryTest {
                     "WAITING", at);
         }
 
-        Page<EncounterQueueRow> second = encounters.findQueue(Set.of("DEP_OUTPATIENT"), "WAITING",
+        Page<EncounterQueueRow> second = encounters.findQueueRows(Set.of("DEP_OUTPATIENT"), "WAITING",
                 PageRequest.of(1, 2));
 
         assertThat(second.getTotalElements()).isEqualTo(5);
@@ -218,9 +218,9 @@ class EncounterQueueRepositoryTest {
         department("DEP_OUTPATIENT", "Khoa Khám ngoại trú");
         JdbcQueueCounterRepository allocator = new JdbcQueueCounterRepository(jdbc);
 
-        assertThat(allocator.next("DEP_OUTPATIENT", DAY)).isEqualTo(1);
-        assertThat(allocator.next("DEP_OUTPATIENT", DAY)).isEqualTo(2);
-        assertThat(allocator.next("DEP_OUTPATIENT", DAY.plusDays(1))).isEqualTo(1);
+        assertThat(allocator.nextQueueNumber("DEP_OUTPATIENT", DAY)).isEqualTo(1);
+        assertThat(allocator.nextQueueNumber("DEP_OUTPATIENT", DAY)).isEqualTo(2);
+        assertThat(allocator.nextQueueNumber("DEP_OUTPATIENT", DAY.plusDays(1))).isEqualTo(1);
     }
 
     @Test
@@ -232,7 +232,7 @@ class EncounterQueueRepositoryTest {
         // the check is made by the transaction proxy, which a plain instance does not have; through the application
         // it is enforced by Propagation.MANDATORY (see the annotation on the method)
         assertThat(JdbcQueueCounterRepository.class.getMethods())
-                .filteredOn(method -> method.getName().equals("next"))
+                .filteredOn(method -> method.getName().equals("nextQueueNumber"))
                 .singleElement()
                 .satisfies(method -> assertThat(method.getAnnotation(Transactional.class).propagation())
                         .isEqualTo(Propagation.MANDATORY));
@@ -261,7 +261,7 @@ class EncounterQueueRepositoryTest {
                     started.incrementAndGet();
                     start.await();
                     for (int i = 0; i < perThread; i++) {
-                        mine.add(each.execute(status -> allocator.next("DEP_OUTPATIENT", day)));
+                        mine.add(each.execute(status -> allocator.nextQueueNumber("DEP_OUTPATIENT", day)));
                     }
                     return mine;
                 }));

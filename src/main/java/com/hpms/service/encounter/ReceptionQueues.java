@@ -16,7 +16,7 @@ import java.util.Set;
 public final class ReceptionQueues {
 
     /** The queues, in the order a receptionist sees them. */
-    public static final List<String> ALL =
+    public static final List<String> RECEPTION_DEPARTMENT_CODES =
             List.of(EncounterConstants.DEPARTMENT_EMERGENCY, EncounterConstants.DEPARTMENT_OUTPATIENT);
 
     private ReceptionQueues() {
@@ -27,18 +27,18 @@ public final class ReceptionQueues {
      *
      * @throws AppException {@code ENC_005} for any other role
      */
-    public static Set<String> visibleTo(Caller viewer) {
-        if (Role.RECEPTIONIST.is(viewer.role())) {
-            return new LinkedHashSet<>(ALL);
+    public static Set<String> departmentCodesReadableBy(Caller caller) {
+        if (Role.RECEPTIONIST.is(caller.role())) {
+            return new LinkedHashSet<>(RECEPTION_DEPARTMENT_CODES);
         }
-        if (Role.NURSE.is(viewer.role()) || Role.DOCTOR.is(viewer.role())) {
-            Set<String> own = new LinkedHashSet<>();
-            for (String queue : ALL) {
-                if (viewer.departmentIds() != null && viewer.departmentIds().contains(queue)) {
-                    own.add(queue);
+        if (Role.NURSE.is(caller.role()) || Role.DOCTOR.is(caller.role())) {
+            Set<String> ownDepartmentCodes = new LinkedHashSet<>();
+            for (String departmentCode : RECEPTION_DEPARTMENT_CODES) {
+                if (caller.departmentCodes() != null && caller.departmentCodes().contains(departmentCode)) {
+                    ownDepartmentCodes.add(departmentCode);
                 }
             }
-            return own;
+            return ownDepartmentCodes;
         }
         throw new AppException(EncounterErrorCode.QUEUE_DEPARTMENT_FORBIDDEN);
     }

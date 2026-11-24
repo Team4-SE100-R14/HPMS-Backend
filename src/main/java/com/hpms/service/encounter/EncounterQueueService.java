@@ -15,8 +15,8 @@ public interface EncounterQueueService {
      * <p>A receptionist sees both reception queues. A nurse or a doctor only sees the queues of the departments in
      * their own token. Every read is audited, and a read that cannot be audited returns nothing.
      *
-     * @param departmentCode one queue to read, or {@code null} for every queue the viewer may see
-     * @throws com.hpms.exception.AppException {@code ENC_005} when the viewer may not see the requested queue
+     * @param onlyDepartmentCode one queue to read, or {@code null} for every queue the caller may read
+     * @throws com.hpms.exception.AppException {@code ENC_005} when the caller may not read the requested queue
      */
-    Page<QueueItemResponse> list(Caller viewer, String departmentCode, Pageable pageable);
+    Page<QueueItemResponse> listWaitingQueueItems(Caller caller, String onlyDepartmentCode, Pageable pageable);
 }

@@ -7,5 +7,5 @@ import java.util.Collection;
  * their token ({@code khoaPhongIds}). Services take this instead of the token, so they know nothing of Spring
  * Security and a test can build one directly.
  */
-public record Caller(String userId, String role, Collection<String> departmentIds) {
+public record Caller(String userId, String role, Collection<String> departmentCodes) {
 }

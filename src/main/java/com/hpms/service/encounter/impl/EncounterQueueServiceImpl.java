@@ -42,29 +42,29 @@ public class EncounterQueueServiceImpl implements EncounterQueueService {
      */
     @Override
     @Transactional
-    public Page<QueueItemResponse> list(Caller viewer, String departmentCode, Pageable pageable) {
-        Set<String> visible = ReceptionQueues.visibleTo(viewer);
-        Set<String> wanted = new LinkedHashSet<>(visible);
-        if (departmentCode != null) {
-            if (!visible.contains(departmentCode)) {
-                audit.recordRefusal(viewer.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE,
-                        null, AuditJson.object().put("departmentCode", departmentCode).build());
+    public Page<QueueItemResponse> listWaitingQueueItems(Caller caller, String onlyDepartmentCode, Pageable pageable) {
+        Set<String> readableDepartmentCodes = ReceptionQueues.departmentCodesReadableBy(caller);
+        Set<String> departmentCodesToQuery = new LinkedHashSet<>(readableDepartmentCodes);
+        if (onlyDepartmentCode != null) {
+            if (!readableDepartmentCodes.contains(onlyDepartmentCode)) {
+                audit.recordRefusal(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE,
+                        null, AuditJson.object().put("departmentCode", onlyDepartmentCode).build());
                 throw new AppException(EncounterErrorCode.QUEUE_DEPARTMENT_FORBIDDEN);
             }
-            wanted = Set.of(departmentCode);
+            departmentCodesToQuery = Set.of(onlyDepartmentCode);
         }
-        if (wanted.isEmpty()) {
+        if (departmentCodesToQuery.isEmpty()) {
             return Page.empty(pageable);
         }
 
-        LocalDate today = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
+        LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
         Page<QueueItemResponse> page = encounterRepository
-                .findQueue(wanted, EncounterStatus.WAITING.name(), pageable)
-                .map(row -> QueueItemResponse.from(row, today));
+                .findQueueRows(departmentCodesToQuery, EncounterStatus.WAITING.name(), pageable)
+                .map(row -> QueueItemResponse.fromRow(row, hospitalToday));
 
-        audit.record(viewer.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE, null,
+        audit.record(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER_QUEUE, null,
                 AuditJson.object()
-                        .put("departments", wanted)
+                        .put("departments", departmentCodesToQuery)
                         .put("resultCount", String.valueOf(page.getNumberOfElements()))
                         .build());
         return page;

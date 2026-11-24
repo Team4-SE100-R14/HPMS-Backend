@@ -11,7 +11,7 @@ public enum AcuityCategory {
     /** Life-threatening: priority 1, queue of the emergency department. */
     EMERGENCY(EncounterConstants.PRIORITY_EMERGENCY, EncounterConstants.DEPARTMENT_EMERGENCY),
     /** Everything else: priority 2, queue of the outpatient department. */
-    NON_EMERGENCY(EncounterConstants.PRIORITY_STANDARD, EncounterConstants.DEPARTMENT_OUTPATIENT);
+    NON_EMERGENCY(EncounterConstants.PRIORITY_NON_EMERGENCY, EncounterConstants.DEPARTMENT_OUTPATIENT);
 
     private final int priorityLevel;
     private final String departmentCode;

@@ -61,7 +61,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     }
 
     @PreDestroy
-    void stop() {
+    void closeAllStreams() {
         heartbeat.shutdownNow();
         subscribers.forEach(subscriber -> subscriber.emitter().complete());
         subscribers.clear();
@@ -72,8 +72,8 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     // ------------------------------------------------------------------
 
     @Override
-    public SseEmitter subscribe(Caller viewer, Instant tokenExpiresAt, String lastEventId) {
-        Set<String> visible = ReceptionQueues.visibleTo(viewer);
+    public SseEmitter openQueueStream(Caller caller, Instant tokenExpiresAt, String lastEventId) {
+        Set<String> readableDepartmentCodes = ReceptionQueues.departmentCodesReadableBy(caller);
         // every token the application issues has an expiry; a missing one is treated as a full access-token lifetime
         Instant expiresAt = tokenExpiresAt != null ? tokenExpiresAt : clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
         Duration lifetime = Duration.between(clock.instant(), expiresAt);
@@ -82,7 +82,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
 
         SseEmitter emitter = createEmitter(lifetime.toMillis());
-        Subscriber subscriber = new Subscriber(emitter, visible);
+        Subscriber subscriber = new Subscriber(emitter, readableDepartmentCodes);
         emitter.onCompletion(() -> subscribers.remove(subscriber));
         emitter.onTimeout(() -> {
             subscribers.remove(subscriber);
@@ -93,7 +93,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         // already has) but is never lost.
         subscribers.add(subscriber);
 
-        send(subscriber, SseEmitter.event().comment("connected"));
+        sendOrDropSubscriber(subscriber, SseEmitter.event().comment("connected"));
         replayMissed(subscriber, lastEventId);
         return emitter;
     }
@@ -104,16 +104,16 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     }
 
     private void replayMissed(Subscriber subscriber, String lastEventId) {
-        Long afterId = parse(lastEventId);
+        Long afterId = parseLastEventId(lastEventId);
         if (afterId == null) {
             return;
         }
-        for (QueueStreamEvent missed : buffer.replay(subscriber.departments(), afterId)) {
-            send(subscriber, eventOf(missed));
+        for (QueueStreamEvent missed : buffer.findEventsAfter(subscriber.departmentCodes(), afterId)) {
+            sendOrDropSubscriber(subscriber, toSseEvent(missed));
         }
     }
 
-    private static Long parse(String lastEventId) {
+    private static Long parseLastEventId(String lastEventId) {
         if (lastEventId == null || lastEventId.isBlank()) {
             return null;
         }
@@ -129,30 +129,30 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     // ------------------------------------------------------------------
 
     @Override
-    public void queued(QueueItemResponse event) {
-        QueueStreamEvent streamEvent = buffer.append(event);
+    public void notifyEncounterQueued(QueueItemResponse event) {
+        QueueStreamEvent streamEvent = buffer.appendQueuedEvent(event);
         for (Subscriber subscriber : subscribers) {
-            if (subscriber.departments().contains(event.departmentCode())) {
-                send(subscriber, eventOf(streamEvent));
+            if (subscriber.departmentCodes().contains(event.departmentCode())) {
+                sendOrDropSubscriber(subscriber, toSseEvent(streamEvent));
             }
         }
     }
 
-    private static SseEmitter.SseEventBuilder eventOf(QueueStreamEvent streamEvent) {
+    private static SseEmitter.SseEventBuilder toSseEvent(QueueStreamEvent streamEvent) {
         return SseEmitter.event()
                 .id(String.valueOf(streamEvent.id()))
-                .name(EncounterConstants.STREAM_EVENT_NAME)
+                .name(EncounterConstants.QUEUED_EVENT_NAME)
                 .data(streamEvent.event(), MediaType.APPLICATION_JSON);
     }
 
     void sendHeartbeat() {
         for (Subscriber subscriber : subscribers) {
-            send(subscriber, SseEmitter.event().comment("keep-alive"));
+            sendOrDropSubscriber(subscriber, SseEmitter.event().comment("keep-alive"));
         }
     }
 
     /** One broken connection never affects the others: it is dropped and the rest carry on. */
-    private void send(Subscriber subscriber, SseEmitter.SseEventBuilder event) {
+    private void sendOrDropSubscriber(Subscriber subscriber, SseEmitter.SseEventBuilder event) {
         try {
             subscriber.emitter().send(event);
         } catch (IOException | RuntimeException e) {
@@ -166,6 +166,6 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
     }
 
-    private record Subscriber(SseEmitter emitter, Set<String> departments) {
+    private record Subscriber(SseEmitter emitter, Set<String> departmentCodes) {
     }
 }

@@ -17,8 +17,8 @@ public interface QueueEventBuffer {
      *
      * @throws RuntimeException when no id could be assigned
      */
-    QueueStreamEvent append(QueueItemResponse item);
+    QueueStreamEvent appendQueuedEvent(QueueItemResponse item);
 
     /** Remembered events of these departments with an id above {@code afterId}, oldest first; empty if unavailable. */
-    List<QueueStreamEvent> replay(Collection<String> departments, long afterId);
+    List<QueueStreamEvent> findEventsAfter(Collection<String> departmentCodes, long afterId);
 }

@@ -14,5 +14,5 @@ public interface QueueCounterRepository {
      * that rolls back is given out again (no gaps). Concurrent callers for the same department and day wait for each
      * other and receive consecutive numbers.
      */
-    int next(String departmentCode, LocalDate day);
+    int nextQueueNumber(String departmentCode, LocalDate day);
 }

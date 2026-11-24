@@ -29,10 +29,10 @@ public record QueueItemResponse(
         Instant createdAt
 ) {
 
-    /** @param today the hospital's calendar day, the one the age is counted on */
-    public static QueueItemResponse from(EncounterQueueRow row, LocalDate today) {
+    /** @param ageDay the hospital's calendar day, the one the age is counted on */
+    public static QueueItemResponse fromRow(EncounterQueueRow row, LocalDate ageDay) {
         return new QueueItemResponse(row.encounterId(), row.patientId(), row.patientName(),
-                Period.between(row.patientDateOfBirth(), today).getYears(), row.patientGender(), row.chiefComplaint(),
+                Period.between(row.patientDateOfBirth(), ageDay).getYears(), row.patientGender(), row.chiefComplaint(),
                 row.priorityLevel(), row.queueNumber(), row.queueDate(), row.departmentCode(), row.status(),
                 row.createdAt());
     }

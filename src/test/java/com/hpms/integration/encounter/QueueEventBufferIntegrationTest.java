@@ -30,11 +30,11 @@ class QueueEventBufferIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("Ids only grow, and an event comes back as it was sent")
     void idsGrow() {
-        QueueStreamEvent first = buffer.append(event("PK-1", "DEP_EMERGENCY"));
-        QueueStreamEvent second = buffer.append(event("PK-2", "DEP_EMERGENCY"));
+        QueueStreamEvent first = buffer.appendQueuedEvent(event("PK-1", "DEP_EMERGENCY"));
+        QueueStreamEvent second = buffer.appendQueuedEvent(event("PK-2", "DEP_EMERGENCY"));
 
         assertThat(second.id()).isGreaterThan(first.id());
-        List<QueueStreamEvent> replayed = buffer.replay(List.of("DEP_EMERGENCY"), 0);
+        List<QueueStreamEvent> replayed = buffer.findEventsAfter(List.of("DEP_EMERGENCY"), 0);
         assertThat(replayed).extracting(e -> e.event().encounterId()).containsExactly("PK-1", "PK-2");
         assertThat(replayed.get(0).event().patientName()).isEqualTo("Nguyễn Văn An");
     }
@@ -42,26 +42,26 @@ class QueueEventBufferIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("A screen is sent what came after the id it reports, only for the queues it may read")
     void replayAfterAnId() {
-        QueueStreamEvent first = buffer.append(event("PK-1", "DEP_EMERGENCY"));
-        buffer.append(event("PK-2", "DEP_OUTPATIENT"));
-        buffer.append(event("PK-3", "DEP_EMERGENCY"));
-        buffer.append(event("PK-4", "DEP_OUTPATIENT"));
+        QueueStreamEvent first = buffer.appendQueuedEvent(event("PK-1", "DEP_EMERGENCY"));
+        buffer.appendQueuedEvent(event("PK-2", "DEP_OUTPATIENT"));
+        buffer.appendQueuedEvent(event("PK-3", "DEP_EMERGENCY"));
+        buffer.appendQueuedEvent(event("PK-4", "DEP_OUTPATIENT"));
 
-        assertThat(buffer.replay(List.of("DEP_EMERGENCY"), first.id()))
+        assertThat(buffer.findEventsAfter(List.of("DEP_EMERGENCY"), first.id()))
                 .extracting(e -> e.event().encounterId()).containsExactly("PK-3");
-        assertThat(buffer.replay(List.of("DEP_EMERGENCY", "DEP_OUTPATIENT"), first.id()))
+        assertThat(buffer.findEventsAfter(List.of("DEP_EMERGENCY", "DEP_OUTPATIENT"), first.id()))
                 .extracting(e -> e.event().encounterId()).containsExactly("PK-2", "PK-3", "PK-4");
-        assertThat(buffer.replay(List.of("DEP_INPATIENT"), 0)).isEmpty();
+        assertThat(buffer.findEventsAfter(List.of("DEP_INPATIENT"), 0)).isEmpty();
     }
 
     @Test
     @DisplayName("The buffer keeps the newest 500 events of a queue and forgets the older ones")
     void keepsTheNewestEventsOnly() {
         for (int i = 1; i <= 505; i++) {
-            buffer.append(event("PK-" + i, "DEP_OUTPATIENT"));
+            buffer.appendQueuedEvent(event("PK-" + i, "DEP_OUTPATIENT"));
         }
 
-        List<QueueStreamEvent> kept = buffer.replay(List.of("DEP_OUTPATIENT"), 0);
+        List<QueueStreamEvent> kept = buffer.findEventsAfter(List.of("DEP_OUTPATIENT"), 0);
 
         assertThat(kept).hasSize(500);
         assertThat(kept.get(0).event().encounterId()).isEqualTo("PK-6");

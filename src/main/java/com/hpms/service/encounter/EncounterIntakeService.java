@@ -21,5 +21,5 @@ public interface EncounterIntakeService {
      *         visit that is not finished; {@code ENC_002} no health record; {@code ENC_003} the department is not
      *         available; {@code ENC_004} the database stayed busy after several attempts
      */
-    EncounterQueuedResponse register(CreateEncounterRequest request, String actorUserId);
+    EncounterQueuedResponse receiveIntoQueue(CreateEncounterRequest request, String actorUserId);
 }

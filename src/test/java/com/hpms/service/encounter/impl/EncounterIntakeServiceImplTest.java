@@ -61,7 +61,7 @@ class EncounterIntakeServiceImplTest {
     @Mock private DepartmentRepository departmentRepository;
     @Mock private ClinicalEncounterRepository encounterRepository;
     @Mock private CodeGenerator codeGenerator;
-    @Mock private QueueCounterRepository queueCounters;
+    @Mock private QueueCounterRepository queueNumbers;
     @Mock private AccountAuditRecorder audit;
     @Mock private EncounterQueueNotifier notifier;
     @Mock private PlatformTransactionManager transactionManager;
@@ -81,11 +81,11 @@ class EncounterIntakeServiceImplTest {
                 "Khoa Khám ngoại trú")));
         when(encounterRepository.existsByPatient_PatientIdAndStatusIn(anyString(), anyCollection())).thenReturn(false);
         when(codeGenerator.next("PK")).thenReturn("PK-26-0001");
-        when(queueCounters.next(anyString(), any(LocalDate.class))).thenReturn(7);
+        when(queueNumbers.nextQueueNumber(anyString(), any(LocalDate.class))).thenReturn(7);
         when(encounterRepository.saveAndFlush(any(ClinicalEncounter.class))).thenAnswer(call -> call.getArgument(0));
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         service = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository, departmentRepository,
-                encounterRepository, codeGenerator, queueCounters, audit, notifier,
+                encounterRepository, codeGenerator, queueNumbers, audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -107,7 +107,7 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("An emergency goes to the emergency department with priority 1 and is stored as waiting")
     void emergencyJoinsTheEmergencyQueue() {
-        EncounterQueuedResponse response = service.register(request("EMERGENCY"), "usr_receptionist");
+        EncounterQueuedResponse response = service.receiveIntoQueue(request("EMERGENCY"), "usr_receptionist");
 
         assertThat(response.departmentCode()).isEqualTo("DEP_EMERGENCY");
         assertThat(response.priorityLevel()).isEqualTo(1);
@@ -131,7 +131,7 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("Any other visit goes to the outpatient department with priority 2")
     void nonEmergencyJoinsTheOutpatientQueue() {
-        EncounterQueuedResponse response = service.register(request("NON_EMERGENCY"), "usr_receptionist");
+        EncounterQueuedResponse response = service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist");
 
         assertThat(response.departmentCode()).isEqualTo("DEP_OUTPATIENT");
         assertThat(response.priorityLevel()).isEqualTo(2);
@@ -141,10 +141,10 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("The queue number is taken for the department and the hospital's calendar day, not UTC")
     void numbersFollowTheHospitalDay() {
-        service.register(request("NON_EMERGENCY"), "usr_receptionist");
+        service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist");
 
         // 20:30 UTC on 16 November is 03:30 on 17 November in Vietnam
-        verify(queueCounters).next("DEP_OUTPATIENT", LocalDate.of(2026, 11, 17));
+        verify(queueNumbers).nextQueueNumber("DEP_OUTPATIENT", LocalDate.of(2026, 11, 17));
         ArgumentCaptor<ClinicalEncounter> saved = ArgumentCaptor.forClass(ClinicalEncounter.class);
         verify(encounterRepository).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getQueueDate()).isEqualTo(LocalDate.of(2026, 11, 17));
@@ -153,7 +153,7 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("The reception is audited with who, which visit and where, and with no free text")
     void auditsTheReception() {
-        service.register(request("EMERGENCY"), "usr_receptionist");
+        service.receiveIntoQueue(request("EMERGENCY"), "usr_receptionist");
 
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).record(eq("usr_receptionist"), eq("ADD"), eq("clinical_encounter"), eq("PK-26-0001"),
@@ -168,11 +168,11 @@ class EncounterIntakeServiceImplTest {
     void unknownPatient() {
         CreateEncounterRequest unknown = new CreateEncounterRequest("BN-26-9999", "Ho kéo dài", "NON_EMERGENCY");
 
-        assertRefusedWith(() -> service.register(unknown, "usr_receptionist"), "PAT_001");
+        assertRefusedWith(() -> service.receiveIntoQueue(unknown, "usr_receptionist"), "PAT_001");
 
         verify(encounterRepository, never()).saveAndFlush(any());
-        verify(queueCounters, never()).next(anyString(), any());
-        verify(notifier, never()).queued(any());
+        verify(queueNumbers, never()).nextQueueNumber(anyString(), any());
+        verify(notifier, never()).notifyEncounterQueued(any());
     }
 
     @Test
@@ -180,7 +180,7 @@ class EncounterIntakeServiceImplTest {
     void noHealthRecord() {
         when(healthRecordRepository.findByPatient_PatientId("BN-26-0001")).thenReturn(Optional.empty());
 
-        assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_002");
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_002");
 
         verify(encounterRepository, never()).saveAndFlush(any());
     }
@@ -191,11 +191,11 @@ class EncounterIntakeServiceImplTest {
         when(encounterRepository.existsByPatient_PatientIdAndStatusIn(eq("BN-26-0001"), anyCollection()))
                 .thenReturn(true);
 
-        assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_001");
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_001");
 
-        verify(queueCounters, never()).next(anyString(), any());
+        verify(queueNumbers, never()).nextQueueNumber(anyString(), any());
         verify(encounterRepository, never()).saveAndFlush(any());
-        verify(notifier, never()).queued(any());
+        verify(notifier, never()).notifyEncounterQueued(any());
     }
 
     @Test
@@ -205,10 +205,10 @@ class EncounterIntakeServiceImplTest {
         off.setIsActive(false);
         when(departmentRepository.findById("DEP_OUTPATIENT")).thenReturn(Optional.of(off));
 
-        assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_003");
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_003");
 
         when(departmentRepository.findById("DEP_EMERGENCY")).thenReturn(Optional.empty());
-        assertRefusedWith(() -> service.register(request("EMERGENCY"), "usr_receptionist"), "ENC_003");
+        assertRefusedWith(() -> service.receiveIntoQueue(request("EMERGENCY"), "usr_receptionist"), "ENC_003");
     }
 
     // ---------------- races and a busy database ----------------
@@ -221,7 +221,7 @@ class EncounterIntakeServiceImplTest {
         when(encounterRepository.saveAndFlush(any(ClinicalEncounter.class)))
                 .thenThrow(new DataIntegrityViolationException("uq_encounter_one_open_per_patient"));
 
-        assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_001");
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_001");
 
         verify(encounterRepository, times(1)).saveAndFlush(any());
     }
@@ -233,7 +233,7 @@ class EncounterIntakeServiceImplTest {
                 .thenThrow(new DataIntegrityViolationException("uq_encounter_queue_number"))
                 .thenAnswer(call -> call.getArgument(0));
 
-        EncounterQueuedResponse response = service.register(request("NON_EMERGENCY"), "usr_receptionist");
+        EncounterQueuedResponse response = service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist");
 
         assertThat(response.encounterId()).isEqualTo("PK-26-0001");
         verify(encounterRepository, times(2)).saveAndFlush(any());
@@ -242,13 +242,13 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("After three busy attempts the receptionist is told the system is busy")
     void givesUpAfterThreeAttempts() {
-        when(queueCounters.next(anyString(), any(LocalDate.class))).thenThrow(new CannotAcquireLockException("busy"));
+        when(queueNumbers.nextQueueNumber(anyString(), any(LocalDate.class))).thenThrow(new CannotAcquireLockException("busy"));
 
-        assertRefusedWith(() -> service.register(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_004");
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_004");
 
-        verify(queueCounters, times(3)).next(anyString(), any());
+        verify(queueNumbers, times(3)).nextQueueNumber(anyString(), any());
         verify(encounterRepository, never()).saveAndFlush(any());
-        verify(notifier, never()).queued(any());
+        verify(notifier, never()).notifyEncounterQueued(any());
     }
 
     // ---------------- the screens of the department ----------------
@@ -256,10 +256,10 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("The department is told after the visit is saved, with no citizen ID or phone number")
     void tellsTheDepartment() {
-        service.register(request("EMERGENCY"), "usr_receptionist");
+        service.receiveIntoQueue(request("EMERGENCY"), "usr_receptionist");
 
         ArgumentCaptor<QueueItemResponse> item = ArgumentCaptor.forClass(QueueItemResponse.class);
-        verify(notifier).queued(item.capture());
+        verify(notifier).notifyEncounterQueued(item.capture());
         assertThat(item.getValue().departmentCode()).isEqualTo("DEP_EMERGENCY");
         assertThat(item.getValue().queueNumber()).isEqualTo(7);
         assertThat(item.getValue().patientName()).isEqualTo("Nguyễn Văn An");
@@ -273,9 +273,9 @@ class EncounterIntakeServiceImplTest {
     @Test
     @DisplayName("A failure to tell the screens keeps the visit and is reported to the receptionist")
     void notifierFailureKeepsTheVisit() {
-        doThrow(new IllegalStateException("stream down")).when(notifier).queued(any());
+        doThrow(new IllegalStateException("stream down")).when(notifier).notifyEncounterQueued(any());
 
-        EncounterQueuedResponse response = service.register(request("EMERGENCY"), "usr_receptionist");
+        EncounterQueuedResponse response = service.receiveIntoQueue(request("EMERGENCY"), "usr_receptionist");
 
         assertThat(response.notifyFailed()).isTrue();
         assertThat(response.queueNumber()).isEqualTo(7);

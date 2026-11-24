@@ -54,7 +54,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
     private final DepartmentRepository departmentRepository;
     private final ClinicalEncounterRepository encounterRepository;
     private final CodeGenerator codeGenerator;
-    private final QueueCounterRepository queueCounters;
+    private final QueueCounterRepository queueNumbers;
     private final AccountAuditRecorder audit;
     private final EncounterQueueNotifier notifier;
     private final Clock clock;
@@ -65,7 +65,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                                       DepartmentRepository departmentRepository,
                                       ClinicalEncounterRepository encounterRepository,
                                       CodeGenerator codeGenerator,
-                                      QueueCounterRepository queueCounters,
+                                      QueueCounterRepository queueNumbers,
                                       AccountAuditRecorder audit,
                                       EncounterQueueNotifier notifier,
                                       Clock clock,
@@ -75,7 +75,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
         this.departmentRepository = departmentRepository;
         this.encounterRepository = encounterRepository;
         this.codeGenerator = codeGenerator;
-        this.queueCounters = queueCounters;
+        this.queueNumbers = queueNumbers;
         this.audit = audit;
         this.notifier = notifier;
         this.clock = clock;
@@ -83,34 +83,36 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
     }
 
     @Override
-    public EncounterQueuedResponse register(CreateEncounterRequest request, String actorUserId) {
+    public EncounterQueuedResponse receiveIntoQueue(CreateEncounterRequest request, String actorUserId) {
         AcuityCategory acuity = AcuityCategory.valueOf(request.acuityCategory());
 
-        for (int attempt = 1; attempt <= EncounterConstants.MAX_QUEUE_ATTEMPTS; attempt++) {
+        for (int attempt = 1; attempt <= EncounterConstants.MAX_RECEPTION_ATTEMPTS; attempt++) {
             try {
-                Registered registered = transaction.execute(status -> registerOnce(request, acuity, actorUserId));
-                return announce(registered);
+                ReceivedEncounter received = transaction.execute(
+                        transactionStatus -> receiveAttempt(request, acuity, actorUserId));
+                return notifyQueueScreens(received);
             } catch (DataIntegrityViolationException e) {
                 // A unique index refused the row. The failed transaction is gone, so look at what exists now.
-                if (hasOpenEncounter(request.patientId())) {
+                if (hasActiveEncounter(request.patientId())) {
                     throw new AppException(EncounterErrorCode.OPEN_ENCOUNTER_EXISTS, e);
                 }
                 log.warn("Encounter reception attempt {} of {} lost a race on the queue number", attempt,
-                        EncounterConstants.MAX_QUEUE_ATTEMPTS);
+                        EncounterConstants.MAX_RECEPTION_ATTEMPTS);
             } catch (TransientDataAccessException e) {
                 log.warn("Encounter reception attempt {} of {} failed on a busy database: {}", attempt,
-                        EncounterConstants.MAX_QUEUE_ATTEMPTS, e.getClass().getSimpleName());
+                        EncounterConstants.MAX_RECEPTION_ATTEMPTS, e.getClass().getSimpleName());
             }
         }
         throw new AppException(EncounterErrorCode.QUEUE_BUSY);
     }
 
-    private Registered registerOnce(CreateEncounterRequest request, AcuityCategory acuity, String actorUserId) {
+    private ReceivedEncounter receiveAttempt(CreateEncounterRequest request, AcuityCategory acuity,
+                                             String actorUserId) {
         Patient patient = patientRepository.findById(request.patientId())
                 .orElseThrow(() -> new AppException(PatientErrorCode.PATIENT_NOT_FOUND));
         HealthRecord healthRecord = healthRecordRepository.findByPatient_PatientId(patient.getPatientId())
                 .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING));
-        if (hasOpenEncounter(patient.getPatientId())) {
+        if (hasActiveEncounter(patient.getPatientId())) {
             throw new AppException(EncounterErrorCode.OPEN_ENCOUNTER_EXISTS);
         }
         Department department = departmentRepository.findById(acuity.departmentCode())
@@ -118,8 +120,8 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                 .orElseThrow(() -> new AppException(EncounterErrorCode.QUEUE_DEPARTMENT_UNAVAILABLE));
 
         Instant now = clock.instant();
-        LocalDate day = now.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
-        int queueNumber = queueCounters.next(department.getDepartmentCode(), day);
+        LocalDate queueDate = now.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
+        int queueNumber = queueNumbers.nextQueueNumber(department.getDepartmentCode(), queueDate);
         String encounterId = codeGenerator.next(EncounterConstants.ENCOUNTER_CODE_PREFIX);
 
         encounterRepository.saveAndFlush(ClinicalEncounter.builder()
@@ -131,7 +133,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                 .acuityCategory(acuity.name())
                 .priorityLevel(acuity.priorityLevel())
                 .queueNumber(queueNumber)
-                .queueDate(day)
+                .queueDate(queueDate)
                 .status(EncounterStatus.WAITING.name())
                 .examDateTime(now)
                 .createdAt(now)
@@ -148,34 +150,34 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                 encounterId, patient.getPatientId(), department.getDepartmentCode(), queueNumber, actorUserId);
 
         // the same line the queue listing shows, so a screen can add it to its list as it is
-        QueueItemResponse item = new QueueItemResponse(encounterId, patient.getPatientId(), patient.getFullName(),
-                Period.between(patient.getDateOfBirth(), day).getYears(), patient.getGender(),
-                request.chiefComplaint(), acuity.priorityLevel(), queueNumber, day, department.getDepartmentCode(),
-                EncounterStatus.WAITING.name(), now);
-        return new Registered(item, department.getDepartmentName(), acuity.name());
+        QueueItemResponse queueItem = new QueueItemResponse(encounterId, patient.getPatientId(), patient.getFullName(),
+                Period.between(patient.getDateOfBirth(), queueDate).getYears(), patient.getGender(),
+                request.chiefComplaint(), acuity.priorityLevel(), queueNumber, queueDate,
+                department.getDepartmentCode(), EncounterStatus.WAITING.name(), now);
+        return new ReceivedEncounter(queueItem, department.getDepartmentName(), acuity.name());
     }
 
-    private boolean hasOpenEncounter(String patientId) {
-        return encounterRepository.existsByPatient_PatientIdAndStatusIn(patientId, EncounterStatus.openNames());
+    private boolean hasActiveEncounter(String patientId) {
+        return encounterRepository.existsByPatient_PatientIdAndStatusIn(patientId, EncounterStatus.openStatusNames());
     }
 
     /** Tells the department after the commit; a failure is reported to the receptionist, the visit stays. */
-    private EncounterQueuedResponse announce(Registered registered) {
-        QueueItemResponse item = registered.item();
+    private EncounterQueuedResponse notifyQueueScreens(ReceivedEncounter received) {
+        QueueItemResponse queueItem = received.queueItem();
         boolean notifyFailed = false;
         try {
-            notifier.queued(item);
+            notifier.notifyEncounterQueued(queueItem);
         } catch (RuntimeException e) {
             notifyFailed = true;
             log.warn("The screens of department {} could not be told about encounter {}: {}",
-                    item.departmentCode(), item.encounterId(), e.getMessage());
+                    queueItem.departmentCode(), queueItem.encounterId(), e.getMessage());
         }
-        return new EncounterQueuedResponse(item.encounterId(), item.patientId(), item.departmentCode(),
-                registered.departmentName(), registered.acuityCategory(), item.priorityLevel(), item.queueNumber(),
-                item.status(), item.createdAt(), notifyFailed);
+        return new EncounterQueuedResponse(queueItem.encounterId(), queueItem.patientId(), queueItem.departmentCode(),
+                received.departmentName(), received.acuityCategory(), queueItem.priorityLevel(),
+                queueItem.queueNumber(), queueItem.status(), queueItem.createdAt(), notifyFailed);
     }
 
     /** What the transaction produced, handed to the code that runs after the commit. */
-    private record Registered(QueueItemResponse item, String departmentName, String acuityCategory) {
+    private record ReceivedEncounter(QueueItemResponse queueItem, String departmentName, String acuityCategory) {
     }
 }

@@ -25,7 +25,7 @@ public enum EncounterStatus {
     }
 
     /** @return the names of the statuses of a visit that is not finished, as stored in the database */
-    public static List<String> openNames() {
+    public static List<String> openStatusNames() {
         return OPEN.stream().map(EncounterStatus::name).toList();
     }
 }

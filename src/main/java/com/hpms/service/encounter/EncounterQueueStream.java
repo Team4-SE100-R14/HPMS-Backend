@@ -12,12 +12,12 @@ import java.time.Instant;
 public interface EncounterQueueStream {
 
     /**
-     * Opens a stream for the viewer.
+     * Opens a stream for the caller.
      *
      * @param tokenExpiresAt when the access token of the request expires; the stream is closed at that moment
      * @param lastEventId    id of the last event the screen received, or {@code null} for a first connection; events
      *                       after it that are still remembered are sent first
-     * @throws com.hpms.exception.AppException {@code ENC_005} when the viewer's role may not read a queue
+     * @throws com.hpms.exception.AppException {@code ENC_005} when the caller's role may not read a queue
      */
-    SseEmitter subscribe(Caller viewer, Instant tokenExpiresAt, String lastEventId);
+    SseEmitter openQueueStream(Caller caller, Instant tokenExpiresAt, String lastEventId);
 }
