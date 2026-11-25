@@ -273,11 +273,12 @@ class PatientPortalRepositoryTest {
     @Test
     @DisplayName("Another visit's prescriptions are never returned")
     void prescriptionsOfAnotherVisit() {
+        // a patient has one open visit at a time, so the second is opened once the first is completed
         openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
-        openEncounter("PK-2", "BN-1", "I10", AUGUST);
         prescription("P-1", "PK-1", "LOCKED", null, SEPTEMBER);
-        prescription("P-2", "PK-2", "LOCKED", null, AUGUST);
         complete("PK-1", SEPTEMBER.plusSeconds(3600));
+        openEncounter("PK-2", "BN-1", "I10", AUGUST);
+        prescription("P-2", "PK-2", "LOCKED", null, AUGUST);
         complete("PK-2", AUGUST.plusSeconds(3600));
 
         assertThat(prescriptions.findStandingByEncounterId("PK-1", "LOCKED"))
@@ -352,7 +353,7 @@ class PatientPortalRepositoryTest {
     @DisplayName("A visit with several orders returns the results of all of them, and none of another visit")
     void resultsOfSeveralOrders() {
         openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
-        openEncounter("PK-2", "BN-1", "I10", AUGUST);
+        openEncounter("PK-2", "BN-2", "I10", AUGUST);      // a visit of another patient: one open visit at a time
         service("XN-CBC", "Công thức máu", "LABORATORY");
         service("CDHA-XQ", "X-Quang ngực thẳng", "IMAGING");
         acknowledgedOrder("O-1", "PK-1");
@@ -435,25 +436,26 @@ class PatientPortalRepositoryTest {
     void currentMedicineLines() {
         medication("M-1", "Amlodipine");
         medication("M-2", "Losartan");
+        // a patient has one open visit at a time, so each visit is completed before the next one is opened
         openEncounter("PK-1", "BN-1", "I10", AUGUST);
-        openEncounter("PK-2", "BN-1", "I10", SEPTEMBER);
-        openEncounter("PK-3", "BN-1", "I10", SEPTEMBER);   // never completed
-        openEncounter("PK-4", "BN-2", "I10", SEPTEMBER);   // another patient
         prescription("P-OLD", "PK-1", "LOCKED", null, AUGUST);
         prescription("P-NEW", "PK-1", "LOCKED", "P-OLD", AUGUST.plusSeconds(60));          // replaces P-OLD
         prescription("P-DRAFT", "PK-1", "DRAFT", null, AUGUST);
-        prescription("P-2", "PK-2", "LOCKED", null, SEPTEMBER);
-        prescription("P-3", "PK-3", "LOCKED", null, SEPTEMBER);
-        prescription("P-4", "PK-4", "LOCKED", null, SEPTEMBER);
         prescriptionLine("D-OLD", "P-OLD", "M-1", 30);
         prescriptionLine("D-NEW", "P-NEW", "M-1", 20);
         prescriptionLine("D-DRAFT", "P-DRAFT", "M-1", 10);
+        complete("PK-1", AUGUST.plusSeconds(3600));
+        openEncounter("PK-2", "BN-1", "I10", SEPTEMBER);
+        prescription("P-2", "PK-2", "LOCKED", null, SEPTEMBER);
         prescriptionLine("D-2A", "P-2", "M-1", 30);
         prescriptionLine("D-2B", "P-2", "M-2", 60);
-        prescriptionLine("D-3", "P-3", "M-1", 30);
-        prescriptionLine("D-4", "P-4", "M-1", 30);
-        complete("PK-1", AUGUST.plusSeconds(3600));
         complete("PK-2", SEPTEMBER.plusSeconds(3600));
+        openEncounter("PK-3", "BN-1", "I10", SEPTEMBER);   // never completed
+        prescription("P-3", "PK-3", "LOCKED", null, SEPTEMBER);
+        prescriptionLine("D-3", "P-3", "M-1", 30);
+        openEncounter("PK-4", "BN-2", "I10", SEPTEMBER);   // another patient
+        prescription("P-4", "PK-4", "LOCKED", null, SEPTEMBER);
+        prescriptionLine("D-4", "P-4", "M-1", 30);
         complete("PK-4", SEPTEMBER.plusSeconds(3600));
 
         List<PrescriptionDetail> lines = prescriptionDetails.findStandingByPatient("BN-1", "COMPLETED", "LOCKED");
@@ -485,15 +487,12 @@ class PatientPortalRepositoryTest {
     @DisplayName("The published results are the completed lines of orders the doctor confirmed, of the patient only, "
             + "the most recently completed first, with the order, the visit and the number of files")
     void publishedResults() {
-        openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
-        openEncounter("PK-2", "BN-1", "I10", AUGUST);
-        openEncounter("PK-3", "BN-2", "I10", SEPTEMBER);   // another patient
         service("CDHA-XQ", "X-Quang ngực thẳng", "IMAGING");
         service("XN-CBC", "Công thức máu", "LABORATORY");
         service("XN-DH", "Đường huyết", "LABORATORY");
+        // a patient has one open visit at a time, so the first visit is completed before the second is opened
+        openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
         acknowledgedOrder("O-1", "PK-1");                  // confirmed by the doctor
-        acknowledgedOrder("O-2", "PK-2");
-        order("O-3", "PK-3");
         // files are attached while the line is still being worked on: the database refuses them once it is completed
         line("L-XQ", "O-1", "CDHA-XQ", "IMAGING", "PROCESSING", null);
         attachment("att_1", "L-XQ");
@@ -501,7 +500,12 @@ class PatientPortalRepositoryTest {
         jdbc.update("UPDATE paraclinical_order_detail SET detail_status = 'COMPLETED', completed_time = ? "
                 + "WHERE detail_id = 'L-XQ'", Timestamp.from(SEPTEMBER.plusSeconds(600)));
         line("L-CBC", "O-1", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER.plusSeconds(300));
+        complete("PK-1", SEPTEMBER.plusSeconds(3600));
+        openEncounter("PK-2", "BN-1", "I10", AUGUST);
+        acknowledgedOrder("O-2", "PK-2");
         line("L-OLD", "O-2", "XN-DH", "LABORATORY", "COMPLETED", AUGUST.plusSeconds(300));
+        openEncounter("PK-3", "BN-2", "I10", SEPTEMBER);   // another patient
+        order("O-3", "PK-3");
         line("L-OTHER", "O-3", "XN-CBC", "LABORATORY", "COMPLETED", SEPTEMBER);
 
         Page<PatientResultRow> page = results.findPublishedByPatient("BN-1", "COMPLETED", PageRequest.of(0, 10));
