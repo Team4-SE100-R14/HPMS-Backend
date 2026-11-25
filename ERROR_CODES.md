@@ -161,6 +161,10 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | QUEUE_DEPARTMENT_UNAVAILABLE | ENC_003 | Khoa tiếp nhận hiện không khả dụng. Vui lòng liên hệ Quản trị viên (HTTP 503; khoa Cấp cứu hoặc Ngoại trú thiếu hoặc đã ngừng hoạt động) |
 | QUEUE_BUSY | ENC_004 | Hệ thống đang bận do nhiều lượt tiếp nhận cùng lúc. Vui lòng thử lại sau ít phút (HTTP 503; đã thử 3 lần) |
 | QUEUE_DEPARTMENT_FORBIDDEN | ENC_005 | Bạn không có quyền xem hàng đợi của khoa này (HTTP 403; điều dưỡng và bác sĩ chỉ xem hàng đợi của khoa mình) |
+| ENCOUNTER_ALREADY_TAKEN | ENC_006 | Bệnh nhân này đã được bác sĩ khác tiếp nhận (HTTP 409; hai bác sĩ gọi cùng một bệnh nhân, hoặc lượt khám đã do bác sĩ khác khám) |
+| ENCOUNTER_NOT_WAITING | ENC_007 | Lượt khám này không còn ở trạng thái chờ khám (HTTP 409; gọi một lượt không ở trạng thái chờ) |
+| DOCTOR_ALREADY_EXAMINING | ENC_008 | Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới (HTTP 409) |
+| DOCTOR_PROFILE_MISSING | ENC_009 | Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh (HTTP 403) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

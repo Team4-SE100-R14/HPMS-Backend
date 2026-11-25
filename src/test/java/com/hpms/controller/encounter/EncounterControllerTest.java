@@ -2,6 +2,7 @@ package com.hpms.controller.encounter;
 
 import com.hpms.dto.request.encounter.AddendumRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
+import com.hpms.dto.response.encounter.CalledEncounterResponse;
 import com.hpms.dto.request.encounter.SignOffRequest;
 import com.hpms.dto.response.encounter.AddendumResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
@@ -14,6 +15,7 @@ import com.hpms.exception.EncounterErrorCode;
 import com.hpms.service.encounter.AddendumOutcome;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAddendumService;
+import com.hpms.service.encounter.EncounterCallService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
@@ -68,6 +70,7 @@ class EncounterControllerTest {
     @MockitoBean private EncounterIntakeService intakeService;
     @MockitoBean private EncounterQueueService queueService;
     @MockitoBean private EncounterQueueStream queueStream;
+    @MockitoBean private EncounterCallService callService;
 
     private static final String ENCOUNTER = "PK-26-0001";
     private static final String KEY = "4f0c9a52-8d1e-4b0a-9a57-1c2d3e4f5a6b";
@@ -409,5 +412,78 @@ class EncounterControllerTest {
         mockMvc.perform(get("/api/v1/encounters/" + ENCOUNTER + "/addenda"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(signOffService, addendumService);
+    }
+
+    // ------------------------------------------------------------------
+    // A doctor calls a patient in
+    // ------------------------------------------------------------------
+
+    private static final CalledEncounterResponse CALLED = new CalledEncounterResponse(ENCOUNTER, "IN_PROGRESS",
+            "BN-26-0001", "DEP_OUTPATIENT", 3, new CalledEncounterResponse.Doctor("NV-26-0002", "Phan Huỳnh Hùng"),
+            Instant.parse("2026-11-25T02:15:42Z"), false);
+
+    @Test
+    @DisplayName("A doctor calls a patient in: 200 with the visit in progress and the doctor, and nothing cacheable")
+    void callPatient() throws Exception {
+        when(callService.callPatient(any(), eq(ENCOUNTER))).thenReturn(CALLED);
+
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/call")
+                        .with(TestTokens.access(Role.DOCTOR, "DEP_OUTPATIENT")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.encounterId").value(ENCOUNTER))
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.patientId").value("BN-26-0001"))
+                .andExpect(jsonPath("$.data.departmentCode").value("DEP_OUTPATIENT"))
+                .andExpect(jsonPath("$.data.queueNumber").value(3))
+                .andExpect(jsonPath("$.data.doctor.staffId").value("NV-26-0002"))
+                .andExpect(jsonPath("$.data.doctor.fullName").value("Phan Huỳnh Hùng"))
+                .andExpect(jsonPath("$.data.startedAt").value("2026-11-25T02:15:42Z"))
+                .andExpect(jsonPath("$.data.notifyFailed").value(false));
+
+        ArgumentCaptor<Caller> caller = ArgumentCaptor.forClass(Caller.class);
+        verify(callService).callPatient(caller.capture(), eq(ENCOUNTER));
+        assertThat(caller.getValue().userId()).isEqualTo(TestTokens.USER_ID);
+        assertThat(caller.getValue().departmentCodes()).containsExactly("DEP_OUTPATIENT");
+    }
+
+    @Test
+    @DisplayName("A call the service refuses comes back with the error code and its HTTP status")
+    void callRefused() throws Exception {
+        when(callService.callPatient(any(), eq("PK-26-0001")))
+                .thenThrow(new AppException(EncounterErrorCode.ENCOUNTER_ALREADY_TAKEN));
+        when(callService.callPatient(any(), eq("PK-26-0002")))
+                .thenThrow(new AppException(EncounterErrorCode.DOCTOR_ALREADY_EXAMINING));
+        when(callService.callPatient(any(), eq("PK-26-0003")))
+                .thenThrow(new AppException(EncounterErrorCode.ENCOUNTER_NOT_WAITING));
+        when(callService.callPatient(any(), eq("PK-26-0004")))
+                .thenThrow(new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0001/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_006"))
+                .andExpect(jsonPath("$.message").value("Bệnh nhân này đã được bác sĩ khác tiếp nhận."));
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0002/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_008"));
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0003/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_007"));
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0004/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("ENC_009"));
+    }
+
+    @Test
+    @DisplayName("Only a doctor calls a patient in: others get 403, without a token it is 401, and the service is not reached")
+    void callOnlyForDoctors() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/call").with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/call")).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(callService);
     }
 }

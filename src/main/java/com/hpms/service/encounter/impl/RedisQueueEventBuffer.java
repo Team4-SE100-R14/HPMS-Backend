@@ -2,6 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.RedisKeys;
+import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
@@ -18,6 +19,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * {@link QueueEventBuffer} kept in Redis, so a restart of the application does not forget what screens may still ask
@@ -42,13 +44,22 @@ public class RedisQueueEventBuffer implements QueueEventBuffer {
 
     @Override
     public QueueStreamEvent appendQueuedEvent(QueueItemResponse event) {
+        return append(event.departmentCode(), (id, at) -> new QueueStreamEvent(id, at, event));
+    }
+
+    @Override
+    public QueueStreamEvent appendCalledEvent(EncounterCalledEvent event) {
+        return append(event.departmentCode(), (id, at) -> new QueueStreamEvent(id, at, null, event));
+    }
+
+    private QueueStreamEvent append(String departmentCode, BiFunction<Long, Instant, QueueStreamEvent> eventWithId) {
         Long id = redis.opsForValue().increment(RedisKeys.QUEUE_EVENT_SEQUENCE);
         if (id == null) {
             throw new IllegalStateException("Redis returned no id for the queue event");
         }
-        QueueStreamEvent streamEvent = new QueueStreamEvent(id, clock.instant(), event);
+        QueueStreamEvent streamEvent = eventWithId.apply(id, clock.instant());
         try {
-            String key = redisKeyOf(event.departmentCode());
+            String key = redisKeyOf(departmentCode);
             redis.opsForZSet().add(key, objectMapper.writeValueAsString(streamEvent), id);
             // keep the newest events only; ranks count from the lowest score
             redis.opsForZSet().removeRange(key, 0, -(EncounterConstants.REPLAY_BUFFER_EVENTS_PER_DEPARTMENT + 1L));

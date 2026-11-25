@@ -1,5 +1,6 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 
 import java.util.Collection;
@@ -18,6 +19,9 @@ public interface QueueEventBuffer {
      * @throws RuntimeException when no id could be assigned
      */
     QueueStreamEvent appendQueuedEvent(QueueItemResponse item);
+
+    /** Same as {@link #appendQueuedEvent} for a patient a doctor called in; kept with the events of its department. */
+    QueueStreamEvent appendCalledEvent(EncounterCalledEvent event);
 
     /** Remembered events of these departments with an id above {@code afterId}, oldest first; empty if unavailable. */
     List<QueueStreamEvent> findEventsAfter(Collection<String> departmentCodes, long afterId);

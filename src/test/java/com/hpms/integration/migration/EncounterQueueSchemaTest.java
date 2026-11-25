@@ -282,4 +282,21 @@ class EncounterQueueSchemaTest {
             assertThat(rows.getString("indexdef")).contains("WHERE").contains("WAITING");
         }
     }
+
+    @Test
+    @DisplayName("The start time of a visit is an optional column, and the doctor's visits in progress have an index")
+    void startTimeColumnAndDoctorIndex() throws Exception {
+        try (Connection conn = connect(newMigratedDatabase()); Statement stmt = conn.createStatement()) {
+            var column = stmt.executeQuery("SELECT is_nullable, data_type FROM information_schema.columns "
+                    + "WHERE table_name = 'clinical_encounter' AND column_name = 'started_at'");
+            assertThat(column.next()).isTrue();
+            assertThat(column.getString("is_nullable")).isEqualTo("YES");
+            assertThat(column.getString("data_type")).isEqualTo("timestamp with time zone");
+
+            var index = stmt.executeQuery("SELECT indexdef FROM pg_indexes "
+                    + "WHERE indexname = 'idx_encounter_doctor_in_progress'");
+            assertThat(index.next()).isTrue();
+            assertThat(index.getString("indexdef")).contains("doctor_id").contains("IN_PROGRESS");
+        }
+    }
 }
