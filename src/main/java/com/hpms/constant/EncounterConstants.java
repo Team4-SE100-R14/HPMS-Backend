@@ -29,6 +29,15 @@ public final class EncounterConstants {
     /** A queue number is taken again when the database is too busy, up to this many attempts. */
     public static final int MAX_RECEPTION_ATTEMPTS = 3;
 
+    /** Connections a reception holds at its peak: its transaction's own and the one the code generator opens. */
+    public static final int CONNECTIONS_PER_RECEPTION = 2;
+
+    /** The pool size assumed when the data source is not a Hikari pool (Hikari's own default). */
+    public static final int DEFAULT_POOL_SIZE = 10;
+
+    /** How long a reception waits for its turn before the receptionist is told the system is busy. */
+    public static final Duration RECEPTION_MAX_WAIT = Duration.ofSeconds(10);
+
     /** Page sizes of a queue listing. */
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 100;
