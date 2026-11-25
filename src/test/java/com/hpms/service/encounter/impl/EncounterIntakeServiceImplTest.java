@@ -15,6 +15,7 @@ import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterQueueNotifier;
+import com.hpms.service.encounter.ReceptionGate;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -86,7 +88,7 @@ class EncounterIntakeServiceImplTest {
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         service = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository, departmentRepository,
                 encounterRepository, codeGenerator, queueNumbers, audit, notifier,
-                Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                Clock.fixed(NOW, ZoneOffset.UTC), new ReceptionGate(5, Duration.ofSeconds(5)), transactionManager);
     }
 
     private static Department department(String code, String name) {
@@ -100,6 +102,43 @@ class EncounterIntakeServiceImplTest {
     private static void assertRefusedWith(Runnable call, String code) {
         assertThatThrownBy(call::run)
                 .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+    // ---------------- waiting for a turn ----------------
+
+    @Test
+    @DisplayName("A reception that cannot get its turn is told the system is busy, before anything is read or saved")
+    void refusedWhenNoTurnComes() {
+        ReceptionGate fullGate = new ReceptionGate(1, Duration.ofMillis(50));
+        EncounterIntakeServiceImpl waiting = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository,
+                departmentRepository, encounterRepository, codeGenerator, queueNumbers, audit, notifier,
+                Clock.fixed(NOW, ZoneOffset.UTC), fullGate, transactionManager);
+
+        // the only turn is taken here, so the reception inside has to wait for it and gives up
+        fullGate.enter(() -> {
+            assertRefusedWith(() -> waiting.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_004");
+            return null;
+        });
+
+        verify(patientRepository, never()).findById(anyString());
+        verify(codeGenerator, never()).next(anyString());
+        verify(encounterRepository, never()).saveAndFlush(any());
+        verify(notifier, never()).notifyEncounterQueued(any());
+    }
+
+    @Test
+    @DisplayName("The turn is given back after a reception, whether it was served or refused")
+    void turnIsGivenBack() {
+        ReceptionGate oneAtATime = new ReceptionGate(1, Duration.ofMillis(200));
+        EncounterIntakeServiceImpl single = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository,
+                departmentRepository, encounterRepository, codeGenerator, queueNumbers, audit, notifier,
+                Clock.fixed(NOW, ZoneOffset.UTC), oneAtATime, transactionManager);
+        when(patientRepository.findById("BN-26-0404")).thenReturn(Optional.empty());
+
+        assertRefusedWith(() -> single.receiveIntoQueue(
+                new CreateEncounterRequest("BN-26-0404", "Ho kéo dài", "NON_EMERGENCY"), "usr_receptionist"),
+                "PAT_001");
+        assertThat(single.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist").queueNumber()).isEqualTo(7);
     }
 
     // ---------------- routing ----------------
