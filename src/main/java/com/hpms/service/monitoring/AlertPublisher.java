@@ -1,14 +1,18 @@
 package com.hpms.service.monitoring;
 
 /**
- * Where the rule engine hands what it decided to the live dashboard (UC-REC-05.3.a). The engine only knows this
- * interface; the SSE broadcast implements it.
+ * Where the rule engine and the alert desk hand what happened to the live dashboard (UC-REC-05.3.a). They only know
+ * this interface; the SSE broadcast implements it. Nothing is published before its transaction has committed, and a
+ * failure to publish never undoes what is stored: staff still find the alert among the unacknowledged ones.
  */
 public interface AlertPublisher {
 
-    /** A stored alert, to be broadcast to the ward. */
+    /** A stored alert, to be broadcast to its ward and kept for replay. */
     void publish(AlertNotification alert);
 
-    /** Silent telemetry of the parameters that the cooldown held back. */
-    void publishSuppressed(SuppressedTelemetry telemetry);
+    /** The latest values of a patient, broadcast silently and not kept for replay. */
+    void publishTelemetry(VitalsTelemetry telemetry);
+
+    /** An alert that was taken over, broadcast so the other screens close its banner. */
+    void publishAcknowledged(AlertAcknowledgement acknowledgement);
 }

@@ -187,8 +187,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ALERT_NOT_FOUND | ALT_001 | Không tìm thấy cảnh báo y tế khẩn cấp |
-| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Cảnh báo khẩn cấp đã được tiếp nhận |
+| ALERT_NOT_FOUND | ALT_001 | Không tìm thấy cảnh báo y tế khẩn cấp (HTTP 404; cũng trả khi cảnh báo thuộc khoa mà người gọi không làm việc) |
+| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Cảnh báo khẩn cấp đã được tiếp nhận (chưa dùng: `POST /alerts/{id}/acknowledge` trả 200 kèm kết quả của người tiếp nhận trước) |
 | ALERT_ALREADY_RESOLVED | ALT_003 | Cảnh báo khẩn cấp đã được đánh dấu xử lý xong |
 | CRITICAL_LEVEL_INVALID | ALT_004 | Mức độ nghiêm trọng của cảnh báo khẩn cấp không hợp lệ |
 

@@ -10,6 +10,8 @@ import java.util.Collection;
 
 public interface MedicalAlertParameterRepository extends JpaRepository<MedicalAlertParameter, String> {
 
+    java.util.List<MedicalAlertParameter> findByAlertAlertIdInOrderByParameterName(Collection<String> alertIds);
+
     /**
      * When the parameter last raised an alert at one of the levels, if that was after {@code since}. This is the
      * fallback of the cooldown when Redis cannot be reached: the alerts themselves are the record of what was sent.

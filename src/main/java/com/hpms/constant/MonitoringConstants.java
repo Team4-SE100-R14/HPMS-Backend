@@ -52,6 +52,28 @@ public final class MonitoringConstants {
     /** Property: time the saving of a sheet waits for its evaluation; a slower one carries on in the worker pool. */
     public static final String EVALUATION_BUDGET_PROPERTY = "${hpms.monitoring.evaluation-budget:200ms}";
 
+    // Live alert stream (REQ-REC-03)
+    /** Event names of the stream; {@code CLINICAL_ALERT} is the one a banner is opened for. */
+    public static final String EVENT_CLINICAL_ALERT = "CLINICAL_ALERT";
+    public static final String EVENT_ALERT_ACKNOWLEDGED = "ALERT_ACKNOWLEDGED";
+    public static final String EVENT_VITALS_UPDATED = "VITALS_UPDATED";
+    /** The replay could not cover the gap: the client must read {@code /alerts/unacknowledged}. */
+    public static final String EVENT_RESYNC = "RESYNC";
+    public static final String RESYNC_DATA = "{\"reason\":\"REPLAY_INCOMPLETE\"}";
+
+    /** Replay buffer of a ward: the last 5 minutes or 500 events, whichever limit is reached first. */
+    public static final java.time.Duration REPLAY_MAX_AGE = java.time.Duration.ofMinutes(5);
+    public static final int REPLAY_MAX_EVENTS = 500;
+    /** Buffers nobody has appended to for this long are removed by Redis (the counter is kept, see the buffer). */
+    public static final java.time.Duration BUFFER_IDLE_TTL = java.time.Duration.ofHours(1);
+
+    public static final long HEARTBEAT_MILLIS = 30_000;
+    /** Streams one user may hold (several screens); the oldest is closed beyond this. */
+    public static final int MAX_STREAMS_PER_USER = 5;
+    /** Unacknowledged alerts returned by the catch-up query. */
+    public static final int UNACKNOWLEDGED_LIMIT = 200;
+    public static final String LAST_EVENT_ID_HEADER = "Last-Event-ID";
+
     // Worker pool of the evaluations
     public static final int EVALUATION_POOL_CORE = 2;
     public static final int EVALUATION_POOL_MAX = 4;

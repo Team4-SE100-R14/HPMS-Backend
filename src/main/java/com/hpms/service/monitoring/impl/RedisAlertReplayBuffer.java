@@ -1,0 +1,152 @@
+package com.hpms.service.monitoring.impl;
+
+import com.hpms.constant.MonitoringConstants;
+import com.hpms.constant.RedisKeys;
+import com.hpms.repository.monitoring.MedicalAlertRepository;
+import com.hpms.service.monitoring.AlertReplayBuffer;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The counter and the per-ward buffers in Redis, so they survive a restart of the application and are the same for
+ * every connection. A buffer is a sorted set scored by the event id; each member is {@code epochMillis|json}, which
+ * lets the age of an event be read without parsing the JSON.
+ *
+ * <p>When an event leaves a buffer (size or age) the highest id that left is remembered per ward. A client that asks
+ * for events after an id below it may have missed some, which is how an incomplete replay is detected.
+ */
+@Component
+public class RedisAlertReplayBuffer implements AlertReplayBuffer {
+
+    private static final char SEPARATOR = '|';
+
+    private final StringRedisTemplate redis;
+    private final MedicalAlertRepository alerts;
+
+    public RedisAlertReplayBuffer(StringRedisTemplate redis, MedicalAlertRepository alerts) {
+        this.redis = redis;
+        this.alerts = alerts;
+    }
+
+    @Override
+    public long nextSequence() {
+        if (!Boolean.TRUE.equals(redis.hasKey(RedisKeys.ALERT_SEQUENCE))) {
+            // Redis lost its data: carry on after the highest number ever handed out, never from 1 again
+            Long highest = alerts.maxEventSequence();
+            redis.opsForValue().setIfAbsent(RedisKeys.ALERT_SEQUENCE, String.valueOf(highest == null ? 0 : highest));
+        }
+        Long next = redis.opsForValue().increment(RedisKeys.ALERT_SEQUENCE);
+        if (next == null) {
+            throw new IllegalStateException("Redis did not return the next alert sequence");
+        }
+        return next;
+    }
+
+    @Override
+    public void append(String ward, long sequence, String json, Instant now) {
+        String key = RedisKeys.ALERT_BUFFER + ward;
+        redis.opsForZSet().add(key, now.toEpochMilli() + String.valueOf(SEPARATOR) + json, sequence);
+        trimBySize(ward, key);
+        trimByAge(ward, key, now);
+        redis.expire(key, MonitoringConstants.BUFFER_IDLE_TTL);
+    }
+
+    @Override
+    public Replay replay(Collection<String> wards, long lastEventId, Instant now) {
+        boolean complete = isCovered(wards, lastEventId, now);
+        long cutoff = now.minus(MonitoringConstants.REPLAY_MAX_AGE).toEpochMilli();
+        List<BufferedEvent> events = new ArrayList<>();
+        for (String ward : wards) {
+            Set<TypedTuple<String>> found = redis.opsForZSet().rangeByScoreWithScores(
+                    RedisKeys.ALERT_BUFFER + ward, lastEventId + 1, Double.POSITIVE_INFINITY);
+            if (found == null) {
+                continue;
+            }
+            for (TypedTuple<String> tuple : found) {
+                String member = tuple.getValue();
+                if (member == null || tuple.getScore() == null || epochMillisOf(member) < cutoff) {
+                    continue;
+                }
+                events.add(new BufferedEvent(ward, tuple.getScore().longValue(), jsonOf(member)));
+            }
+        }
+        events.sort(Comparator.comparingLong(BufferedEvent::sequence));
+        return new Replay(events, complete);
+    }
+
+    private boolean isCovered(Collection<String> wards, long lastEventId, Instant now) {
+        String counter = redis.opsForValue().get(RedisKeys.ALERT_SEQUENCE);
+        if (counter == null || lastEventId > Long.parseLong(counter)) {
+            return false;
+        }
+        for (String ward : wards) {
+            String trimmed = redis.opsForValue().get(RedisKeys.ALERT_BUFFER_TRIMMED + ward);
+            if (trimmed != null && lastEventId < Long.parseLong(trimmed)) {
+                return false;
+            }
+        }
+        // the client's last alert must be inside the window, or alerts between it and the buffer may be gone
+        return alerts.findDetectedTimeByEventSequence(lastEventId)
+                .map(detected -> !detected.isBefore(now.minus(MonitoringConstants.REPLAY_MAX_AGE)))
+                .orElse(false);
+    }
+
+    private void trimBySize(String ward, String key) {
+        Long size = redis.opsForZSet().size(key);
+        if (size == null || size <= MonitoringConstants.REPLAY_MAX_EVENTS) {
+            return;
+        }
+        Set<TypedTuple<String>> oldest = redis.opsForZSet().rangeWithScores(key, 0,
+                size - MonitoringConstants.REPLAY_MAX_EVENTS - 1);
+        drop(ward, key, oldest);
+    }
+
+    private void trimByAge(String ward, String key, Instant now) {
+        long cutoff = now.minus(MonitoringConstants.REPLAY_MAX_AGE).toEpochMilli();
+        for (int guard = 0; guard < MonitoringConstants.REPLAY_MAX_EVENTS + 1; guard++) {
+            Set<TypedTuple<String>> first = redis.opsForZSet().rangeWithScores(key, 0, 0);
+            if (first == null || first.isEmpty()) {
+                return;
+            }
+            TypedTuple<String> oldest = first.iterator().next();
+            if (oldest.getValue() == null || epochMillisOf(oldest.getValue()) >= cutoff) {
+                return;
+            }
+            drop(ward, key, first);
+        }
+    }
+
+    private void drop(String ward, String key, Set<TypedTuple<String>> tuples) {
+        if (tuples == null || tuples.isEmpty()) {
+            return;
+        }
+        double highest = 0;
+        for (TypedTuple<String> tuple : tuples) {
+            redis.opsForZSet().remove(key, tuple.getValue());
+            if (tuple.getScore() != null) {
+                highest = Math.max(highest, tuple.getScore());
+            }
+        }
+        String trimmedKey = RedisKeys.ALERT_BUFFER_TRIMMED + ward;
+        String current = redis.opsForValue().get(trimmedKey);
+        if (current == null || Long.parseLong(current) < (long) highest) {
+            redis.opsForValue().set(trimmedKey, String.valueOf((long) highest), MonitoringConstants.BUFFER_IDLE_TTL);
+        }
+    }
+
+    private static long epochMillisOf(String member) {
+        return Long.parseLong(member.substring(0, member.indexOf(SEPARATOR)));
+    }
+
+    private static String jsonOf(String member) {
+        return member.substring(member.indexOf(SEPARATOR) + 1);
+    }
+}

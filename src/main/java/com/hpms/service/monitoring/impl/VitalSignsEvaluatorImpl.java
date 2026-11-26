@@ -21,6 +21,7 @@ import com.hpms.repository.monitoring.VitalSignsRecordRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.monitoring.AlertNotification;
 import com.hpms.service.monitoring.AlertSuppression;
+import com.hpms.service.monitoring.BedLocation;
 import com.hpms.service.monitoring.EvaluationOutcome;
 import com.hpms.service.monitoring.EvaluationOutcome.Disposition;
 import com.hpms.service.monitoring.MonitoringConfigProvider;
@@ -100,6 +101,9 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
         InpatientRecord inpatient = sheet.getInpatientRecord();
         String inpatientId = inpatient.getInpatientId();
         Department ward = wardOf(inpatient);
+        Bed bed = inpatient.getCurrentBed();
+        BedLocation location = new BedLocation(ward.getDepartmentCode(), bed == null ? null : bed.getRoomNumber(),
+                bed == null ? null : bed.getBedId());
 
         List<ParameterReading> readings = classify(sheet);
         storeResults(sheet, inpatientId, readings);
@@ -110,8 +114,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
         if (vitalsRepository.existsValidMeasuredAfter(inpatientId, vitalsId, sheet.getRecordedDateTime())) {
             // an older reading entered late says nothing about how the patient is now
             log.info("Sheet {} was measured before a sheet already charted: levels stored, no alert", vitalsId);
-            return new EvaluationOutcome(vitalsId, inpatientId, Disposition.BACKFILLED, null, null, List.of(),
-                    ward.getDepartmentCode());
+            return outcome(sheet, Disposition.BACKFILLED, null, null, List.of(), location, readings);
         }
 
         readings.stream().filter(reading -> reading.level() == VitalLevel.NORMAL)
@@ -119,8 +122,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
 
         Assessment assessment = ruleEngine.assess(readings);
         if (assessment.verdict() != VitalAssessment.RED_ALERT && assessment.verdict() != VitalAssessment.YELLOW_ALERT) {
-            return new EvaluationOutcome(vitalsId, inpatientId, Disposition.EVALUATED, assessment.verdict(), null,
-                    List.of(), ward.getDepartmentCode());
+            return outcome(sheet, Disposition.EVALUATED, assessment.verdict(), null, List.of(), location, readings);
         }
 
         VitalLevel severity = assessment.verdict() == VitalAssessment.RED_ALERT ? VitalLevel.RED : VitalLevel.YELLOW;
@@ -131,12 +133,21 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
             (suppression.admit(inpatientId, cause.parameter(), cause.level()) ? admitted : held).add(cause);
         }
         if (admitted.isEmpty()) {
-            return new EvaluationOutcome(vitalsId, inpatientId, Disposition.EVALUATED, assessment.verdict(), null,
-                    held, ward.getDepartmentCode());
+            return outcome(sheet, Disposition.EVALUATED, assessment.verdict(), null, held, location, readings);
         }
-        AlertNotification alert = storeAlert(sheet, inpatient, ward, severity, admitted);
-        return new EvaluationOutcome(vitalsId, inpatientId, Disposition.EVALUATED, assessment.verdict(), alert, held,
-                ward.getDepartmentCode());
+        // read before storeAlert: taking the alert code clears the persistence context, which detaches lazy proxies
+        var patient = inpatient.getHealthRecord().getPatient();
+        AlertNotification alert = storeAlert(sheet, inpatient, ward, location, severity, admitted,
+                patient.getPatientId(), patient.getFullName());
+        return outcome(sheet, Disposition.EVALUATED, assessment.verdict(), alert, held, location, readings);
+    }
+
+    private static EvaluationOutcome outcome(VitalSignsRecord sheet, Disposition disposition,
+                                             VitalAssessment verdict, AlertNotification alert,
+                                             List<ParameterReading> held, BedLocation location,
+                                             List<ParameterReading> readings) {
+        return new EvaluationOutcome(sheet.getVitalsId(), sheet.getInpatientRecord().getInpatientId(), disposition,
+                verdict, alert, held, location, sheet.getRecordedDateTime(), readings);
     }
 
     private List<ParameterReading> classify(VitalSignsRecord sheet) {
@@ -164,10 +175,10 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
     }
 
     private AlertNotification storeAlert(VitalSignsRecord sheet, InpatientRecord inpatient, Department ward,
-                                         VitalLevel severity, List<ParameterReading> parameters) {
+                                         BedLocation location, VitalLevel severity,
+                                         List<ParameterReading> parameters, String patientCode,
+                                         String patientName) {
         Instant now = clock.instant();
-        Bed bed = inpatient.getCurrentBed();
-        String location = bed == null ? null : bed.getRoomNumber() + "/" + bed.getBedId();
         MedicalAlert alert = MedicalAlert.builder()
                 .alertId("alr_" + UUID.randomUUID())
                 .alertCode(codeGenerator.next(MonitoringConstants.ALERT_CODE_PREFIX))
@@ -178,7 +189,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
                 .severity(severity.name())
                 .violatingParameters(String.join("; ", parameters.stream()
                         .map(reading -> reading.parameter().name() + "=" + reading.displayValue()).toList()))
-                .patientLocation(location)
+                .patientLocation(location.label())
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
@@ -198,7 +209,8 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
                         .put("vitalsId", sheet.getVitalsId())
                         .build());
         return new AlertNotification(alert.getAlertId(), alert.getAlertCode(), severity, sheet.getVitalsId(),
-                inpatient.getInpatientId(), ward.getDepartmentCode(), location, now, List.copyOf(parameters));
+                inpatient.getInpatientId(), patientCode, patientName, location, now,
+                List.copyOf(parameters));
     }
 
     /** The cooldowns taken for this alert are released if its transaction ends in anything but a commit. */

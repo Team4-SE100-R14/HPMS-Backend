@@ -5,7 +5,7 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.MonitoringConstants;
 import com.hpms.service.monitoring.AlertPublisher;
 import com.hpms.service.monitoring.EvaluationOutcome;
-import com.hpms.service.monitoring.SuppressedTelemetry;
+import com.hpms.service.monitoring.VitalsTelemetry;
 import com.hpms.service.monitoring.VitalSignsEvaluator;
 import com.hpms.service.monitoring.VitalSignsRecordedEvent;
 import com.hpms.service.security.audit.AccountAuditRecorder;
@@ -87,17 +87,23 @@ public class VitalSignsEvaluationDispatcher {
     }
 
     private void publish(EvaluationOutcome outcome) {
-        try {
-            if (outcome.alert() != null) {
+        // each on its own: a failing alert broadcast must not hold back the silent update, nor the other way round
+        if (outcome.alert() != null) {
+            try {
                 publisher.publish(outcome.alert());
+            } catch (RuntimeException e) {
+                // the alert is stored; staff still find it among the unacknowledged ones
+                log.error("Could not publish the alert of sheet {}", outcome.vitalsId(), e);
             }
-            if (!outcome.suppressed().isEmpty()) {
-                publisher.publishSuppressed(new SuppressedTelemetry(outcome.vitalsId(), outcome.inpatientId(),
-                        outcome.departmentCode(), outcome.suppressed()));
+        }
+        if (outcome.disposition() == EvaluationOutcome.Disposition.EVALUATED) {
+            try {
+                // the newest sheet of the patient: the dashboard refreshes the numbers without a banner
+                publisher.publishTelemetry(new VitalsTelemetry(outcome.vitalsId(), outcome.inpatientId(),
+                        outcome.location(), outcome.measuredAt(), outcome.readings(), outcome.suppressed()));
+            } catch (RuntimeException e) {
+                log.error("Could not publish the values of sheet {}", outcome.vitalsId(), e);
             }
-        } catch (RuntimeException e) {
-            // the alert is stored; staff still find it among the unacknowledged ones
-            log.error("Could not publish the result of sheet {}", outcome.vitalsId(), e);
         }
     }
 

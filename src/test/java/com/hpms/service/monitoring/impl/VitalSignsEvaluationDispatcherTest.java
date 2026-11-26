@@ -5,11 +5,12 @@ import com.hpms.enums.VitalLevel;
 import com.hpms.enums.VitalParameter;
 import com.hpms.service.monitoring.AlertNotification;
 import com.hpms.service.monitoring.AlertPublisher;
+import com.hpms.service.monitoring.BedLocation;
 import com.hpms.service.monitoring.EvaluationOutcome;
 import com.hpms.service.monitoring.EvaluationOutcome.Disposition;
-import com.hpms.service.monitoring.SuppressedTelemetry;
 import com.hpms.service.monitoring.VitalSignsEvaluator;
 import com.hpms.service.monitoring.VitalSignsRecordedEvent;
+import com.hpms.service.monitoring.VitalsTelemetry;
 import com.hpms.service.monitoring.rule.ParameterReading;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.AfterEach;
@@ -37,11 +38,12 @@ import static org.mockito.Mockito.when;
 class VitalSignsEvaluationDispatcherTest {
 
     private static final VitalSignsRecordedEvent EVENT = new VitalSignsRecordedEvent("vit_1", "inp_1");
+    private static final BedLocation BED = new BedLocation("DEP_INPATIENT", "302", "Bed-302A");
+    private static final Instant MEASURED = Instant.parse("2026-11-24T03:00:00Z");
     private static final ParameterReading RED_SPO2 =
             new ParameterReading(VitalParameter.SPO2, new BigDecimal("88"), VitalLevel.RED);
     private static final AlertNotification ALERT = new AlertNotification("alr_1", "CB-26-0001", VitalLevel.RED,
-            "vit_1", "inp_1", "DEP_INPATIENT", "302/Bed-302A", Instant.parse("2026-11-24T03:00:00Z"),
-            List.of(RED_SPO2));
+            "vit_1", "inp_1", "BN-26-0001", "Tran Van B", BED, MEASURED, List.of(RED_SPO2));
 
     private final VitalSignsEvaluator evaluator = mock(VitalSignsEvaluator.class);
     private final AlertPublisher publisher = mock(AlertPublisher.class);
@@ -57,30 +59,48 @@ class VitalSignsEvaluationDispatcherTest {
         return new VitalSignsEvaluationDispatcher(evaluator, publisher, audit, pool, budget);
     }
 
+    private static EvaluationOutcome outcome(Disposition disposition, AlertNotification alert,
+                                             List<ParameterReading> suppressed) {
+        return new EvaluationOutcome("vit_1", "inp_1", disposition, VitalAssessment.RED_ALERT, alert, suppressed,
+                BED, MEASURED, List.of(RED_SPO2));
+    }
+
     @Test
     @DisplayName("A fast evaluation should be finished and published before the saving thread is released")
     void fastEvaluationIsPublishedBeforeReturning() {
-        when(evaluator.evaluate("vit_1")).thenReturn(new EvaluationOutcome("vit_1", "inp_1", Disposition.EVALUATED,
-                VitalAssessment.RED_ALERT, ALERT, List.of(), "DEP_INPATIENT"));
+        when(evaluator.evaluate("vit_1")).thenReturn(outcome(Disposition.EVALUATED, ALERT, List.of()));
 
         dispatcher(Duration.ofSeconds(5)).onSheetRecorded(EVENT);
 
         verify(publisher).publish(ALERT);
-        verify(publisher, never()).publishSuppressed(any());
+        verify(publisher).publishTelemetry(new VitalsTelemetry("vit_1", "inp_1", BED, MEASURED,
+                List.of(RED_SPO2), List.of()));
         verify(audit, never()).record(any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("Parameters held back by the cooldown should go out as silent telemetry, with no alert")
+    @DisplayName("Parameters held back by the cooldown should go out in the silent update, with no alert")
     void suppressedParametersAreTelemetry() {
-        when(evaluator.evaluate("vit_1")).thenReturn(new EvaluationOutcome("vit_1", "inp_1", Disposition.EVALUATED,
-                VitalAssessment.RED_ALERT, null, List.of(RED_SPO2), "DEP_INPATIENT"));
+        when(evaluator.evaluate("vit_1")).thenReturn(outcome(Disposition.EVALUATED, null, List.of(RED_SPO2)));
 
         dispatcher(Duration.ofSeconds(5)).onSheetRecorded(EVENT);
 
         verify(publisher, never()).publish(any());
-        verify(publisher).publishSuppressed(new SuppressedTelemetry("vit_1", "inp_1", "DEP_INPATIENT",
-                List.of(RED_SPO2)));
+        verify(publisher).publishTelemetry(new VitalsTelemetry("vit_1", "inp_1", BED, MEASURED,
+                List.of(RED_SPO2), List.of(RED_SPO2)));
+    }
+
+    @Test
+    @DisplayName("A sheet that is not the newest, or was not evaluated, should publish nothing")
+    void backfilledOrSkippedPublishNothing() {
+        when(evaluator.evaluate("vit_1")).thenReturn(outcome(Disposition.BACKFILLED, null, List.of()));
+        dispatcher(Duration.ofSeconds(5)).onSheetRecorded(EVENT);
+
+        when(evaluator.evaluate("vit_1")).thenReturn(EvaluationOutcome.skipped("vit_1", "inp_1"));
+        dispatcher(Duration.ofSeconds(5)).onSheetRecorded(EVENT);
+
+        verify(publisher, never()).publish(any());
+        verify(publisher, never()).publishTelemetry(any());
     }
 
     @Test
@@ -88,8 +108,7 @@ class VitalSignsEvaluationDispatcherTest {
     void slowEvaluationCarriesOnAndIsWarnedAbout() {
         when(evaluator.evaluate("vit_1")).thenAnswer(invocation -> {
             Thread.sleep(400);
-            return new EvaluationOutcome("vit_1", "inp_1", Disposition.EVALUATED, VitalAssessment.RED_ALERT, ALERT,
-                    List.of(), "DEP_INPATIENT");
+            return outcome(Disposition.EVALUATED, ALERT, List.of());
         });
 
         long started = System.nanoTime();
@@ -115,14 +134,14 @@ class VitalSignsEvaluationDispatcherTest {
     }
 
     @Test
-    @DisplayName("A publisher that fails should not undo or hide the stored alert")
+    @DisplayName("A failing alert broadcast should not hold back the silent update or be taken for a failed evaluation")
     void publisherFailureIsContained() {
-        when(evaluator.evaluate("vit_1")).thenReturn(new EvaluationOutcome("vit_1", "inp_1", Disposition.EVALUATED,
-                VitalAssessment.RED_ALERT, ALERT, List.of(), "DEP_INPATIENT"));
+        when(evaluator.evaluate("vit_1")).thenReturn(outcome(Disposition.EVALUATED, ALERT, List.of()));
         org.mockito.Mockito.doThrow(new IllegalStateException("broker down")).when(publisher).publish(any());
 
         dispatcher(Duration.ofSeconds(5)).onSheetRecorded(EVENT);
 
+        verify(publisher).publishTelemetry(any());
         verify(audit, never()).recordRefusal(any(), any(), any(), any(), any());
     }
 }
