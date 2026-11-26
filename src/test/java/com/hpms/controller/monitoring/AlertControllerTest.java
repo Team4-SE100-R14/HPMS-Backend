@@ -40,7 +40,7 @@ class AlertControllerTest {
     private static final String ALERTS = "/api/v1/monitoring/alerts";
     private static final MedicalAlertResponse ACKNOWLEDGED = new MedicalAlertResponse("alr_1", "CB-26-0001", "RED",
             "ACKNOWLEDGED", "vit_1", "inp_1", "BN-26-0001", "Tran Van B", "DEP_INPATIENT", "302/Bed-302A",
-            Instant.parse("2026-11-24T03:00:00Z"), 7L, Instant.parse("2026-11-24T03:01:00Z"), "stf_1", List.of());
+            Instant.parse("2026-11-24T03:00:00Z"), 7L, Instant.parse("2026-11-24T03:01:00Z"), "stf_1", List.of(), false);
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private AlertStreamHub hub;

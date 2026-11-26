@@ -182,6 +182,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | INPATIENT_NOT_UNDER_TREATMENT | VIT_007 | Chỉ ghi sinh hiệu cho bệnh án nội trú đang điều trị; hồ sơ đã xuất viện hoặc chưa tiếp nhận điều trị (HTTP 409) |
 | MEASUREMENT_TIME_IN_FUTURE | VIT_008 | Thời điểm đo không được sau thời điểm hiện tại của hệ thống (HTTP 422) |
 | NO_VITAL_VALUE | VIT_009 | Phiếu sinh hiệu phải có ít nhất một chỉ số đo được (HTTP 422) |
+| VITAL_SIGN_ALREADY_VOIDED | VIT_010 | Phiếu sinh hiệu này đã được hủy trước đó (HTTP 409) |
+| VITAL_SIGN_VOID_NOT_ALLOWED | VIT_011 | Chỉ được hủy phiếu sinh hiệu của bệnh án nội trú đang điều trị (HTTP 409) |
 
 ## Emergency Alert Engine (`AlertErrorCode`)
 

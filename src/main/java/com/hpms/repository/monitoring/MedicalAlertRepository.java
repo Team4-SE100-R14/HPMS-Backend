@@ -16,7 +16,8 @@ import java.util.Optional;
 
 public interface MedicalAlertRepository extends JpaRepository<MedicalAlert, String> {
 
-    String WITH_PATIENT = "select a from MedicalAlert a join fetch a.inpatientRecord i join fetch i.healthRecord h "
+    String WITH_PATIENT = "select a from MedicalAlert a join fetch a.vitalsRecord v join fetch a.inpatientRecord i "
+            + "join fetch i.healthRecord h "
             + "join fetch h.patient p join fetch a.department d ";
 
     /** The alerts of the wards in a status, newest first, with the patient they are about. */
@@ -38,6 +39,8 @@ public interface MedicalAlertRepository extends JpaRepository<MedicalAlert, Stri
             + "and a.processingStatus = 'TRIGGERED'")
     int acknowledgeIfTriggered(@Param("alertId") String alertId, @Param("staff") MedicalStaff staff,
                                @Param("now") Instant now);
+
+    List<MedicalAlert> findByVitalsRecordVitalsId(String vitalsId);
 
     @Query("select max(a.eventSequence) from MedicalAlert a")
     Long maxEventSequence();

@@ -81,7 +81,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("A complete sheet should be stored, get an SH-YY-xxxx code, be COMPLETE and be audited without values")
     void completeSheet() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
-        Caller nurse = caller("NURSE");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
 
         save(nurse, sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX))
                 .andExpect(status().isCreated())
@@ -104,8 +104,8 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     void doctorCharts() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
 
-        save(caller("DOCTOR"), sheet(admission.inpatientId(), minutesAgo(2), ALL_SIX)).andExpect(status().isCreated());
-        save(caller("NURSE"), sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX))
+        save(caller("DOCTOR", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(2), ALL_SIX)).andExpect(status().isCreated());
+        save(caller("NURSE", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.vitalsCode").value(org.hamcrest.Matchers.endsWith("-0002")));
     }
@@ -115,7 +115,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     void partialSheet() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
 
-        save(caller("NURSE"), sheet(admission.inpatientId(), minutesAgo(1), ",\"spo2\":93,\"pulseRate\":110"))
+        save(caller("NURSE", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(1), ",\"spo2\":93,\"pulseRate\":110"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.completeness").value("INCOMPLETE_VITAL_SIGNS"))
                 .andExpect(jsonPath("$.data.missingParameters").value(org.hamcrest.Matchers.contains(
@@ -131,7 +131,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     void emptySheet() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
 
-        save(caller("NURSE"), sheet(admission.inpatientId(), minutesAgo(1), ""))
+        save(caller("NURSE", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(1), ""))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode").value("VIT_009"));
     }
@@ -140,7 +140,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("Out-of-range values and a diastolic pressure not below the systolic one should store nothing")
     void rangeViolations() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
-        Caller nurse = caller("NURSE");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
 
         save(nurse, sheet(admission.inpatientId(), minutesAgo(1), ",\"temperature\":45.1"))
                 .andExpect(status().isBadRequest())
@@ -163,7 +163,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     void futureTime() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
 
-        save(caller("NURSE"), sheet(admission.inpatientId(), Instant.now().plus(10, ChronoUnit.MINUTES).toString(), ALL_SIX))
+        save(caller("NURSE", InpatientFixture.WARD), sheet(admission.inpatientId(), Instant.now().plus(10, ChronoUnit.MINUTES).toString(), ALL_SIX))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode").value("VIT_008"));
     }
@@ -171,7 +171,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("Only a record under treatment accepts sheets: discharged and not yet admitted are refused")
     void statusMismatch() throws Exception {
-        Caller nurse = caller("NURSE");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
         for (String status : List.of("DISCHARGED", "INITIALIZED")) {
             Admission admission = fixture.admit(status);
             save(nurse, sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX))
@@ -201,7 +201,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("The form context should show the patient, the bed, the limits and the last valid sheet")
     void formContext() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
-        Caller nurse = caller("NURSE");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
         save(nurse, sheet(admission.inpatientId(), minutesAgo(30), ALL_SIX)).andExpect(status().isCreated());
         save(nurse, sheet(admission.inpatientId(), minutesAgo(5), ",\"spo2\":95")).andExpect(status().isCreated());
 
@@ -240,7 +240,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("Sheets saved at the same moment should get different codes")
     void concurrentCodes() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
-        Caller nurse = caller("NURSE");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
         String body = sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX);
 
         List<Integer> statuses = inParallel(5, () -> save(nurse, body).andReturn().getResponse().getStatus());
@@ -254,7 +254,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("The table is append-only: no delete, no edit, a void only once and only through its own columns")
     void appendOnly() throws Exception {
         Admission admission = fixture.admit("UNDER_TREATMENT");
-        Caller nurse = caller("NURSE");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
         save(nurse, sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX)).andExpect(status().isCreated());
 
         assertThatThrownBy(() -> jdbc.update("DELETE FROM vital_signs_record")).isInstanceOf(DataAccessException.class);

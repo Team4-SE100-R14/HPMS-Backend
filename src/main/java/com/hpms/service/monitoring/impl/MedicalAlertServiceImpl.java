@@ -134,7 +134,8 @@ public class MedicalAlertServiceImpl implements MedicalAlertService {
                     alert.getDepartment().getDepartmentCode(), alert.getPatientLocation(), alert.getDetectedTime(),
                     alert.getEventSequence(), alert.getAcknowledgedAt(),
                     alert.getHandledByStaff() == null ? null : alert.getHandledByStaff().getStaffId(),
-                    parameters.getOrDefault(alert.getAlertId(), List.of()));
+                    parameters.getOrDefault(alert.getAlertId(), List.of()),
+                    alert.getVitalsRecord().getVoidedAt() != null);
         }).toList();
     }
 

@@ -303,10 +303,11 @@ class AlertStreamIntegrationTest extends AbstractIntegrationTest {
                 + "VALUES (?, 'Other Ward', 'INPATIENT') ON CONFLICT DO NOTHING", OTHER_WARD);
         jdbc.update("UPDATE bed SET department_code = ? WHERE bed_id = (SELECT current_bed_id FROM inpatient_record "
                 + "WHERE inpatient_id = ?)", OTHER_WARD, elsewhere.inpatientId());
+        charter = caller("NURSE", WARD, OTHER_WARD); // charting a patient of the other ward needs that ward too
         chart(elsewhere, Map.of("spo2", 80));
 
         mockMvc.perform(get("/api/v1/monitoring/alerts/unacknowledged")
-                        .header("Authorization", "Bearer " + charter.token()))
+                        .header("Authorization", "Bearer " + caller("NURSE", WARD).token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.data[0].parameters[0].parameter").value("PULSE_RATE"))

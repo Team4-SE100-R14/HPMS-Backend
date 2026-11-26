@@ -22,10 +22,13 @@ import com.hpms.repository.monitoring.VitalSignsRecordRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.monitoring.VitalSignsRecordedEvent;
 import com.hpms.service.monitoring.VitalSignsService;
+import com.hpms.service.monitoring.WardScope;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -93,7 +96,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
                         record.getInpatientId(),
                         record.getHealthRecord().getPatient().getPatientId(),
                         record.getHealthRecord().getPatient().getFullName(),
-                        wardOf(record),
+                        WardScope.codeOf(record),
                         record.getCurrentBed() == null ? null : record.getCurrentBed().getRoomNumber(),
                         record.getCurrentBed() == null ? null : record.getCurrentBed().getBedId(),
                         record.getAdmissionDateTime()))
@@ -102,9 +105,10 @@ public class VitalSignsServiceImpl implements VitalSignsService {
 
     @Override
     @Transactional(readOnly = true)
-    public InpatientVitalsContextResponse context(String inpatientId) {
+    public InpatientVitalsContextResponse context(String inpatientId, Collection<String> wards) {
         InpatientRecord record = inpatientRepository.findById(inpatientId)
                 .orElseThrow(() -> new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
+        requireInWards(record, wards);
         requireUnderTreatment(record);
         Bed bed = record.getCurrentBed();
         VitalSignsResponse latest = vitalsRepository.findValidByInpatient(inpatientId, PageRequest.of(0, 1)).stream()
@@ -113,7 +117,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
                 record.getInpatientId(),
                 record.getHealthRecord().getPatient().getPatientId(),
                 record.getHealthRecord().getPatient().getFullName(),
-                wardOf(record),
+                WardScope.codeOf(record),
                 bed == null ? null : bed.getRoomNumber(),
                 bed == null ? null : bed.getBedId(),
                 record.getAdmissionDateTime(),
@@ -123,7 +127,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
 
     @Override
     @Transactional
-    public VitalSignsResponse record(RecordVitalsRequest request, String actorUserId) {
+    public VitalSignsResponse record(RecordVitalsRequest request, String actorUserId, Collection<String> wards) {
         String staffId = staffRepository.findStaffIdByAccountId(actorUserId)
                 .orElseThrow(() -> new AppException(SystemErrorCode.FORBIDDEN));
         requireAtLeastOneValue(request);
@@ -135,6 +139,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
 
         InpatientRecord record = inpatientRepository.findByIdForShare(request.inpatientId())
                 .orElseThrow(() -> new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
+        requireInWards(record, wards);
         requireUnderTreatment(record);
 
         VitalSignsRecord sheet = VitalSignsRecord.builder()
@@ -191,9 +196,21 @@ public class VitalSignsServiceImpl implements VitalSignsService {
         }
     }
 
-    private static String wardOf(InpatientRecord record) {
-        return record.getCurrentBed() != null
-                ? record.getCurrentBed().getDepartment().getDepartmentCode()
-                : record.getAdmittingDepartment().getDepartmentCode();
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<VitalSignsResponse> history(String inpatientId, boolean includeVoided, Pageable pageable,
+                                            Collection<String> wards) {
+        InpatientRecord record = inpatientRepository.findById(inpatientId)
+                .orElseThrow(() -> new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
+        requireInWards(record, wards);
+        return vitalsRepository.findHistory(inpatientId, includeVoided, pageable).map(VitalSignsMapper::toResponse);
+    }
+
+    /** A patient of another ward is reported as not found, so nothing is revealed about it. */
+    private static void requireInWards(InpatientRecord record, Collection<String> wards) {
+        if (!WardScope.isVisible(record, wards)) {
+            throw new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND);
+        }
     }
 }

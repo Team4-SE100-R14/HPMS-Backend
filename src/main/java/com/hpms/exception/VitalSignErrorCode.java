@@ -19,6 +19,10 @@ public enum VitalSignErrorCode implements BaseErrorCode {
             HttpStatus.CONFLICT),
     MEASUREMENT_TIME_IN_FUTURE("VIT_008",
             "Thời điểm đo không được sau thời điểm hiện tại của hệ thống", HttpStatus.UNPROCESSABLE_ENTITY),
+    VITAL_SIGN_ALREADY_VOIDED("VIT_010",
+            "Phiếu sinh hiệu này đã được hủy trước đó", HttpStatus.CONFLICT),
+    VITAL_SIGN_VOID_NOT_ALLOWED("VIT_011",
+            "Chỉ được hủy phiếu sinh hiệu của bệnh án nội trú đang điều trị", HttpStatus.CONFLICT),
     NO_VITAL_VALUE("VIT_009",
             "Phiếu sinh hiệu phải có ít nhất một chỉ số đo được", HttpStatus.UNPROCESSABLE_ENTITY);
 

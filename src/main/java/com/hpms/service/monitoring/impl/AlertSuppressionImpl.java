@@ -83,7 +83,7 @@ public class AlertSuppressionImpl implements AlertSuppression {
                 : List.of(VitalLevel.RED.name());
         Instant lastAlert = alertParameters.lastAlertedSince(inpatientId, parameter.name(), levels,
                 clock.instant().minus(window));
-        return lastAlert != null && !results.existsByInpatientIdAndParameterNameAndThresholdLevelAndEvaluatedAtAfter(
+        return lastAlert != null && !results.existsLiveResultAfter(
                 inpatientId, parameter.name(), VitalLevel.NORMAL.name(), lastAlert);
     }
 }

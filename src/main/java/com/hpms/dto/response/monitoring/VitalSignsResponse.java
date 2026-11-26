@@ -6,7 +6,8 @@ import java.util.List;
 
 /**
  * A stored vital sign sheet. {@code completeness} is COMPLETE or INCOMPLETE_VITAL_SIGNS and
- * {@code missingParameters} names the values that were not measured.
+ * {@code missingParameters} names the values that were not measured. A voided sheet keeps its values (it is never
+ * edited or deleted) and says who voided it, when and why.
  */
 public record VitalSignsResponse(
         String vitalsId,
@@ -24,5 +25,9 @@ public record VitalSignsResponse(
         String consciousnessLevel,
         boolean supplementalOxygen,
         String completeness,
-        List<String> missingParameters) {
+        List<String> missingParameters,
+        boolean voided,
+        Instant voidedAt,
+        String voidedByStaffId,
+        String voidReason) {
 }

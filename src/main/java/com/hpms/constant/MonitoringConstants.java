@@ -59,6 +59,8 @@ public final class MonitoringConstants {
     public static final String EVENT_VITALS_UPDATED = "VITALS_UPDATED";
     /** The replay could not cover the gap: the client must read {@code /alerts/unacknowledged}. */
     public static final String EVENT_RESYNC = "RESYNC";
+    /** A sheet was voided: its bed card falls back to the newest valid sheet and its alerts are marked. */
+    public static final String EVENT_VITALS_VOIDED = "VITALS_VOIDED";
     public static final String RESYNC_DATA = "{\"reason\":\"REPLAY_INCOMPLETE\"}";
 
     /** Replay buffer of a ward: the last 5 minutes or 500 events, whichever limit is reached first. */
@@ -73,6 +75,12 @@ public final class MonitoringConstants {
     /** Unacknowledged alerts returned by the catch-up query. */
     public static final int UNACKNOWLEDGED_LIMIT = 200;
     public static final String LAST_EVENT_ID_HEADER = "Last-Event-ID";
+
+    // Voiding and reading the history of sheets
+    public static final int MIN_VOID_REASON_LENGTH = 5;
+    public static final int MAX_VOID_REASON_LENGTH = 255;
+    public static final int DEFAULT_HISTORY_PAGE_SIZE = 20;
+    public static final int MAX_HISTORY_PAGE_SIZE = 100;
 
     // Worker pool of the evaluations
     public static final int EVALUATION_POOL_CORE = 2;

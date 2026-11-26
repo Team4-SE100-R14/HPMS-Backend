@@ -100,7 +100,7 @@ class AlertSuppressionImplTest {
         Instant lastAlert = NOW.minus(Duration.ofMinutes(5));
         when(store.acquire(any(), any(), any(), any())).thenThrow(new IllegalStateException("redis down"));
         when(alertParameters.lastAlertedSince(any(), any(), anyCollection(), any())).thenReturn(lastAlert);
-        when(results.existsByInpatientIdAndParameterNameAndThresholdLevelAndEvaluatedAtAfter(
+        when(results.existsLiveResultAfter(
                 INPATIENT, "SPO2", "NORMAL", lastAlert)).thenReturn(true);
 
         assertThat(suppression.admit(INPATIENT, VitalParameter.SPO2, VitalLevel.RED)).isTrue();

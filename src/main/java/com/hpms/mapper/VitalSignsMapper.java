@@ -31,7 +31,11 @@ public final class VitalSignsMapper {
                 sheet.getConsciousnessLevel(),
                 Boolean.TRUE.equals(sheet.getSupplementalOxygen()),
                 sheet.getCompletenessStatus(),
-                missingParameters(sheet).stream().map(VitalParameter::name).toList());
+                missingParameters(sheet).stream().map(VitalParameter::name).toList(),
+                sheet.getVoidedAt() != null,
+                sheet.getVoidedAt(),
+                sheet.getVoidedBy() == null ? null : sheet.getVoidedBy().getStaffId(),
+                sheet.getVoidReason());
     }
 
     /** The measured value of one parameter, or null when it was not measured. */

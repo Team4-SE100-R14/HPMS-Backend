@@ -3,6 +3,7 @@ package com.hpms.dto.response.monitoring;
 import com.hpms.service.monitoring.AlertAcknowledgement;
 import com.hpms.service.monitoring.AlertNotification;
 import com.hpms.service.monitoring.BedLocation;
+import com.hpms.service.monitoring.SheetVoidedNotification;
 import com.hpms.service.monitoring.VitalsTelemetry;
 import com.hpms.service.monitoring.rule.ParameterReading;
 
@@ -62,6 +63,23 @@ public final class AlertEvent {
             return new Acknowledged(acknowledgement.alertId(), acknowledgement.alertCode(),
                     acknowledgement.departmentCode(), acknowledgement.acknowledgedAt(),
                     acknowledgement.acknowledgedByStaffId());
+        }
+    }
+
+    /** The newest valid sheet after a void; {@code readings} is empty when it was never evaluated. */
+    public record Current(String vitalsId, Instant measuredAt, List<Parameter> readings) {
+    }
+
+    /** {@code VITALS_VOIDED}: a sheet was voided, no id. {@code current} is null when no valid sheet is left. */
+    public record Voided(String vitalsId, String inpatientId, String department, String room, String bed,
+                         Instant voidedAt, List<String> alertIds, Current current) {
+
+        public static Voided of(SheetVoidedNotification voided) {
+            BedLocation where = voided.location();
+            Current current = voided.currentVitalsId() == null ? null : new Current(voided.currentVitalsId(),
+                    voided.currentMeasuredAt(), voided.current().stream().map(Parameter::of).toList());
+            return new Voided(voided.vitalsId(), voided.inpatientId(), where.departmentCode(), where.roomNumber(),
+                    where.bedId(), voided.voidedAt(), voided.alertIds(), current);
         }
     }
 

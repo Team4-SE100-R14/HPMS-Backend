@@ -15,4 +15,7 @@ public interface AlertPublisher {
 
     /** An alert that was taken over, broadcast so the other screens close its banner. */
     void publishAcknowledged(AlertAcknowledgement acknowledgement);
+
+    /** A voided sheet, broadcast so the bed card falls back to the newest valid sheet and its alerts are marked. */
+    void publishVoided(SheetVoidedNotification voided);
 }
