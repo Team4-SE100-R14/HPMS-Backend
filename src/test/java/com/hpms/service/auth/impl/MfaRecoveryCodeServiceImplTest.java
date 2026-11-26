@@ -216,28 +216,28 @@ class MfaRecoveryCodeServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should lock on the 5th failure, share the budget with login, and refuse even correct proofs after")
-    void locksAfterFiveFailures() {
-        for (int i = 1; i <= 4; i++) {
+    @DisplayName("Should lock a staff account on the 10th failure, share the budget with login, and refuse even correct proofs after")
+    void locksAfterTenFailures() {
+        for (int i = 1; i <= 9; i++) {
             assertRefusedWith(() -> service.regenerate(USER_ID, "Wrong@123", "000000", null), "AUTH_001");
         }
         assertRefusedWith(() -> service.regenerate(USER_ID, "Wrong@123", "000000", null), "AUTH_002");
 
         assertRefusedWith(() -> service.regenerate(USER_ID, "Password@123", freshCode(), null), "AUTH_002");
-        verify(passwordEncoder, times(5)).matches(anyString(), anyString());
+        verify(passwordEncoder, times(10)).matches(anyString(), anyString());
         assertNothingChanged();
     }
 
     @Test
     @DisplayName("Should forget earlier failures after a success")
     void successClearsTheFailureCount() {
-        for (int i = 1; i <= 4; i++) {
+        for (int i = 1; i <= 9; i++) {
             assertRefusedWith(() -> service.regenerate(USER_ID, "Wrong@123", "000000", null), "AUTH_001");
         }
         service.regenerate(USER_ID, "Password@123", freshCode(), null);
 
-        // the count restarted: four more failures still do not lock
-        for (int i = 1; i <= 4; i++) {
+        // the count restarted: nine more failures still do not lock
+        for (int i = 1; i <= 9; i++) {
             assertRefusedWith(() -> service.regenerate(USER_ID, "Wrong@123", "000000", null), "AUTH_001");
         }
     }

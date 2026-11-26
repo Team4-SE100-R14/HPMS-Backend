@@ -135,13 +135,13 @@ class MfaRecoveryCodeIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Five failures lock the account, after which even correct proofs get 423")
+    @DisplayName("Ten failures lock a staff account, after which even correct proofs get 423")
     void locksAfterRepeatedFailures() throws Exception {
         String secret = TotpUtil.generateSecret();
         UserAccount user = enrolledUser("regen_lock", secret);
         String access = accessToken(user.getUsername(), secret);
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 9; i++) {
             regenerate(access, json("Wrong@123", "000000", null)).andExpect(status().isUnauthorized());
         }
         regenerate(access, json("Wrong@123", "000000", null)).andExpect(status().isLocked());

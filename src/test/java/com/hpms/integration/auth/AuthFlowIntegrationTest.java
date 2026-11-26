@@ -341,6 +341,22 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("A staff account is locked on the 10th wrong password, not before")
+    void shouldLockStaffAfterTenFailures() throws Exception {
+        UserAccount user = createUser("doctor_locked", "DOCTOR", true);
+
+        for (int i = 1; i <= 9; i++) {
+            login(user.getUsername(), "Wrong@123").andExpect(status().isUnauthorized());
+        }
+        login(user.getUsername(), "Wrong@123")
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_002"));
+        login(user.getUsername(), SEED_PASSWORD)
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_002"));
+    }
+
+    @Test
     @DisplayName("Disabled account is rejected with 403")
     void shouldRejectDisabledAccount() throws Exception {
         UserAccount user = createUser("doctor_disabled", "DOCTOR", false);

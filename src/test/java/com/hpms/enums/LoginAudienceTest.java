@@ -26,6 +26,22 @@ class LoginAudienceTest {
     }
 
     @Test
+    @DisplayName("A patient is locked after 5 failures and a member of the staff after 10")
+    void allowances() {
+        assertThat(LoginAudience.PATIENT.maxFailedAttempts()).isEqualTo(5);
+        assertThat(LoginAudience.STAFF.maxFailedAttempts()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("The group of an account follows its role: patients, and every other role is staff")
+    void groupOfRole() {
+        assertThat(LoginAudience.ofRole("PATIENT")).isEqualTo(LoginAudience.PATIENT);
+        for (String role : new String[]{"ADMIN", "DOCTOR", "NURSE", "PARACLINICAL_TECHNICIAN", "RECEPTIONIST"}) {
+            assertThat(LoginAudience.ofRole(role)).as(role).isEqualTo(LoginAudience.STAFF);
+        }
+    }
+
+    @Test
     @DisplayName("A role that is missing or unknown is accepted by neither route")
     void unknownRole() {
         for (LoginAudience audience : LoginAudience.values()) {

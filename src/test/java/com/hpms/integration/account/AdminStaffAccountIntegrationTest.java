@@ -1,5 +1,6 @@
 package com.hpms.integration.account;
 
+import com.hpms.constant.AuthConstants;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.Department;
@@ -387,8 +388,8 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
         Admin admin = admin();
         String staffId = staffIdOf(create(admin, body("Lương Văn Yên", phone(), null, "DOCTOR", department())));
         UserAccount account = userRepository.findByUsername(staffId).orElseThrow();
-        for (int i = 0; i < 5; i++) {
-            loginAttempts.recordFailure(account.getUserId());
+        for (int i = 0; i < AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS_STAFF; i++) {
+            loginAttempts.recordFailure(account.getUserId(), AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS_STAFF);
         }
         assertThat(loginAttempts.isLocked(account.getUserId())).isTrue();
 
@@ -459,8 +460,8 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
         Admin admin = admin();
         String staffId = staffIdOf(create(admin, body("Phan Thị Kim", phone(), null, "NURSE", department())));
         UserAccount account = userRepository.findByUsername(staffId).orElseThrow();
-        for (int i = 0; i < 5; i++) {
-            loginAttempts.recordFailure(account.getUserId());
+        for (int i = 0; i < AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS_STAFF; i++) {
+            loginAttempts.recordFailure(account.getUserId(), AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS_STAFF);
         }
         assertThat(loginAttempts.isLocked(account.getUserId())).isTrue();
 

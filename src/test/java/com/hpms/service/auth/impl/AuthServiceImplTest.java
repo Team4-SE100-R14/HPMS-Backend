@@ -244,9 +244,9 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should lock on the 5th wrong password and refuse even the correct password afterwards")
-    void shouldLockAfterFiveWrongPasswords() {
-        for (int i = 1; i <= 4; i++) {
+    @DisplayName("Should lock a staff account on the 10th wrong password and refuse even the correct password afterwards")
+    void shouldLockAfterTenWrongPasswords() {
+        for (int i = 1; i <= 9; i++) {
             assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
                     .isInstanceOfSatisfying(AppException.class,
                             ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
@@ -259,6 +259,55 @@ class AuthServiceImplTest {
                 AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_SUCCESS);
 
         assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+    }
+
+    @Test
+    @DisplayName("A patient account is locked on the 5th wrong password, a staff account is still open then")
+    void patientAccountLocksSoonerThanStaffAccount() {
+        patientAccount(true);
+
+        for (int i = 1; i <= 4; i++) {
+            assertInvalidCredentials(() -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")));
+            assertInvalidCredentials(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")));
+        }
+        assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
+    }
+
+    @Test
+    @DisplayName("The allowance follows the group of the account, not the route: a staff account tried at the "
+            + "patient route still gets ten, and a patient account tried at the staff route only five")
+    void allowanceFollowsTheAccountNotTheRoute() {
+        for (int i = 1; i <= 9; i++) {
+            assertInvalidCredentials(() -> service.login(LoginAudience.PATIENT, new LoginRequest(USERNAME, "wrong")));
+        }
+        assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest(USERNAME, "wrong")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+    }
+
+    @Test
+    @DisplayName("An identifier with no account is limited by the route it is tried at")
+    void unknownIdentifierIsLimitedByTheRoute() {
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
+
+        for (int i = 1; i <= 4; i++) {
+            assertInvalidCredentials(() -> service.login(LoginAudience.PATIENT, new LoginRequest("ghost", "x")));
+        }
+        assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest("ghost", "x")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+
+        for (int i = 1; i <= 9; i++) {
+            assertInvalidCredentials(() -> service.login(LoginAudience.STAFF, new LoginRequest("ghost2", "x")));
+        }
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest("ghost2", "x")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
     }
@@ -330,9 +379,10 @@ class AuthServiceImplTest {
     void shouldShareLockoutAcrossIdentifiers() {
         when(medicalStaffRepository.findAccountByStaffId("stf_doctor_001")).thenReturn(Optional.of(user));
         when(patientRepository.findAccountByPatientId("pat_001")).thenReturn(Optional.of(user));
-        String[] identifiers = {USERNAME, "stf_doctor_001", "pat_001", USERNAME};
+        String[] identifiers = {USERNAME, "stf_doctor_001", "pat_001"};
 
-        for (String identifier : identifiers) {
+        for (int attempt = 0; attempt < 9; attempt++) {
+            String identifier = identifiers[attempt % identifiers.length];
             assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(identifier, "wrong")))
                     .isInstanceOfSatisfying(AppException.class,
                             ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
