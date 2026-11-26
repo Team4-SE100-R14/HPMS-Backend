@@ -141,7 +141,7 @@ class PasswordChangeIntegrationTest extends AbstractIntegrationTest {
         NewAccount account = createStaff(adminToken(), "NURSE");
         Session restricted = firstLogin(account.staffId(), account.temporaryPassword());
 
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 4; i++) {
             changePassword(restricted.access(), "Wrong@Pass999", NEW_PASSWORD).andExpect(status().isBadRequest());
         }
         changePassword(restricted.access(), "Wrong@Pass999", NEW_PASSWORD)

@@ -102,7 +102,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | Enum Name | Code | HTTP | Message |
 |---|---|---|---|
 | INVALID_CREDENTIALS | AUTH_001 | 401 | Thông tin đăng nhập không hợp lệ (cùng một thông báo cho sai mật khẩu và tên đăng nhập không tồn tại) |
-| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (sai 5 lần, khóa 15 phút) |
+| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (nhân viên sai 5 lần, bệnh nhân sai 10 lần; khóa 15 phút) |
 | ACCOUNT_DISABLED | AUTH_003 | 403 | Tài khoản đã bị vô hiệu hóa |
 | MFA_SESSION_INVALID | AUTH_004 | 401 | Phiên xác thực không hợp lệ hoặc đã hết hạn (10 phút). Vui lòng đăng nhập lại. |
 | MFA_CODE_INVALID | AUTH_005 | 401 | Mã xác thực không hợp lệ hoặc đã hết hạn |

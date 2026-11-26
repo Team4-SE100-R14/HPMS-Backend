@@ -93,9 +93,9 @@ class PasswordServiceImplTest {
     }
 
     @Test
-    @DisplayName("Ten wrong current passwords should lock a staff account, and a locked account is not even checked")
+    @DisplayName("Five wrong current passwords should lock a staff account, and a locked account is not even checked")
     void repeatedFailuresLock() {
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 4; i++) {
             assertCode(() -> service.changePassword("usr_1", "Wrong@Pass999", NEW), "AUTH_012");
         }
         assertCode(() -> service.changePassword("usr_1", "Wrong@Pass999", NEW), "AUTH_002");
@@ -111,7 +111,7 @@ class PasswordServiceImplTest {
         assertCode(() -> service.changePassword("usr_1", "Wrong@Pass999", NEW), "AUTH_012");
         service.changePassword("usr_1", CURRENT, NEW);
 
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 4; i++) {
             assertCode(() -> service.changePassword("usr_1", "Wrong@Pass999", "Another#One789"), "AUTH_012");
         }
         assertThat(attempts.isLocked("usr_1")).isFalse();

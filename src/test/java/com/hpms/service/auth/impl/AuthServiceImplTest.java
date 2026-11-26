@@ -176,12 +176,12 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("Refusals for the wrong group count as failed attempts: the account is locked after five, "
+    @DisplayName("Refusals for the wrong group count as failed attempts: the account is locked after ten, "
             + "whatever route it is tried at")
     void wrongGroupCountsTowardsTheLock() {
         patientAccount(true);
 
-        for (int i = 1; i <= 4; i++) {
+        for (int i = 1; i <= 9; i++) {
             assertInvalidCredentials(
                     () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
         }
@@ -201,14 +201,14 @@ class AuthServiceImplTest {
     @DisplayName("Failed attempts at the two routes are counted together, for one account")
     void attemptsAtBothRoutesAreCountedTogether() {
         patientAccount(true);
-        for (int i = 1; i <= 3; i++) {
+        for (int i = 1; i <= 8; i++) {
             assertInvalidCredentials(
                     () -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")));
         }
         assertInvalidCredentials(
                 () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
 
-        // the fifth failure of the account, counted across both routes
+        // the tenth failure of the account, counted across both routes
         assertThatThrownBy(
                 () -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")))
                 .isInstanceOfSatisfying(AppException.class,
@@ -244,9 +244,9 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should lock a staff account on the 10th wrong password and refuse even the correct password afterwards")
-    void shouldLockAfterTenWrongPasswords() {
-        for (int i = 1; i <= 9; i++) {
+    @DisplayName("Should lock a staff account on the 5th wrong password and refuse even the correct password afterwards")
+    void shouldLockAfterFiveWrongPasswords() {
+        for (int i = 1; i <= 4; i++) {
             assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
                     .isInstanceOfSatisfying(AppException.class,
                             ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
@@ -264,27 +264,27 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("A patient account is locked on the 5th wrong password, a staff account is still open then")
-    void patientAccountLocksSoonerThanStaffAccount() {
+    @DisplayName("A staff account is locked on the 5th wrong password, a patient account is still open then")
+    void staffAccountLocksSoonerThanPatientAccount() {
         patientAccount(true);
 
         for (int i = 1; i <= 4; i++) {
             assertInvalidCredentials(() -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")));
             assertInvalidCredentials(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")));
         }
-        assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
-        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
+        assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
     }
 
     @Test
     @DisplayName("The allowance follows the group of the account, not the route: a staff account tried at the "
-            + "patient route still gets ten, and a patient account tried at the staff route only five")
+            + "patient route is still locked after five, and a patient account tried at the staff route gets ten")
     void allowanceFollowsTheAccountNotTheRoute() {
-        for (int i = 1; i <= 9; i++) {
+        for (int i = 1; i <= 4; i++) {
             assertInvalidCredentials(() -> service.login(LoginAudience.PATIENT, new LoginRequest(USERNAME, "wrong")));
         }
         assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest(USERNAME, "wrong")))
@@ -297,14 +297,14 @@ class AuthServiceImplTest {
     void unknownIdentifierIsLimitedByTheRoute() {
         when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
 
-        for (int i = 1; i <= 4; i++) {
+        for (int i = 1; i <= 9; i++) {
             assertInvalidCredentials(() -> service.login(LoginAudience.PATIENT, new LoginRequest("ghost", "x")));
         }
         assertThatThrownBy(() -> service.login(LoginAudience.PATIENT, new LoginRequest("ghost", "x")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
 
-        for (int i = 1; i <= 9; i++) {
+        for (int i = 1; i <= 4; i++) {
             assertInvalidCredentials(() -> service.login(LoginAudience.STAFF, new LoginRequest("ghost2", "x")));
         }
         assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest("ghost2", "x")))
@@ -381,7 +381,7 @@ class AuthServiceImplTest {
         when(patientRepository.findAccountByPatientId("pat_001")).thenReturn(Optional.of(user));
         String[] identifiers = {USERNAME, "stf_doctor_001", "pat_001"};
 
-        for (int attempt = 0; attempt < 9; attempt++) {
+        for (int attempt = 0; attempt < 4; attempt++) {
             String identifier = identifiers[attempt % identifiers.length];
             assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(identifier, "wrong")))
                     .isInstanceOfSatisfying(AppException.class,

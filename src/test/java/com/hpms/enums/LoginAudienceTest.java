@@ -26,10 +26,10 @@ class LoginAudienceTest {
     }
 
     @Test
-    @DisplayName("A patient is locked after 5 failures and a member of the staff after 10")
+    @DisplayName("A member of the staff is locked after 5 failures and a patient after 10")
     void allowances() {
-        assertThat(LoginAudience.PATIENT.maxFailedAttempts()).isEqualTo(5);
-        assertThat(LoginAudience.STAFF.maxFailedAttempts()).isEqualTo(10);
+        assertThat(LoginAudience.PATIENT.maxFailedAttempts()).isEqualTo(10);
+        assertThat(LoginAudience.STAFF.maxFailedAttempts()).isEqualTo(5);
     }
 
     @Test

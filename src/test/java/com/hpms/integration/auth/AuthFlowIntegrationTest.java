@@ -305,10 +305,10 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     @DisplayName("Refusals at the wrong route count towards the lock of the account")
-    void shouldLockAfterFiveRefusalsAtTheWrongRoute() throws Exception {
+    void shouldLockAfterTenRefusalsAtTheWrongRoute() throws Exception {
         UserAccount patient = createUser("patient_wrong_route_locked", "PATIENT", true);
 
-        for (int i = 1; i <= 4; i++) {
+        for (int i = 1; i <= 9; i++) {
             loginAt(STAFF_LOGIN, patient.getUsername(), SEED_PASSWORD).andExpect(status().isUnauthorized());
         }
         loginAt(STAFF_LOGIN, patient.getUsername(), SEED_PASSWORD)
@@ -320,11 +320,11 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("5 wrong passwords lock the account, even for the correct password")
-    void shouldLockAfterFiveFailures() throws Exception {
+    @DisplayName("10 wrong passwords lock a patient account, even for the correct password")
+    void shouldLockPatientAfterTenFailures() throws Exception {
         UserAccount user = createUser("patient_locked", "PATIENT", true);
 
-        for (int i = 1; i <= 4; i++) {
+        for (int i = 1; i <= 9; i++) {
             login(user.getUsername(), "Wrong@123").andExpect(status().isUnauthorized());
         }
         login(user.getUsername(), "Wrong@123")
@@ -341,11 +341,11 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("A staff account is locked on the 10th wrong password, not before")
-    void shouldLockStaffAfterTenFailures() throws Exception {
+    @DisplayName("A staff account is locked on the 5th wrong password, not before")
+    void shouldLockStaffAfterFiveFailures() throws Exception {
         UserAccount user = createUser("doctor_locked", "DOCTOR", true);
 
-        for (int i = 1; i <= 9; i++) {
+        for (int i = 1; i <= 4; i++) {
             login(user.getUsername(), "Wrong@123").andExpect(status().isUnauthorized());
         }
         login(user.getUsername(), "Wrong@123")

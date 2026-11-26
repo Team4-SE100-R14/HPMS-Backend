@@ -140,7 +140,7 @@ class AdminPatientAccountIntegrationTest extends AbstractIntegrationTest {
         String code = registeredPatient();
 
         // A patient who forgot the password has typically just failed several times
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 9; i++) {
             login(code, "Wrong@Pass999").andExpect(status().isUnauthorized());
         }
         login(code, "Wrong@Pass999").andExpect(status().isLocked()).andExpect(jsonPath("$.errorCode").value("AUTH_002"));
