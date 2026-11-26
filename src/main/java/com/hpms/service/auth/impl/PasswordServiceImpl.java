@@ -2,6 +2,7 @@ package com.hpms.service.auth.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.enums.LoginAudience;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
 import com.hpms.exception.SystemErrorCode;
@@ -54,7 +55,8 @@ public class PasswordServiceImpl implements PasswordService {
         }
 
         if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
-            boolean nowLocked = loginAttempts.recordFailure(userId);
+            boolean nowLocked = loginAttempts.recordFailure(userId,
+                    LoginAudience.ofRole(user.getRole()).maxFailedAttempts());
             audit.recordRefusal(userId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PASSWORD_CHANGE, userId,
                     AuditJson.object().put("reason", "CURRENT_PASSWORD_INCORRECT").build());
             log.warn("Wrong current password while changing the password of user ID: {}", userId);

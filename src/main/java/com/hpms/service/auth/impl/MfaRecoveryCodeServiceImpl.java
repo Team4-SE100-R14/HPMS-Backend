@@ -3,6 +3,7 @@ package com.hpms.service.auth.impl;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.AuthConstants;
 import com.hpms.dto.response.auth.RecoveryCodesResponse;
+import com.hpms.enums.LoginAudience;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
@@ -84,7 +85,7 @@ public class MfaRecoveryCodeServiceImpl implements MfaRecoveryCodeService {
         boolean passwordOk = passwordEncoder.matches(currentPassword, user.getPasswordHash());
         boolean secondFactorOk = usingTotp ? isValidTotp(user, totpCode) : isUnusedRecoveryCode(userId, recoveryCode);
         if (!passwordOk || !secondFactorOk) {
-            throw refuse(userId);
+            throw refuse(user);
         }
 
         // Atomic replacement: if anything below fails, the whole transaction rolls back and the old codes stay.
@@ -125,8 +126,10 @@ public class MfaRecoveryCodeServiceImpl implements MfaRecoveryCodeService {
     }
 
     /** Counts the failure, records the refusal (kept even though this transaction rolls back) and answers. */
-    private AppException refuse(String userId) {
-        boolean nowLocked = loginAttempts.recordFailure(userId);
+    private AppException refuse(UserAccount user) {
+        String userId = user.getUserId();
+        boolean nowLocked = loginAttempts.recordFailure(userId,
+                LoginAudience.ofRole(user.getRole()).maxFailedAttempts());
         audit.recordRefusal(userId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_RECOVERY_CODES, userId,
                 AuditJson.object()
                         .put("action", "regenerateRecoveryCodes")

@@ -7,6 +7,7 @@ import com.hpms.dto.response.auth.LoginResponse;
 import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.enums.LoginAudience;
 import com.hpms.enums.MfaStep;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
@@ -97,7 +98,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional(readOnly = true)
-    public LoginResponse login(LoginRequest request) {
+    public LoginResponse login(LoginAudience audience, LoginRequest request) {
         String identifier = request.identifier().trim();
         Optional<UserAccount> found = resolveAccount(identifier);
 
@@ -113,10 +114,15 @@ public class AuthServiceImpl implements AuthService {
         boolean passwordMatches = passwordEncoder.matches(request.password(), hashToCheck);
 
         if (found.isEmpty() || !passwordMatches) {
-            throw failedPassword(attemptKey, found.orElse(null));
+            throw failedPassword(attemptKey, found.orElse(null), audience);
         }
 
         UserAccount user = found.get();
+        // the password is right but the account belongs to the other group: refused as a wrong password is, before
+        // anything else about the account (such as it being disabled) is told
+        if (!audience.accepts(user.getRole())) {
+            throw failedPassword(attemptKey, user, audience);
+        }
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             audit.record(user.getUserId(), AuditConstants.ACTION_LOGIN,
                     AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_FAILURE);
@@ -150,8 +156,14 @@ public class AuthServiceImpl implements AuthService {
         return patientRepository.findAccountByPatientId(identifier);
     }
 
-    private AppException failedPassword(String attemptKey, UserAccount user) {
-        boolean nowLocked = loginAttempts.recordFailure(attemptKey);
+    /**
+     * Counts a failure. The number that locks follows the group of the account, never the route it was tried at, so
+     * a patient's account cannot be given the larger allowance by trying it at the staff route; for an identifier
+     * with no account the route is all there is to go by.
+     */
+    private AppException failedPassword(String attemptKey, UserAccount user, LoginAudience routeAudience) {
+        LoginAudience group = user != null ? LoginAudience.ofRole(user.getRole()) : routeAudience;
+        boolean nowLocked = loginAttempts.recordFailure(attemptKey, group.maxFailedAttempts());
         if (user != null) {
             audit.record(user.getUserId(), AuditConstants.ACTION_LOGIN,
                     AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_FAILURE);

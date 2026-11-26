@@ -9,8 +9,10 @@ import java.time.Clock;
 import java.util.Locale;
 
 /**
- * Brute-force guard for password login: {@value AuthConstants#MAX_FAILED_LOGIN_ATTEMPTS} consecutive failures
- * lock the key for {@code AuthConstants.LOCK_DURATION}.
+ * Brute-force guard for password login: a number of consecutive failures lock the key for
+ * {@link AuthConstants#LOCK_DURATION}. The number depends on the group of the account
+ * ({@link AuthConstants#MAX_FAILED_LOGIN_ATTEMPTS_PATIENT} for a patient,
+ * {@link AuthConstants#MAX_FAILED_LOGIN_ATTEMPTS_STAFF} for the staff) and is given by the caller.
  *
  * <p>This class keeps the rules that do not depend on where the counters live (key normalisation) and
  * delegates the counting to a {@link LoginAttemptStore}: Redis by default, so locks survive restarts and apply
@@ -39,10 +41,11 @@ public class LoginAttemptTracker {
     /**
      * Records a failed attempt.
      *
+     * @param maxFailures how many consecutive failures lock the account of this group
      * @return {@code true} if this failure caused the account to become locked
      */
-    public boolean recordFailure(String username) {
-        return store.recordFailure(key(username));
+    public boolean recordFailure(String username, int maxFailures) {
+        return store.recordFailure(key(username), maxFailures);
     }
 
     public void reset(String username) {

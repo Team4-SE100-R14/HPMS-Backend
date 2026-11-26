@@ -54,7 +54,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         // 1. Public endpoints
                         .requestMatchers(
-                                "/api/v1/auth/login",
+                                "/api/v1/auth/staff/login",
+                                "/api/v1/auth/patient/login",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/public/**",
                                 "/actuator/**",

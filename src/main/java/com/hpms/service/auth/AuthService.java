@@ -1,6 +1,7 @@
 package com.hpms.service.auth;
 
 import com.hpms.dto.request.auth.LoginRequest;
+import com.hpms.enums.LoginAudience;
 import com.hpms.dto.response.auth.LoginResponse;
 import com.hpms.dto.response.auth.MfaSetupResponse;
 
@@ -14,7 +15,14 @@ import com.hpms.dto.response.auth.MfaSetupResponse;
 public interface AuthService {
 
     /** Step 1: checks lockout, status and password; never issues a working session. */
-    LoginResponse login(LoginRequest request);
+    /**
+     * Step 1: checks the password and returns a short-lived token for the second factor.
+     *
+     * @param audience the group whose route the request came in at. An account of the other group is refused exactly
+     *                 as a wrong password is (same error, counted as a failed attempt), so nobody can tell from the
+     *                 answer which group an account is in
+     */
+    LoginResponse login(LoginAudience audience, LoginRequest request);
 
     /** Step 2a (first login): generates a TOTP secret, held temporarily until confirmed. */
     MfaSetupResponse beginMfaSetup(String userId, String sessionId);

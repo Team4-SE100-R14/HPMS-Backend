@@ -4,6 +4,7 @@ import com.hpms.config.AuthProperties;
 import com.hpms.dto.request.auth.LoginRequest;
 import com.hpms.dto.response.auth.AuthTokenResponse;
 import com.hpms.dto.response.auth.LoginResponse;
+import com.hpms.enums.LoginAudience;
 import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.enums.MfaStep;
 import com.hpms.enums.Role;
@@ -65,42 +66,66 @@ class AuthControllerTest {
     // Login
     // ------------------------------------------------------------------
 
-    @Test
-    @DisplayName("Login should need no token, accept either name for the identifier and forbid caching")
-    void login() throws Exception {
-        when(authService.login(any(LoginRequest.class))).thenReturn(new LoginResponse(MfaStep.MFA_VERIFY, "mfa.jwt", 600));
+    private static final String STAFF_LOGIN = BASE + "/staff/login";
+    private static final String PATIENT_LOGIN = BASE + "/patient/login";
 
-        for (String body : new String[] {"{\"identifier\":\"NV-26-0001\",\"password\":\"x\"}",
-                "{\"username\":\"NV-26-0001\",\"password\":\"x\"}"}) {
-            mockMvc.perform(post(BASE + "/login").contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isOk())
-                    .andExpect(header().string("Cache-Control", "no-store"))
-                    .andExpect(jsonPath("$.data.nextStep").value("MFA_VERIFY"))
-                    .andExpect(jsonPath("$.data.mfaToken").value("mfa.jwt"));
+    @Test
+    @DisplayName("Each login route needs no token, accepts either name for the identifier, forbids caching, "
+            + "and hands the service the group of its route")
+    void login() throws Exception {
+        when(authService.login(any(LoginAudience.class), any(LoginRequest.class)))
+                .thenReturn(new LoginResponse(MfaStep.MFA_VERIFY, "mfa.jwt", 600));
+
+        for (String route : new String[] {STAFF_LOGIN, PATIENT_LOGIN}) {
+            for (String body : new String[] {"{\"identifier\":\"NV-26-0001\",\"password\":\"x\"}",
+                    "{\"username\":\"NV-26-0001\",\"password\":\"x\"}"}) {
+                mockMvc.perform(post(route).contentType(MediaType.APPLICATION_JSON).content(body))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(jsonPath("$.data.nextStep").value("MFA_VERIFY"))
+                        .andExpect(jsonPath("$.data.mfaToken").value("mfa.jwt"));
+            }
         }
-        verify(authService, org.mockito.Mockito.times(2)).login(new LoginRequest("NV-26-0001", "x"));
+        verify(authService, org.mockito.Mockito.times(2))
+                .login(LoginAudience.STAFF, new LoginRequest("NV-26-0001", "x"));
+        verify(authService, org.mockito.Mockito.times(2))
+                .login(LoginAudience.PATIENT, new LoginRequest("NV-26-0001", "x"));
     }
 
     @Test
-    @DisplayName("Login with missing or oversized credentials should be a 400")
+    @DisplayName("Login with missing or oversized credentials should be a 400 at either route")
     void loginValidation() throws Exception {
-        for (String body : new String[] {"{}", "{\"identifier\":\"\",\"password\":\"x\"}",
-                "{\"identifier\":\"a\"}", "{\"identifier\":\"" + "a".repeat(51) + "\",\"password\":\"x\"}"}) {
-            mockMvc.perform(post(BASE + "/login").contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isBadRequest());
+        for (String route : new String[] {STAFF_LOGIN, PATIENT_LOGIN}) {
+            for (String body : new String[] {"{}", "{\"identifier\":\"\",\"password\":\"x\"}",
+                    "{\"identifier\":\"a\"}", "{\"identifier\":\"" + "a".repeat(51) + "\",\"password\":\"x\"}"}) {
+                mockMvc.perform(post(route).contentType(MediaType.APPLICATION_JSON).content(body))
+                        .andExpect(status().isBadRequest());
+            }
         }
         verifyNoInteractions(authService);
     }
 
     @Test
-    @DisplayName("Invalid credentials from the service should be a 401 with the auth error code")
+    @DisplayName("Invalid credentials from the service should be a 401 with the auth error code at either route")
     void loginRefused() throws Exception {
-        when(authService.login(any())).thenThrow(new AppException(AuthErrorCode.INVALID_CREDENTIALS));
+        when(authService.login(any(), any())).thenThrow(new AppException(AuthErrorCode.INVALID_CREDENTIALS));
 
+        for (String route : new String[] {STAFF_LOGIN, PATIENT_LOGIN}) {
+            mockMvc.perform(post(route).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"identifier\":\"a\",\"password\":\"b\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.errorCode").value("AUTH_001"));
+        }
+    }
+
+    @Test
+    @DisplayName("The one login route of before is gone: it is no longer public and never reaches the service")
+    void oldLoginRouteIsGone() throws Exception {
         mockMvc.perform(post(BASE + "/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"identifier\":\"a\",\"password\":\"b\"}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.errorCode").value("AUTH_001"));
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(authService);
     }
 
     // ------------------------------------------------------------------

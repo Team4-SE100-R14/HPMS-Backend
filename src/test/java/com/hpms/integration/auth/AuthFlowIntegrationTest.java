@@ -195,11 +195,11 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                 .address("2 Test Street").emergencyContactName("Test Contact")
                 .emergencyContactPhone("0900000002").user(patientUser).build());
 
-        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/auth/staff/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"identifier\":\"" + staffCode + "\",\"password\":\"" + SEED_PASSWORD + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nextStep").value("MFA_SETUP"));
-        login(patientCode, SEED_PASSWORD)
+        loginAt(PATIENT_LOGIN, patientCode, SEED_PASSWORD)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nextStep").value("MFA_SETUP"));
     }
@@ -276,11 +276,55 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("5 wrong passwords lock the account, even for the correct password")
-    void shouldLockAfterFiveFailures() throws Exception {
+    @DisplayName("An account of the other group is refused at a route as a wrong password is, and no token is given")
+    void shouldRefuseTheOtherGroupAsAWrongPassword() throws Exception {
+        UserAccount patient = createUser("patient_wrong_route", "PATIENT", true);
+        UserAccount doctor = createUser("doctor_wrong_route", "DOCTOR", true);
+
+        String wrongPassword = loginAt(STAFF_LOGIN, doctor.getUsername(), "Wrong@123")
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+        String patientAtStaffRoute = loginAt(STAFF_LOGIN, patient.getUsername(), SEED_PASSWORD)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_001"))
+                .andExpect(jsonPath("$.data.mfaToken").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String staffAtPatientRoute = loginAt(PATIENT_LOGIN, doctor.getUsername(), SEED_PASSWORD)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_001"))
+                .andExpect(jsonPath("$.data.mfaToken").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat((String) JsonPath.read(patientAtStaffRoute, "$.message"))
+                .isEqualTo(JsonPath.read(wrongPassword, "$.message"))
+                .isEqualTo(JsonPath.read(staffAtPatientRoute, "$.message"));
+        // each group still logs in at its own route
+        loginAt(PATIENT_LOGIN, patient.getUsername(), SEED_PASSWORD).andExpect(status().isOk());
+        loginAt(STAFF_LOGIN, doctor.getUsername(), SEED_PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Refusals at the wrong route count towards the lock of the account")
+    void shouldLockAfterTenRefusalsAtTheWrongRoute() throws Exception {
+        UserAccount patient = createUser("patient_wrong_route_locked", "PATIENT", true);
+
+        for (int i = 1; i <= 9; i++) {
+            loginAt(STAFF_LOGIN, patient.getUsername(), SEED_PASSWORD).andExpect(status().isUnauthorized());
+        }
+        loginAt(STAFF_LOGIN, patient.getUsername(), SEED_PASSWORD)
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_002"));
+        loginAt(PATIENT_LOGIN, patient.getUsername(), SEED_PASSWORD)
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_002"));
+    }
+
+    @Test
+    @DisplayName("10 wrong passwords lock a patient account, even for the correct password")
+    void shouldLockPatientAfterTenFailures() throws Exception {
         UserAccount user = createUser("patient_locked", "PATIENT", true);
 
-        for (int i = 1; i <= 4; i++) {
+        for (int i = 1; i <= 9; i++) {
             login(user.getUsername(), "Wrong@123").andExpect(status().isUnauthorized());
         }
         login(user.getUsername(), "Wrong@123")
@@ -294,6 +338,22 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
             assertThat(entry.getActionType()).isEqualTo("AUTO_LOCK");
             assertThat(entry.getTargetId()).isEqualTo(user.getUserId());
         });
+    }
+
+    @Test
+    @DisplayName("A staff account is locked on the 5th wrong password, not before")
+    void shouldLockStaffAfterFiveFailures() throws Exception {
+        UserAccount user = createUser("doctor_locked", "DOCTOR", true);
+
+        for (int i = 1; i <= 4; i++) {
+            login(user.getUsername(), "Wrong@123").andExpect(status().isUnauthorized());
+        }
+        login(user.getUsername(), "Wrong@123")
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_002"));
+        login(user.getUsername(), SEED_PASSWORD)
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_002"));
     }
 
     @Test
@@ -367,7 +427,7 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("Invalid payloads are rejected with 400 validation errors")
     void shouldValidatePayloads() throws Exception {
-        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/auth/staff/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"doctor_john\",\"password\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("SYS_002"));
@@ -600,10 +660,20 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     // Helpers
     // ------------------------------------------------------------------
 
+    private static final String STAFF_LOGIN = "/api/v1/auth/staff/login";
+    private static final String PATIENT_LOGIN = "/api/v1/auth/patient/login";
+
+    /** Logs in at the route of the group the account belongs to (the staff route for an account that is unknown). */
     private ResultActions login(String username, String password) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/login")
+        boolean patient = userRepository.findByUsername(username)
+                .map(account -> "PATIENT".equals(account.getRole())).orElse(false);
+        return loginAt(patient ? PATIENT_LOGIN : STAFF_LOGIN, username, password);
+    }
+
+    private ResultActions loginAt(String route, String identifier, String password) throws Exception {
+        return mockMvc.perform(post(route)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
+                .content("{\"username\":\"" + identifier + "\",\"password\":\"" + password + "\"}"));
     }
 
     private ResultActions verifyCode(String mfaToken, String code) throws Exception {

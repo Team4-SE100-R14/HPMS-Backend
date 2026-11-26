@@ -67,11 +67,11 @@ public class RedisLoginAttemptStore implements LoginAttemptStore {
     }
 
     @Override
-    public boolean recordFailure(String key) {
+    public boolean recordFailure(String key, int maxFailures) {
         try {
             Long locked = redis.execute(RECORD_FAILURE,
                     List.of(RedisKeys.LOGIN_FAILURES + key, RedisKeys.LOGIN_LOCK + key),
-                    String.valueOf(AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS),
+                    String.valueOf(maxFailures),
                     String.valueOf(AuthConstants.LOCK_DURATION.toMillis()));
             return locked != null && locked == 1L;
         } catch (RuntimeException e) {

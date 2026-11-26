@@ -216,7 +216,7 @@ class MfaRecoveryCodeServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should lock on the 5th failure, share the budget with login, and refuse even correct proofs after")
+    @DisplayName("Should lock a staff account on the 5th failure, share the budget with login, and refuse even correct proofs after")
     void locksAfterFiveFailures() {
         for (int i = 1; i <= 4; i++) {
             assertRefusedWith(() -> service.regenerate(USER_ID, "Wrong@123", "000000", null), "AUTH_001");
