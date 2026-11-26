@@ -7,6 +7,7 @@ import com.hpms.dto.response.auth.LoginResponse;
 import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
+import com.hpms.enums.LoginAudience;
 import com.hpms.enums.MfaStep;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
@@ -97,7 +98,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional(readOnly = true)
-    public LoginResponse login(LoginRequest request) {
+    public LoginResponse login(LoginAudience audience, LoginRequest request) {
         String identifier = request.identifier().trim();
         Optional<UserAccount> found = resolveAccount(identifier);
 
@@ -117,6 +118,11 @@ public class AuthServiceImpl implements AuthService {
         }
 
         UserAccount user = found.get();
+        // the password is right but the account belongs to the other group: refused as a wrong password is, before
+        // anything else about the account (such as it being disabled) is told
+        if (!audience.accepts(user.getRole())) {
+            throw failedPassword(attemptKey, user);
+        }
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             audit.record(user.getUserId(), AuditConstants.ACTION_LOGIN,
                     AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_FAILURE);

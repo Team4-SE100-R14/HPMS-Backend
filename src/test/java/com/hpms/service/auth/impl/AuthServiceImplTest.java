@@ -3,6 +3,7 @@ package com.hpms.service.auth.impl;
 import com.hpms.constant.AuditConstants;
 import com.hpms.dto.request.auth.LoginRequest;
 import com.hpms.dto.response.auth.LoginResponse;
+import com.hpms.enums.LoginAudience;
 import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.Session;
@@ -105,6 +106,129 @@ class AuthServiceImplTest {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
     }
 
+    // ---------------- the route of each group ----------------
+
+    private UserAccount patientAccount(boolean active) {
+        UserAccount patient = UserAccount.builder().userId("usr_patient").username("BN-26-0001")
+                .passwordHash("stored-hash").role("PATIENT").isActive(active).build();
+        when(userRepository.findByUsername("BN-26-0001")).thenReturn(Optional.of(patient));
+        return patient;
+    }
+
+    private void assertInvalidCredentials(Runnable login) {
+        assertThatThrownBy(login::run).isInstanceOfSatisfying(AppException.class,
+                ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
+    }
+
+    @Test
+    @DisplayName("A patient logs in at the patient route and a member of the staff at the staff route")
+    void eachGroupLogsInAtItsOwnRoute() {
+        patientAccount(true);
+
+        assertThat(service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "Password@123")).mfaToken())
+                .isEqualTo("mfa-token");
+        assertThat(service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123")).mfaToken())
+                .isEqualTo("mfa-token");
+    }
+
+    @Test
+    @DisplayName("A patient's account at the staff route, and a staff account at the patient route, is refused as a "
+            + "wrong password is, and no token is issued")
+    void accountOfTheOtherGroupIsRefusedAsAWrongPassword() {
+        patientAccount(true);
+
+        assertInvalidCredentials(
+                () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
+        assertInvalidCredentials(
+                () -> service.login(LoginAudience.PATIENT, new LoginRequest(USERNAME, "Password@123")));
+
+        verify(jwtTokenService, never()).issueMfaPendingToken(anyString(), anyString());
+        verify(audit).record("usr_patient", AuditConstants.ACTION_LOGIN, AuditConstants.ENTITY_PASSWORD,
+                AuditConstants.OUTCOME_FAILURE);
+        verify(audit).record(USER_ID, AuditConstants.ACTION_LOGIN, AuditConstants.ENTITY_PASSWORD,
+                AuditConstants.OUTCOME_FAILURE);
+    }
+
+    @Test
+    @DisplayName("The answer for an account of the other group is the same as for a wrong password and for an unknown "
+            + "account")
+    void sameAnswerForEveryRefusal() {
+        patientAccount(true);
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
+
+        String wrongGroup = refusalMessage(() ->
+                service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
+        String wrongPassword = refusalMessage(() ->
+                service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")));
+        String unknown = refusalMessage(() ->
+                service.login(LoginAudience.STAFF, new LoginRequest("ghost", "Password@123")));
+
+        assertThat(wrongGroup).isEqualTo(wrongPassword).isEqualTo(unknown);
+    }
+
+    private static String refusalMessage(Runnable login) {
+        try {
+            login.run();
+        } catch (AppException e) {
+            return e.getCode() + ":" + e.getMessage();
+        }
+        throw new AssertionError("the login was not refused");
+    }
+
+    @Test
+    @DisplayName("Refusals for the wrong group count as failed attempts: the account is locked after five, "
+            + "whatever route it is tried at")
+    void wrongGroupCountsTowardsTheLock() {
+        patientAccount(true);
+
+        for (int i = 1; i <= 4; i++) {
+            assertInvalidCredentials(
+                    () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
+        }
+        assertThatThrownBy(
+                () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+
+        // locked, so even the right route with the right password is refused
+        assertThatThrownBy(
+                () -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "Password@123")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+    }
+
+    @Test
+    @DisplayName("Failed attempts at the two routes are counted together, for one account")
+    void attemptsAtBothRoutesAreCountedTogether() {
+        patientAccount(true);
+        for (int i = 1; i <= 3; i++) {
+            assertInvalidCredentials(
+                    () -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")));
+        }
+        assertInvalidCredentials(
+                () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
+
+        // the fifth failure of the account, counted across both routes
+        assertThatThrownBy(
+                () -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "wrong")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
+    }
+
+    @Test
+    @DisplayName("A disabled account at the wrong route is a wrong password, not 'disabled', which would tell more "
+            + "than the route allows")
+    void disabledAccountAtTheWrongRoute() {
+        patientAccount(false);
+
+        assertInvalidCredentials(
+                () -> service.login(LoginAudience.STAFF, new LoginRequest("BN-26-0001", "Password@123")));
+        assertThatThrownBy(
+                () -> service.login(LoginAudience.PATIENT, new LoginRequest("BN-26-0001", "Password@123")))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_DISABLED.code()));
+    }
+
     // ---------------- password step ----------------
 
     @Test
@@ -112,7 +236,7 @@ class AuthServiceImplTest {
     void shouldRejectUnknownUsernameGenerically() {
         when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.login(new LoginRequest("ghost", "Password@123")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest("ghost", "Password@123")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
 
@@ -123,18 +247,18 @@ class AuthServiceImplTest {
     @DisplayName("Should lock on the 5th wrong password and refuse even the correct password afterwards")
     void shouldLockAfterFiveWrongPasswords() {
         for (int i = 1; i <= 4; i++) {
-            assertThatThrownBy(() -> service.login(new LoginRequest(USERNAME, "wrong")))
+            assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
                     .isInstanceOfSatisfying(AppException.class,
                             ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
         }
-        assertThatThrownBy(() -> service.login(new LoginRequest(USERNAME, "wrong")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "wrong")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
 
         verify(audit).record(USER_ID, AuditConstants.ACTION_AUTO_LOCK,
                 AuditConstants.ENTITY_PASSWORD, AuditConstants.OUTCOME_SUCCESS);
 
-        assertThatThrownBy(() -> service.login(new LoginRequest(USERNAME, "Password@123")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
     }
@@ -144,7 +268,7 @@ class AuthServiceImplTest {
     void shouldRejectDisabledAccount() {
         user.setIsActive(false);
 
-        assertThatThrownBy(() -> service.login(new LoginRequest(USERNAME, "Password@123")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_DISABLED.code()));
     }
@@ -152,7 +276,7 @@ class AuthServiceImplTest {
     @Test
     @DisplayName("Should send an unenrolled account to MFA setup without creating a session")
     void shouldRouteUnenrolledAccountToSetup() {
-        LoginResponse response = service.login(new LoginRequest(USERNAME, "Password@123"));
+        LoginResponse response = service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123"));
 
         assertThat(response.nextStep()).isEqualTo(MfaStep.MFA_SETUP);
         assertThat(response.mfaToken()).isEqualTo("mfa-token");
@@ -166,7 +290,7 @@ class AuthServiceImplTest {
     void shouldRouteEnrolledAccountToVerify() {
         enroll("JBSWY3DPEHPK3PXP");
 
-        LoginResponse response = service.login(new LoginRequest(USERNAME, "Password@123"));
+        LoginResponse response = service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123"));
 
         assertThat(response.nextStep()).isEqualTo(MfaStep.MFA_VERIFY);
     }
@@ -176,7 +300,7 @@ class AuthServiceImplTest {
     void shouldLoginWithStaffCode() {
         when(medicalStaffRepository.findAccountByStaffId("stf_doctor_001")).thenReturn(Optional.of(user));
 
-        LoginResponse response = service.login(new LoginRequest("stf_doctor_001", "Password@123"));
+        LoginResponse response = service.login(LoginAudience.STAFF, new LoginRequest("stf_doctor_001", "Password@123"));
 
         assertThat(response.nextStep()).isEqualTo(MfaStep.MFA_SETUP);
         verify(jwtTokenService).issueMfaPendingToken(eq(USER_ID), anyString());
@@ -187,7 +311,7 @@ class AuthServiceImplTest {
     void shouldLoginWithPatientCode() {
         when(patientRepository.findAccountByPatientId("pat_001")).thenReturn(Optional.of(user));
 
-        LoginResponse response = service.login(new LoginRequest("pat_001", "Password@123"));
+        LoginResponse response = service.login(LoginAudience.STAFF, new LoginRequest("pat_001", "Password@123"));
 
         assertThat(response.nextStep()).isEqualTo(MfaStep.MFA_SETUP);
     }
@@ -195,7 +319,7 @@ class AuthServiceImplTest {
     @Test
     @DisplayName("Should prefer the username over staff and patient codes")
     void shouldPreferUsernameLookup() {
-        service.login(new LoginRequest(USERNAME, "Password@123"));
+        service.login(LoginAudience.STAFF, new LoginRequest(USERNAME, "Password@123"));
 
         verify(medicalStaffRepository, never()).findAccountByStaffId(anyString());
         verify(patientRepository, never()).findAccountByPatientId(anyString());
@@ -209,14 +333,14 @@ class AuthServiceImplTest {
         String[] identifiers = {USERNAME, "stf_doctor_001", "pat_001", USERNAME};
 
         for (String identifier : identifiers) {
-            assertThatThrownBy(() -> service.login(new LoginRequest(identifier, "wrong")))
+            assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest(identifier, "wrong")))
                     .isInstanceOfSatisfying(AppException.class,
                             ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS.code()));
         }
-        assertThatThrownBy(() -> service.login(new LoginRequest("stf_doctor_001", "wrong")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest("stf_doctor_001", "wrong")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
-        assertThatThrownBy(() -> service.login(new LoginRequest("pat_001", "Password@123")))
+        assertThatThrownBy(() -> service.login(LoginAudience.STAFF, new LoginRequest("pat_001", "Password@123")))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.ACCOUNT_LOCKED.code()));
     }
@@ -425,9 +549,10 @@ class AuthServiceImplTest {
         return secret;
     }
 
-    /** Runs the password step and returns the id of the MFA-pending session it created. */
+    /** Runs the password step at the route of the account's group and returns the id of the MFA-pending session. */
     private String startSession() {
-        service.login(new LoginRequest(USERNAME, "Password@123"));
+        LoginAudience audience = "PATIENT".equals(user.getRole()) ? LoginAudience.PATIENT : LoginAudience.STAFF;
+        service.login(audience, new LoginRequest(USERNAME, "Password@123"));
         ArgumentCaptor<String> sessionId = ArgumentCaptor.forClass(String.class);
         verify(jwtTokenService, org.mockito.Mockito.atLeastOnce())
                 .issueMfaPendingToken(eq(USER_ID), sessionId.capture());

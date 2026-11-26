@@ -74,7 +74,7 @@ class PatientRegistrationIntegrationTest extends AbstractIntegrationTest {
                 });
 
         // The new login works: the patient code is the username, and MFA enrolment comes next
-        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/auth/patient/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + record.code() + "\",\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nextStep").value("MFA_SETUP"));

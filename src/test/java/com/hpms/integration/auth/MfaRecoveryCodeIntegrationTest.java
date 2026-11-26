@@ -213,7 +213,7 @@ class MfaRecoveryCodeIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String pendingToken(String username) throws Exception {
-        String response = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        String response = mockMvc.perform(post("/api/v1/auth/staff/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(response, "$.data.mfaToken");

@@ -9,6 +9,7 @@ import com.hpms.dto.request.auth.MfaCodeRequest;
 import com.hpms.dto.request.auth.RecoveryCodeRequest;
 import com.hpms.dto.response.auth.AuthTokenResponse;
 import com.hpms.dto.response.auth.LoginResponse;
+import com.hpms.enums.LoginAudience;
 import com.hpms.dto.response.auth.MfaSetupResponse;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.service.auth.AuthService;
@@ -51,9 +52,20 @@ public class AuthController {
         this.authProperties = authProperties;
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<BaseResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
-        LoginResponse response = authService.login(request);
+    /** Login of the staff of the hospital; a patient's account is refused here as a wrong password is. */
+    @PostMapping("/staff/login")
+    public ResponseEntity<BaseResponse<LoginResponse>> staffLogin(@Valid @RequestBody LoginRequest request) {
+        return login(LoginAudience.STAFF, request);
+    }
+
+    /** Login of the patients of the web portal; a staff account is refused here as a wrong password is. */
+    @PostMapping("/patient/login")
+    public ResponseEntity<BaseResponse<LoginResponse>> patientLogin(@Valid @RequestBody LoginRequest request) {
+        return login(LoginAudience.PATIENT, request);
+    }
+
+    private ResponseEntity<BaseResponse<LoginResponse>> login(LoginAudience audience, LoginRequest request) {
+        LoginResponse response = authService.login(audience, request);
         return noStore().body(BaseResponse.ok("Xác thực mật khẩu thành công", response));
     }
 
