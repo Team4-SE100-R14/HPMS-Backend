@@ -12,6 +12,8 @@ src/main/resources/db/seed/
 ├── 01_seed_departments.sql     # Baseline hospital departments (5 representative departments from SRS)
 ├── 02_seed_role_accounts.sql   # Pre-configured user accounts & domain profiles for each role
 ├── 03_seed_paraclinical_services.sql # Paraclinical service catalog (3 laboratory, 3 imaging)
+├── 04_seed_icd10_diagnoses.sql # ICD-10 diagnostic catalog (500 three-character categories)
+├── 05_seed_inpatient_demo.sql # Three inpatient admissions of the demo patient (2 discharged, 1 in treatment)
 └── README.md                   # Seed documentation & credentials reference
 ```
 
@@ -57,6 +59,12 @@ docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/se
 
 # 2. Seed role accounts and staff/patient records
 docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/seed/02_seed_role_accounts.sql
+
+# 3. Seed the ICD-10 diagnostic catalog (safe to run more than once)
+docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/seed/04_seed_icd10_diagnoses.sql
+
+# 4. Seed demo inpatient admissions for the patient portal (run after 01, 02 and 04; safe to run more than once)
+docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/seed/05_seed_inpatient_demo.sql
 ```
 
 ### 2. Using Local PostgreSQL Client (`psql`)
