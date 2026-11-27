@@ -11,7 +11,10 @@ public final class AuthConstants {
     }
 
     // Password login lockout
-    public static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
+    /** Consecutive failures that lock the account of a patient. */
+    public static final int MAX_FAILED_LOGIN_ATTEMPTS_PATIENT = 10;
+    /** Consecutive failures that lock the account of a member of the staff. */
+    public static final int MAX_FAILED_LOGIN_ATTEMPTS_STAFF = 5;
     public static final Duration LOCK_DURATION = Duration.ofMinutes(15);
 
     // MFA step

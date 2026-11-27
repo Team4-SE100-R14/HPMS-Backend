@@ -93,7 +93,7 @@ class PasswordServiceImplTest {
     }
 
     @Test
-    @DisplayName("Repeated wrong current passwords should lock the account, and a locked account is not even checked")
+    @DisplayName("Five wrong current passwords should lock a staff account, and a locked account is not even checked")
     void repeatedFailuresLock() {
         for (int i = 0; i < 4; i++) {
             assertCode(() -> service.changePassword("usr_1", "Wrong@Pass999", NEW), "AUTH_012");

@@ -32,9 +32,12 @@ public final class AuditConstants {
     public static final String ENTITY_PATIENT_ACCOUNT = "patient_account";
     public static final String ENTITY_PATIENT = "patient";
     public static final String ENTITY_PATIENT_SEARCH = "patient.search";
+    /** What a patient reads of their own record through the portal. */
+    public static final String ENTITY_PATIENT_PORTAL = "patient.portal";
 
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
+    public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
 
     // data_entity: vital signs

@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ParaclinicalOrderDetailRepository extends JpaRepository<ParaclinicalOrderDetail, String> {
 
@@ -34,4 +35,33 @@ public interface ParaclinicalOrderDetailRepository extends JpaRepository<Paracli
     /** Just the statuses of an order's service lines, to work out the status of the order. */
     @Query("select d.detailStatus from ParaclinicalOrderDetail d where d.order.orderId = :orderId")
     List<String> findStatusesByOrderId(@Param("orderId") String orderId);
+
+    /** The service lines of all orders of an encounter in the given status, in the order they were completed. */
+    @Query("select d from ParaclinicalOrderDetail d join fetch d.service "
+            + "where d.order.encounter.encounterId = :encounterId and d.detailStatus = :status "
+            + "order by d.completedTime, d.detailId")
+    List<ParaclinicalOrderDetail> findResultsByEncounterIdAndStatus(@Param("encounterId") String encounterId,
+                                                             @Param("status") String status);
+
+    /**
+     * The service lines the patient may see: in the given status and in an order the doctor has confirmed, the most
+     * recently completed first, each with its order, its visit and the number of files attached.
+     */
+    @Query(value = "select new com.hpms.repository.paraclinical.PatientResultRow(d.detailId, o.orderId, "
+            + "s.serviceName, d.serviceType, d.completedTime, e.encounterId, "
+            + "(select count(a) from MediaAttachment a where a.orderDetail = d)) "
+            + "from ParaclinicalOrderDetail d join d.order o join o.encounter e join d.service s "
+            + "where e.patient.patientId = :patientId and d.detailStatus = :status and o.acknowledgedAt is not null "
+            + "order by d.completedTime desc, d.detailId",
+            countQuery = "select count(d) from ParaclinicalOrderDetail d join d.order o join o.encounter e "
+                    + "where e.patient.patientId = :patientId and d.detailStatus = :status "
+                    + "and o.acknowledgedAt is not null")
+    Page<PatientResultRow> findPublishedByPatient(@Param("patientId") String patientId,
+                                                  @Param("status") String status, Pageable pageable);
+
+    /** One service line with its catalog entry, its order, the doctor who ordered it and the visit's patient. */
+    @Query("select d from ParaclinicalOrderDetail d join fetch d.service join fetch d.order o "
+            + "join fetch o.encounter e join fetch e.patient left join fetch o.orderedBy "
+            + "where d.detailId = :detailId")
+    Optional<ParaclinicalOrderDetail> findWithOrderAndPatientById(@Param("detailId") String detailId);
 }

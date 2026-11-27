@@ -1,17 +1,16 @@
 package com.hpms.enums;
 
 /**
- * Lifecycle of an inpatient record ({@code inpatient_record.status}). The SRS names the states KhoiTao, DangDieuTri
- * and DaXuatVien; the database stores these English names.
+ * Progress of an inpatient admission. The enum name is the value stored in {@code inpatient_record.status}.
+ *
+ * <pre>INITIALIZED (KhoiTao) -> UNDER_TREATMENT (DangDieuTri) -> DISCHARGED (DaXuatVien)</pre>
  */
 public enum InpatientStatus {
-    /** KhoiTao: opened, no bed yet. */
     INITIALIZED,
-    /** DangDieuTri: admitted to a bed; vital signs may be charted. */
     UNDER_TREATMENT,
-    /** DaXuatVien: discharged, the record is read-only. */
     DISCHARGED;
 
+    /** @return {@code true} when {@code value} is exactly the name of this status */
     public boolean is(String value) {
         return name().equals(value);
     }

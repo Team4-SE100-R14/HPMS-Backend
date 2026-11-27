@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 25;
+    private static final int MIGRATION_COUNT = 27;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -197,7 +197,7 @@ class DatabaseMigrationTest {
             assertThat(policy.getInt(1)).isEqualTo(15);
 
             for (String seed : new String[] {"01_seed_departments.sql", "02_seed_role_accounts.sql",
-                    "04_seed_inpatient_fixtures.sql"}) {
+                    "06_seed_inpatient_fixtures.sql"}) {
                 stmt.execute(new String(getClass().getResourceAsStream("/db/seed/" + seed).readAllBytes(),
                         StandardCharsets.UTF_8));
             }

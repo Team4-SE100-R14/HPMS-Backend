@@ -21,6 +21,10 @@ public final class RedisKeys {
     public static final String MFA_SESSION = ROOT + "mfa-session:";
     /** Sessions whose access tokens must no longer be accepted. */
     public static final String REVOKED_SESSION = ROOT + "revoked-session:";
+    /** Last events of each reception queue, kept so that a screen that reconnects can be sent what it missed. */
+    public static final String QUEUE_EVENTS = ROOT + "queue-events:";
+    /** Source of the id of every queue event. */
+    public static final String QUEUE_EVENT_SEQUENCE = ROOT + "queue-event-seq";
     /** Display-masked patient detail cached by the front-desk lookup (cache-aside). */
     public static final String PATIENT_DETAIL = ROOT + "patient-detail:";
     /** Cooldown of an alert per inpatient, parameter and level (UC-REC-05.4.a). */

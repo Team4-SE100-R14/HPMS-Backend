@@ -39,13 +39,13 @@ public class InMemoryLoginAttemptStore implements LoginAttemptStore {
     }
 
     @Override
-    public boolean recordFailure(String key) {
+    public boolean recordFailure(String key, int maxFailures) {
         Instant now = clock.instant();
         purgeIfLarge(now);
         boolean[] locked = {false};
         states.compute(key, (k, current) -> {
             int failures = (current == null || now.isAfter(current.expiresAt())) ? 1 : current.failures() + 1;
-            if (failures >= AuthConstants.MAX_FAILED_LOGIN_ATTEMPTS) {
+            if (failures >= maxFailures) {
                 locked[0] = true;
                 Instant until = now.plus(AuthConstants.LOCK_DURATION);
                 return new State(failures, until, until);

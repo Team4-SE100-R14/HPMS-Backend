@@ -1,5 +1,5 @@
 -- ==============================================================================
--- HPMS Seed Data: 04_seed_inpatient_fixtures.sql
+-- HPMS Seed Data: 06_seed_inpatient_fixtures.sql
 -- Description: Development fixtures for bedside vital sign monitoring (UC-REC-05.*): two admitted patients under
 --              treatment in the General Inpatient Ward, each in a bed. Bed management and admission (UC-INCARE)
 --              are not built yet, so these rows stand in for them; replace them with real admissions once they are.

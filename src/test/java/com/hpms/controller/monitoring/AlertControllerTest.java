@@ -50,11 +50,11 @@ class AlertControllerTest {
     @EnumSource(value = Role.class, names = {"ADMIN", "RECEPTIONIST", "PARACLINICAL_TECHNICIAN", "PATIENT"})
     @DisplayName("Every role but nurse and doctor should be refused on all three routes before a service is reached")
     void refusesOtherRoles(Role role) throws Exception {
-        mockMvc.perform(get(ALERTS + "/stream").with(TestTokens.accessInWards(role, "DEP_INPATIENT")))
+        mockMvc.perform(get(ALERTS + "/stream").with(TestTokens.access(role, "DEP_INPATIENT")))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get(ALERTS + "/unacknowledged").with(TestTokens.accessInWards(role, "DEP_INPATIENT")))
+        mockMvc.perform(get(ALERTS + "/unacknowledged").with(TestTokens.access(role, "DEP_INPATIENT")))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post(ALERTS + "/alr_1/acknowledge").with(TestTokens.accessInWards(role, "DEP_INPATIENT")))
+        mockMvc.perform(post(ALERTS + "/alr_1/acknowledge").with(TestTokens.access(role, "DEP_INPATIENT")))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(hub, alertService);
@@ -75,7 +75,7 @@ class AlertControllerTest {
         when(hub.subscribe(any(), any(), anyCollection(), any(), any())).thenReturn(new SseEmitter());
 
         mockMvc.perform(get(ALERTS + "/stream").header("Last-Event-ID", "41")
-                        .with(TestTokens.accessInWards(role, "DEP_A", "DEP_B")))
+                        .with(TestTokens.access(role, "DEP_A", "DEP_B")))
                 .andExpect(request().asyncStarted())
                 .andExpect(header().string("X-Accel-Buffering", "no"))
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
@@ -90,7 +90,7 @@ class AlertControllerTest {
         when(hub.subscribe(any(), any(), anyCollection(), any(), any())).thenReturn(new SseEmitter());
 
         mockMvc.perform(get(ALERTS + "/stream").header("Last-Event-ID", "abc")
-                        .with(TestTokens.accessInWards(Role.NURSE, "DEP_A")))
+                        .with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(request().asyncStarted());
 
         verify(hub).subscribe(any(), any(), anyCollection(), any(), isNull());
@@ -110,7 +110,7 @@ class AlertControllerTest {
     void unacknowledged() throws Exception {
         when(alertService.unacknowledged(List.of("DEP_A"))).thenReturn(List.of(ACKNOWLEDGED));
 
-        mockMvc.perform(get(ALERTS + "/unacknowledged").with(TestTokens.accessInWards(Role.NURSE, "DEP_A")))
+        mockMvc.perform(get(ALERTS + "/unacknowledged").with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(jsonPath("$.data[0].alertCode").value("CB-26-0001"));
@@ -121,7 +121,7 @@ class AlertControllerTest {
     void acknowledges() throws Exception {
         when(alertService.acknowledge("alr_1", TestTokens.USER_ID, List.of("DEP_A"))).thenReturn(ACKNOWLEDGED);
 
-        mockMvc.perform(post(ALERTS + "/alr_1/acknowledge").with(TestTokens.accessInWards(Role.DOCTOR, "DEP_A")))
+        mockMvc.perform(post(ALERTS + "/alr_1/acknowledge").with(TestTokens.access(Role.DOCTOR, "DEP_A")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ACKNOWLEDGED"))
                 .andExpect(jsonPath("$.data.acknowledgedByStaffId").value("stf_1"));
@@ -132,7 +132,7 @@ class AlertControllerTest {
     void notFound() throws Exception {
         when(alertService.acknowledge(any(), any(), any())).thenThrow(new AppException(AlertErrorCode.ALERT_NOT_FOUND));
 
-        mockMvc.perform(post(ALERTS + "/alr_x/acknowledge").with(TestTokens.accessInWards(Role.NURSE, "DEP_A")))
+        mockMvc.perform(post(ALERTS + "/alr_x/acknowledge").with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("ALT_001"));
     }

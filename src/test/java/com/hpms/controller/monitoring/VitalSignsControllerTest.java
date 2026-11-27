@@ -145,7 +145,7 @@ class VitalSignsControllerTest {
 
         mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals").param("includeVoided", "true")
                         .param("page", "1").param("size", "5")
-                        .with(TestTokens.accessInWards(Role.NURSE, "DEP_A")))
+                        .with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(jsonPath("$.data[0].vitalsCode").value("SH-26-0001"))
@@ -160,13 +160,13 @@ class VitalSignsControllerTest {
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals").param("size", "101")
-                        .with(TestTokens.accessInWards(Role.NURSE, "DEP_A")))
+                        .with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals").param("page", "-1")
-                        .with(TestTokens.accessInWards(Role.NURSE, "DEP_A")))
+                        .with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals")
-                        .with(TestTokens.accessInWards(Role.DOCTOR, "DEP_A")))
+                        .with(TestTokens.access(Role.DOCTOR, "DEP_A")))
                 .andExpect(status().isOk());
     }
 
@@ -181,7 +181,7 @@ class VitalSignsControllerTest {
                 Instant.parse("2026-11-24T02:10:00Z"), "stf_2", "Wrong patient");
         when(voidService.voidSheet(eq("vit_1"), any(), eq(TestTokens.USER_ID), eq(List.of("DEP_A")))).thenReturn(voided);
 
-        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.accessInWards(Role.DOCTOR, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(Role.DOCTOR, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Wrong patient\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
@@ -194,10 +194,10 @@ class VitalSignsControllerTest {
     @EnumSource(value = Role.class, names = {"ADMIN", "RECEPTIONIST", "PARACLINICAL_TECHNICIAN", "PATIENT"})
     @DisplayName("Other roles should be refused a void and a history before a service is reached")
     void voidAndHistoryRefuseOtherRoles(Role role) throws Exception {
-        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.accessInWards(role, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(role, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Wrong patient\"}"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals").with(TestTokens.accessInWards(role, "DEP_A")))
+        mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals").with(TestTokens.access(role, "DEP_A")))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(vitalSignsService, voidService);
@@ -206,14 +206,14 @@ class VitalSignsControllerTest {
     @Test
     @DisplayName("A void without a reason, or with a reason over 255 characters, should be refused with the field name")
     void voidNeedsAReason() throws Exception {
-        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.accessInWards(Role.NURSE, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(Role.NURSE, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"   \"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.reason").exists());
-        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.accessInWards(Role.NURSE, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(Role.NURSE, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.accessInWards(Role.NURSE, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(Role.NURSE, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"" + "x".repeat(256) + "\"}"))
                 .andExpect(status().isBadRequest())
@@ -230,11 +230,11 @@ class VitalSignsControllerTest {
         when(voidService.voidSheet(eq("vit_x"), any(), any(), any()))
                 .thenThrow(new AppException(VitalSignErrorCode.VITAL_SIGN_NOT_FOUND));
 
-        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.accessInWards(Role.NURSE, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(Role.NURSE, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Wrong patient\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("VIT_010"));
-        mockMvc.perform(post(VITALS + "/vit_x/void").with(TestTokens.accessInWards(Role.NURSE, "DEP_A"))
+        mockMvc.perform(post(VITALS + "/vit_x/void").with(TestTokens.access(Role.NURSE, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Wrong patient\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("VIT_001"));

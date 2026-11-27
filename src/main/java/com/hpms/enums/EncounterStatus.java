@@ -1,6 +1,7 @@
 package com.hpms.enums;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -12,7 +13,7 @@ import java.util.Set;
  * WAITING (ChoKham) -> IN_PROGRESS (DangKham) <-> AWAITING_LAB (ChoKetQuaCLS)
  *                       IN_PROGRESS -> COMPLETED (HoanTat)
  * </pre>
- * as in the PhieuKham state machine diagram (diagram 3 of {@code HPMS-7. State Machine Diagram.svg}). After lab
+ * The reception only creates {@link #WAITING} visits. As in the PhieuKham state machine diagram (diagram 3 of {@code HPMS-7. State Machine Diagram.svg}). After lab
  * results the doctor is back in {@code IN_PROGRESS}, so {@code COMPLETED} is reached from there only.
  * {@link #canMoveTo} is the one copy of these rules in the code; the database enforces the same with a trigger. The
  * 24-hour auto-lock (REQ-EXAM-06) is the one other way to {@code COMPLETED} and is handled by that job, not by this
@@ -29,6 +30,9 @@ public enum EncounterStatus {
     IN_PROGRESS,
     AWAITING_LAB,
     COMPLETED;
+
+    /** The statuses of a visit that is still going on; a patient may have at most one such visit. */
+    private static final List<EncounterStatus> OPEN = List.of(WAITING, IN_PROGRESS, AWAITING_LAB);
 
     /** @return {@code true} when the state machine allows moving from this status to {@code next} */
     public boolean canMoveTo(EncounterStatus next) {
@@ -48,6 +52,11 @@ public enum EncounterStatus {
     /** @return {@code true} when {@code value} is exactly the name of this status */
     public boolean is(String value) {
         return name().equals(value);
+    }
+
+    /** @return the names of the statuses of a visit that is not finished, as stored in the database */
+    public static List<String> openStatusNames() {
+        return OPEN.stream().map(EncounterStatus::name).toList();
     }
 
     /**
