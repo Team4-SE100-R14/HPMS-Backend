@@ -37,7 +37,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Lets the doctor who is examining a visit read the health record of its patient. The visit decides which patient is
@@ -54,10 +53,6 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
 
     /** The most severe first; a severity this list does not know goes last. */
     private static final List<String> SEVERITY_ORDER = List.of("ANAPHYLAXIS", "SEVERE", "MODERATE", "MILD");
-
-    /** The visits a doctor is examining: in progress, or waiting for the results of the tests the doctor ordered. */
-    private static final Set<String> EXAMINING = Set.of(
-            EncounterStatus.IN_PROGRESS.name(), EncounterStatus.AWAITING_LAB.name());
 
     private final ClinicalEncounterRepository encounterRepository;
     private final HealthRecordRepository healthRecordRepository;
@@ -117,7 +112,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
     private Reading readInTransaction(Caller caller, String encounterId, String staffId) {
         ClinicalEncounter encounter = encounterRepository.findById(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
-        if (!isExaminedBy(encounter, staffId)) {
+        if (!accessPolicy.mayReadExamination(staffId, encounter)) {
             throw new AppException(EncounterErrorCode.HEALTH_RECORD_FORBIDDEN);
         }
         String patientId = encounter.getPatient().getPatientId();
@@ -150,14 +145,6 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                         .build());
         return Reading.of(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
                 allergies, chronicConditions, history));
-    }
-
-    /** The doctor of the visit, while it is in progress or waiting for results and has not been locked. */
-    private static boolean isExaminedBy(ClinicalEncounter encounter, String staffId) {
-        return encounter.getDoctor() != null
-                && staffId.equals(encounter.getDoctor().getStaffId())
-                && EXAMINING.contains(encounter.getStatus())
-                && !Boolean.TRUE.equals(encounter.getIsLocked());
     }
 
     /**
