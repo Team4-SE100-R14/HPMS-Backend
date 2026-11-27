@@ -169,6 +169,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ENCOUNTER_NOT_WAITING | ENC_007 | Lượt khám này không còn ở trạng thái chờ khám (HTTP 409; gọi một lượt không ở trạng thái chờ) |
 | DOCTOR_ALREADY_EXAMINING | ENC_008 | Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới (HTTP 409) |
 | DOCTOR_PROFILE_MISSING | ENC_009 | Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh (HTTP 403) |
+| HEALTH_RECORD_FORBIDDEN | ENC_010 | Chỉ bác sĩ đang khám lượt này mới xem được hồ sơ sức khỏe của bệnh nhân (HTTP 403; lượt khám không do bác sĩ này khám, không ở trạng thái đang khám hoặc chờ kết quả, hoặc đã khóa) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

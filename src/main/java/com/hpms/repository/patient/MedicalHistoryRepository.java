@@ -1,0 +1,21 @@
+package com.hpms.repository.patient;
+
+import com.hpms.entity.patient.MedicalHistory;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+
+public interface MedicalHistoryRepository extends JpaRepository<MedicalHistory, String> {
+
+    /**
+     * The conditions on a health record: the ones still going on first, then the most recently diagnosed. A single
+     * query that reads only the columns a doctor needs.
+     */
+    @Query("select new com.hpms.repository.patient.MedicalHistoryRow("
+            + "h.conditionName, h.diagnosisDate, h.description, h.status) "
+            + "from MedicalHistory h where h.healthRecord.recordId = :recordId "
+            + "order by case when h.status = 'ONGOING' then 0 else 1 end, h.diagnosisDate desc, h.historyId")
+    List<MedicalHistoryRow> findRowsByRecordId(@Param("recordId") String recordId);
+}

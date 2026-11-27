@@ -12,12 +12,14 @@ import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.encounter.AddendumResponse;
 import com.hpms.dto.response.encounter.CalledEncounterResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
+import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.service.encounter.AddendumOutcome;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAddendumService;
 import com.hpms.service.encounter.EncounterCallService;
+import com.hpms.service.encounter.EncounterHealthRecordService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
@@ -63,16 +65,19 @@ public class EncounterController {
     private final EncounterQueueService queueService;
     private final EncounterQueueStream queueStream;
     private final EncounterCallService callService;
+    private final EncounterHealthRecordService healthRecordService;
     private final EncounterSignOffService signOffService;
     private final EncounterAddendumService addendumService;
 
     public EncounterController(EncounterIntakeService intakeService, EncounterQueueService queueService,
                                EncounterQueueStream queueStream, EncounterCallService callService,
+                               EncounterHealthRecordService healthRecordService,
                                EncounterSignOffService signOffService, EncounterAddendumService addendumService) {
         this.intakeService = intakeService;
         this.queueService = queueService;
         this.queueStream = queueStream;
         this.callService = callService;
+        this.healthRecordService = healthRecordService;
         this.signOffService = signOffService;
         this.addendumService = addendumService;
     }
@@ -137,6 +142,17 @@ public class EncounterController {
             Caller caller, @PathVariable String encounterId) {
         CalledEncounterResponse called = callService.callPatient(caller, encounterId);
         return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Đã gọi bệnh nhân vào khám", called));
+    }
+
+    /**
+     * The health record of the patient of a visit, for the doctor who is examining it: the drug allergies, the chronic
+     * diseases and the medical history, read only. Called once the patient has been called in.
+     */
+    @GetMapping("/{encounterId}/health-record")
+    public ResponseEntity<BaseResponse<ExaminationHealthRecordResponse>> readHealthRecord(
+            Caller caller, @PathVariable String encounterId) {
+        ExaminationHealthRecordResponse record = healthRecordService.read(caller, encounterId);
+        return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Hồ sơ sức khỏe của bệnh nhân", record));
     }
 
     @PostMapping("/{encounterId}/sign-off")

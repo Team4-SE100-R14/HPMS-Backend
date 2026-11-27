@@ -29,7 +29,9 @@ public enum EncounterErrorCode implements BaseErrorCode {
             HttpStatus.CONFLICT),
     DOCTOR_PROFILE_MISSING("ENC_009",
             "Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh. Vui lòng liên hệ Quản trị viên.",
-            HttpStatus.FORBIDDEN);
+            HttpStatus.FORBIDDEN),
+    HEALTH_RECORD_FORBIDDEN("ENC_010",
+            "Chỉ bác sĩ đang khám lượt này mới xem được hồ sơ sức khỏe của bệnh nhân.", HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;
