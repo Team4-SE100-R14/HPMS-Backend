@@ -13,6 +13,9 @@ import java.util.Optional;
 
 public interface PatientRepository extends JpaRepository<Patient, String> {
 
+    /** The patient a login account belongs to; empty when the account is not linked to a patient. */
+    Optional<Patient> findByUser_UserId(String userId);
+
     /** Login account linked to a patient code; empty when the code is unknown or has no account. */
     @Query("select p.user from Patient p where p.patientId = :patientId")
     Optional<UserAccount> findAccountByPatientId(@Param("patientId") String patientId);

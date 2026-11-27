@@ -102,7 +102,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | Enum Name | Code | HTTP | Message |
 |---|---|---|---|
 | INVALID_CREDENTIALS | AUTH_001 | 401 | Thông tin đăng nhập không hợp lệ (cùng một thông báo cho sai mật khẩu và tên đăng nhập không tồn tại) |
-| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (sai 5 lần, khóa 15 phút) |
+| ACCOUNT_LOCKED | AUTH_002 | 423 | Tài khoản đang bị khóa tạm thời do nhập sai quá nhiều lần (nhân viên sai 5 lần, bệnh nhân sai 10 lần; khóa 15 phút) |
 | ACCOUNT_DISABLED | AUTH_003 | 403 | Tài khoản đã bị vô hiệu hóa |
 | MFA_SESSION_INVALID | AUTH_004 | 401 | Phiên xác thực không hợp lệ hoặc đã hết hạn (10 phút). Vui lòng đăng nhập lại. |
 | MFA_CODE_INVALID | AUTH_005 | 401 | Mã xác thực không hợp lệ hoặc đã hết hạn |
@@ -151,6 +151,10 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | SEARCH_CRITERIA_INVALID | PAT_010 | Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh (HTTP 400) |
 | REGISTRATION_BUSY | PAT_011 | Hệ thống đang bận do nhiều lượt đăng ký cùng lúc. Vui lòng thử lại sau ít phút (HTTP 503; đã thử 3 lần) |
 | INVALID_BLOOD_TYPE | PAT_012 | Nhóm máu không hợp lệ (dự kiến, chưa có trong code) |
+| HEALTH_RECORD_ACCESS_FORBIDDEN | PAT_013 | Bạn không có quyền xem hồ sơ sức khỏe ngoài tài khoản đã đăng ký (HTTP 403; cổng bệnh nhân, mã bệnh nhân khác với tài khoản đăng nhập) |
+| PATIENT_ACCOUNT_NOT_LINKED | PAT_014 | Tài khoản chưa được liên kết với hồ sơ bệnh nhân. Vui lòng liên hệ bệnh viện (HTTP 404) |
+| PORTAL_RESULT_NOT_FOUND | PAT_016 | Không tìm thấy kết quả cận lâm sàng này trong hồ sơ của bạn (HTTP 404; cùng một câu trả lời cho kết quả hoặc tệp không tồn tại, của bệnh nhân khác hoặc chưa được bác sĩ xác nhận) |
+| PORTAL_ENCOUNTER_NOT_FOUND | PAT_015 | Không tìm thấy lượt khám đã hoàn tất này trong hồ sơ của bạn (HTTP 404; cùng một câu trả lời cho lượt khám không tồn tại, của bệnh nhân khác hoặc chưa hoàn tất) |
 
 ## Visit Reception & Queue (`EncounterErrorCode`)
 

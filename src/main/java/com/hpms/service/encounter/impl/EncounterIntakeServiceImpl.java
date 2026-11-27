@@ -23,6 +23,7 @@ import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueNotifier;
+import com.hpms.service.encounter.ReceptionGate;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
@@ -58,6 +59,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
     private final AccountAuditRecorder audit;
     private final EncounterQueueNotifier notifier;
     private final Clock clock;
+    private final ReceptionGate receptionGate;
     private final TransactionTemplate transaction;
 
     public EncounterIntakeServiceImpl(PatientRepository patientRepository,
@@ -69,6 +71,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                                       AccountAuditRecorder audit,
                                       EncounterQueueNotifier notifier,
                                       Clock clock,
+                                      ReceptionGate receptionGate,
                                       PlatformTransactionManager transactionManager) {
         this.patientRepository = patientRepository;
         this.healthRecordRepository = healthRecordRepository;
@@ -79,6 +82,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
         this.audit = audit;
         this.notifier = notifier;
         this.clock = clock;
+        this.receptionGate = receptionGate;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -86,6 +90,12 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
     public EncounterQueuedResponse receiveIntoQueue(CreateEncounterRequest request, String actorUserId) {
         AcuityCategory acuity = AcuityCategory.valueOf(request.acuityCategory());
 
+        // a reception waits for its turn before it takes any connection, see ReceptionGate
+        return receptionGate.enter(() -> receiveWithRetries(request, acuity, actorUserId));
+    }
+
+    private EncounterQueuedResponse receiveWithRetries(CreateEncounterRequest request, AcuityCategory acuity,
+                                                       String actorUserId) {
         for (int attempt = 1; attempt <= EncounterConstants.MAX_RECEPTION_ATTEMPTS; attempt++) {
             try {
                 ReceivedEncounter received = transaction.execute(

@@ -199,7 +199,7 @@ class PasswordChangeIntegrationTest extends AbstractIntegrationTest {
     }
 
     private ResultActions login(String username, String password) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        return mockMvc.perform(post("/api/v1/auth/staff/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
     }
 
