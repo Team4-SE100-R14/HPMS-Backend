@@ -113,7 +113,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         ClinicalEncounter encounter = encounterRepository.findById(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         if (!accessPolicy.mayReadExamination(staffId, encounter)) {
-            throw new AppException(EncounterErrorCode.HEALTH_RECORD_FORBIDDEN);
+            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
         String patientId = encounter.getPatient().getPatientId();
         HealthRecord record = healthRecordRepository.findByPatient_PatientId(patientId).orElse(null);

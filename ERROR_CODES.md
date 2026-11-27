@@ -169,7 +169,6 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ENCOUNTER_NOT_WAITING | ENC_007 | Lượt khám này không còn ở trạng thái chờ khám (HTTP 409; gọi một lượt không ở trạng thái chờ) |
 | DOCTOR_ALREADY_EXAMINING | ENC_008 | Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới (HTTP 409) |
 | DOCTOR_PROFILE_MISSING | ENC_009 | Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh (HTTP 403) |
-| HEALTH_RECORD_FORBIDDEN | ENC_010 | Chỉ bác sĩ đang khám lượt này mới xem được hồ sơ sức khỏe của bệnh nhân (HTTP 403; lượt khám không do bác sĩ này khám, không ở trạng thái đang khám hoặc chờ kết quả, hoặc đã khóa) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 
@@ -177,7 +176,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 |---|---|---|
 | ENCOUNTER_NOT_FOUND | CLI_001 | Không tìm thấy lượt khám (HTTP 404) |
 | ENCOUNTER_ALREADY_FINALIZED | CLI_002 | Lượt khám đã hoàn tất và bị khóa (HTTP 403; mọi yêu cầu sửa hoặc xóa lượt khám đã khóa) |
-| INVALID_ICD10_CODE | CLI_003 | Mã chẩn đoán ICD-10 không hợp lệ (HTTP 400; dự kiến, chưa dùng) |
+| INVALID_ICD10_CODE | CLI_003 | Chẩn đoán phải được chọn từ danh mục ICD-10 chuẩn (HTTP 400; mã gửi lên không có trong danh mục hoặc đã ngừng dùng) |
 | DOCTOR_NOT_ASSIGNED | CLI_004 | Bác sĩ không được phân công cho lượt khám này (HTTP 403) |
 | DIAGNOSIS_REQUIRED | CLI_005 | Từ chối ký duyệt: Yêu cầu bắt buộc phải có Chẩn đoán ICD-10 và Kết luận điều trị (HTTP 422) |
 | ENCOUNTER_NOT_IN_PROGRESS | CLI_006 | Chỉ ký duyệt được lượt khám đang ở trạng thái Đang khám (HTTP 409; gồm ký lại lượt đã hoàn tất) |

@@ -130,4 +130,16 @@ class EncounterAccessPolicyTest {
         assertThat(policy().mayWriteExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
         assertThat(policy().mayWriteExamination("NV-26-0001", encounter("IN_PROGRESS", true, "NV-26-0001"))).isFalse();
     }
+
+    @Test
+    @DisplayName("The doctor who signed a visit reads it afterwards, read only; nobody else and no other status")
+    void signedExaminationIsReadByItsDoctor() {
+        assertThat(policy().mayReadSignedExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isTrue();
+        assertThat(policy().mayReadSignedExamination("NV-26-0002", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadSignedExamination(null, encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadSignedExamination("NV-26-0001", encounter("IN_PROGRESS", false, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadSignedExamination("NV-26-0001", encounter("COMPLETED", true, null))).isFalse();
+        // reading a signed visit never lets the doctor write it
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+    }
 }

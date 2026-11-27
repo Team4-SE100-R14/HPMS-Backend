@@ -190,31 +190,31 @@ class EncounterHealthRecordServiceImplTest {
     void anotherDoctorIsRefused() {
         encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").fullName("Bác sĩ khác").build());
 
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         verifyNothingOfThePatientWasRead();
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).recordRefusal(eq("usr_doctor"), eq("VIEW"), eq("health_record"), eq(ENCOUNTER), diff.capture());
-        assertThat(diff.getValue()).contains("ENC_010");
+        assertThat(diff.getValue()).contains("CLI_004");
     }
 
     @Test
     @DisplayName("A visit still waiting, one with no doctor, a completed one and a locked one are refused")
     void visitsThatAreNotBeingExamined() {
         encounter.setStatus("WAITING");
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         encounter.setStatus("IN_PROGRESS");
         encounter.setDoctor(null);
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0002").build());
         encounter.setStatus("COMPLETED");
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         encounter.setStatus("IN_PROGRESS");
         encounter.setIsLocked(true);
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         verifyNothingOfThePatientWasRead();
     }

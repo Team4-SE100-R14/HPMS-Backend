@@ -21,6 +21,7 @@ import java.util.Set;
  *       doctor signs off their own encounter. A patient who is only waiting does not count.</li>
  *   <li><b>Reading the examination</b> (the draft, the health record of the patient): the examining doctor, while the
  *       encounter is in progress or awaiting lab results and is not locked.</li>
+ *   <li><b>Reading a signed examination</b>: the doctor of the encounter, read only.</li>
  *   <li><b>Writing the examination</b> (symptoms, diagnoses): the examining doctor, while the encounter is in
  *       progress and not locked.</li>
  * </ul>
@@ -69,6 +70,13 @@ public class EncounterAccessPolicy {
         return isDoctorOf(staffId, encounter)
                 && !Boolean.TRUE.equals(encounter.getIsLocked())
                 && READABLE_STATUSES.contains(encounter.getStatus());
+    }
+
+    /** Reads a signed encounter: the doctor who signed it, for as long as it is kept; never to change it. */
+    public boolean mayReadSignedExamination(String staffId, ClinicalEncounter encounter) {
+        return isDoctorOf(staffId, encounter)
+                && Boolean.TRUE.equals(encounter.getIsLocked())
+                && EncounterStatus.COMPLETED.is(encounter.getStatus());
     }
 
     /** Writes the draft: the doctor of the encounter, while it is in progress and not locked. */

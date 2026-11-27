@@ -537,7 +537,7 @@ class EncounterControllerTest {
     @DisplayName("A read the service refuses comes back with the error code and its HTTP status")
     void readHealthRecordRefused() throws Exception {
         when(healthRecordService.read(any(), eq("PK-26-0001")))
-                .thenThrow(new AppException(EncounterErrorCode.HEALTH_RECORD_FORBIDDEN));
+                .thenThrow(new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED));
         when(healthRecordService.read(any(), eq("PK-26-0002")))
                 .thenThrow(new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         when(healthRecordService.read(any(), eq("PK-26-0003")))
@@ -545,7 +545,7 @@ class EncounterControllerTest {
 
         mockMvc.perform(get("/api/v1/encounters/PK-26-0001/health-record").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.errorCode").value("ENC_010"));
+                .andExpect(jsonPath("$.errorCode").value("CLI_004"));
         mockMvc.perform(get("/api/v1/encounters/PK-26-0002/health-record").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("CLI_001"));
