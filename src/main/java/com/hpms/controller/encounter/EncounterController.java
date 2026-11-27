@@ -13,6 +13,7 @@ import com.hpms.dto.response.encounter.AddendumResponse;
 import com.hpms.dto.response.encounter.CalledEncounterResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.MyEncounterResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.service.encounter.AddendumOutcome;
@@ -24,6 +25,7 @@ import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.encounter.EncounterSignOffService;
+import com.hpms.service.encounter.MyEncounterService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -66,18 +68,20 @@ public class EncounterController {
     private final EncounterQueueStream queueStream;
     private final EncounterCallService callService;
     private final EncounterHealthRecordService healthRecordService;
+    private final MyEncounterService myEncounterService;
     private final EncounterSignOffService signOffService;
     private final EncounterAddendumService addendumService;
 
     public EncounterController(EncounterIntakeService intakeService, EncounterQueueService queueService,
                                EncounterQueueStream queueStream, EncounterCallService callService,
-                               EncounterHealthRecordService healthRecordService,
+                               EncounterHealthRecordService healthRecordService, MyEncounterService myEncounterService,
                                EncounterSignOffService signOffService, EncounterAddendumService addendumService) {
         this.intakeService = intakeService;
         this.queueService = queueService;
         this.queueStream = queueStream;
         this.callService = callService;
         this.healthRecordService = healthRecordService;
+        this.myEncounterService = myEncounterService;
         this.signOffService = signOffService;
         this.addendumService = addendumService;
     }
@@ -131,6 +135,17 @@ public class EncounterController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.okPaged("Danh sách chờ khám", queuePage.getContent(), meta));
+    }
+
+    /**
+     * The visits the signed-in doctor has open: in progress, or awaiting the results of tests. Lets the doctor find the
+     * visit again after reloading the page or changing machine, since a visit that was called in is no longer in the
+     * waiting queue.
+     */
+    @GetMapping("/mine")
+    public ResponseEntity<BaseResponse<List<MyEncounterResponse>>> listMine(Caller caller) {
+        List<MyEncounterResponse> mine = myEncounterService.listOpen(caller);
+        return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Phiên khám của tôi", mine));
     }
 
     /**

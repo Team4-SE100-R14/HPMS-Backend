@@ -29,7 +29,7 @@ import java.util.Set;
 public class EncounterAccessPolicy {
 
     /** The statuses in which the doctor of an encounter reads its examination. */
-    private static final Set<String> READABLE_STATUSES = Set.of(
+    public static final Set<String> READABLE_STATUSES = Set.of(
             EncounterStatus.IN_PROGRESS.name(), EncounterStatus.AWAITING_LAB.name());
 
     private final MedicalStaffRepository medicalStaffRepository;

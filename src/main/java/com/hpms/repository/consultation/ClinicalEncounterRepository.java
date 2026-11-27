@@ -49,6 +49,20 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
                                       Pageable pageable);
 
     /**
+     * The visits a doctor has open: the ones in progress first, then the ones awaiting results, each group by the time
+     * the doctor called the patient in. One query that reads the patient with them. Visits of other doctors, waiting
+     * visits and completed visits are not read.
+     */
+    @Query("select new com.hpms.repository.consultation.MyEncounterRow("
+            + "e.encounterId, e.status, p.patientId, p.fullName, p.dateOfBirth, p.gender, e.chiefComplaint, "
+            + "e.queueNumber, d.departmentCode, e.startedAt) "
+            + "from ClinicalEncounter e join e.patient p left join e.department d "
+            + "where e.doctor.staffId = :staffId and e.status in :statuses and e.isLocked = false "
+            + "order by case when e.status = 'IN_PROGRESS' then 0 else 1 end, e.startedAt, e.encounterId")
+    List<MyEncounterRow> findOpenOfDoctor(@Param("staffId") String staffId,
+                                          @Param("statuses") Collection<String> statuses);
+
+    /**
      * Loads the encounter and locks its row until the transaction ends, so two sign-offs of the same encounter
      * run one after the other and the second sees it already completed.
      */
