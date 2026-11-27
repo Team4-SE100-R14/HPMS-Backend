@@ -140,7 +140,11 @@ class VitalSignsEvaluationIntegrationTest extends AbstractIntegrationTest {
                 + "FROM system_audit_log WHERE action_type = 'ADD' AND data_entity = 'medical_alert'");
         assertThat(audits).hasSize(1);
         assertThat(audits.getFirst().get("actor_id")).isNull();
-        assertThat((String) audits.getFirst().get("diff")).contains("RED", "CB-").doesNotContain("90");
+        assertThat((String) audits.getFirst().get("diff")).contains("RED", "CB-");
+        // only these fields: no measured value (a value such as 90 could also match part of a generated id)
+        assertThat(jdbc.queryForList("SELECT jsonb_object_keys(change_diff) FROM system_audit_log "
+                + "WHERE action_type = 'ADD' AND data_entity = 'medical_alert'", String.class))
+                .containsExactlyInAnyOrder("alertCode", "severity", "vitalsId");
     }
 
     @Test

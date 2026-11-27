@@ -154,7 +154,11 @@ class VitalSignVoidIntegrationTest extends AbstractIntegrationTest {
                 + "AND target_id = ?", vitalsId);
         assertThat(audits).hasSize(1);
         assertThat(audits.getFirst().get("actor_id")).isEqualTo(other.userId());
-        assertThat((String) audits.getFirst().get("diff")).contains(REASON, "SH-").doesNotContain("96");
+        assertThat((String) audits.getFirst().get("diff")).contains(REASON, "SH-");
+        // only these fields: no measured value (a value such as 96 could also match part of a generated id)
+        assertThat(jdbc.queryForList("SELECT jsonb_object_keys(change_diff) FROM system_audit_log WHERE action_type = 'CANCEL' "
+                + "AND target_id = ?", String.class, vitalsId))
+                .containsExactlyInAnyOrder("vitalsCode", "inpatientId", "reason", "alertCodes");
     }
 
     @Test

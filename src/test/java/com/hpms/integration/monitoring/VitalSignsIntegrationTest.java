@@ -96,7 +96,11 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
                 .filter(entry -> "ADD".equals(entry.getActionType()) && "vital_signs_record".equals(entry.getDataEntity()))
                 .toList();
         assertThat(audits).hasSize(1);
-        assertThat(audits.getFirst().getChangeDiff()).contains("COMPLETE").doesNotContain("88").doesNotContain("37.2");
+        assertThat(audits.getFirst().getChangeDiff()).contains("COMPLETE");
+        // only these fields: no measured value (a value such as 88 could also match part of a generated id)
+        assertThat(jdbc.queryForList("SELECT jsonb_object_keys(change_diff) FROM system_audit_log "
+                + "WHERE action_type = 'ADD' AND data_entity = 'vital_signs_record'", String.class))
+                .containsExactlyInAnyOrder("vitalsCode", "inpatientId", "completeness");
     }
 
     @Test
