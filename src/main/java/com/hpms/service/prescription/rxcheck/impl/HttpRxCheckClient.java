@@ -55,6 +55,11 @@ public class HttpRxCheckClient implements RxCheckClient {
         if (drug1 == null || drug2 == null || drug1.isBlank() || drug2.isBlank()) {
             return Optional.empty();
         }
+        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
+            log.info("RxCheck API key is not configured; skipping external interaction lookup for '{}' and '{}'",
+                    drug1, drug2);
+            return Optional.empty();
+        }
         try {
             String encodedDrug1 = URLEncoder.encode(drug1.trim(), StandardCharsets.UTF_8);
             String encodedDrug2 = URLEncoder.encode(drug2.trim(), StandardCharsets.UTF_8);

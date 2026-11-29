@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 public class RxCheckProperties {
 
     private String baseUrl = "https://api.rxcheck.dev";
-    private String apiKey = "rxck_live_NhV4wr5qWJW7OsK4kM_g2cl6QxZKfLQ1";
+    private String apiKey = "";
     private int connectTimeoutMs = 3000;
     private int readTimeoutMs = 5000;
 
