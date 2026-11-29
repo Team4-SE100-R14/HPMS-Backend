@@ -39,7 +39,7 @@ public class Prescription {
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 30)
-    private String status = "DRAFT";
+    private String status = com.hpms.enums.PrescriptionStatus.DRAFT.name();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_prescription_id")

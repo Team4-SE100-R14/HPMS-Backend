@@ -17,6 +17,10 @@ import com.hpms.entity.prescription.MedicationSafetyCheck;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
 import com.hpms.enums.AllergySeverity;
+import com.hpms.enums.DdiSeverity;
+import com.hpms.enums.PrescriptionStatus;
+import com.hpms.enums.SafetyCheckResult;
+import com.hpms.enums.SafetyDecision;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
@@ -116,10 +120,11 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         if (!accessPolicy.isDoctorOfEncounter(staffId, encounter)) {
             throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
-        if (ClinicalConstants.PRESCRIPTION_LOCKED.equals(prescription.getStatus())) {
+        PrescriptionStatus status = PrescriptionStatus.from(prescription.getStatus());
+        if (status.isLocked()) {
             throw new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED);
         }
-        if (!ClinicalConstants.PRESCRIPTION_DRAFT.equals(prescription.getStatus())) {
+        if (!status.isDraft()) {
             throw new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_DRAFT);
         }
 
@@ -139,29 +144,29 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         List<DdiConflictItem> ddiConflicts = evaluateInteractions(activeIngredients);
 
         // 3. Determine Highest Severities and System Decision (UC-PRES-04.5)
-        String highestAllergySeverity = resolveHighestAllergySeverity(allergyConflicts);
-        String highestDdiSeverity = resolveHighestDdiSeverity(ddiConflicts);
+        AllergySeverity highestAllergySeverity = resolveHighestAllergySeverity(allergyConflicts);
+        DdiSeverity highestDdiSeverity = resolveHighestDdiSeverity(ddiConflicts);
 
-        boolean hasSevereAllergy = isSevereAllergy(highestAllergySeverity);
-        boolean hasSevereDdi = PrescriptionConstants.SEVERITY_SEVERE.equalsIgnoreCase(highestDdiSeverity);
+        boolean hasSevereAllergy = highestAllergySeverity == AllergySeverity.ANAPHYLAXIS || highestAllergySeverity == AllergySeverity.SEVERE;
+        boolean hasSevereDdi = highestDdiSeverity.isSevere();
 
-        boolean hasModerateAllergy = isModerateAllergy(highestAllergySeverity);
-        boolean hasModerateDdi = PrescriptionConstants.SEVERITY_MODERATE.equalsIgnoreCase(highestDdiSeverity);
+        boolean hasModerateAllergy = highestAllergySeverity == AllergySeverity.MODERATE;
+        boolean hasModerateDdi = highestDdiSeverity.isModerate();
 
-        String systemDecision;
+        SafetyDecision systemDecision;
         boolean canProceed;
 
         if (hasSevereAllergy || hasSevereDdi) {
-            systemDecision = PrescriptionConstants.DECISION_BLOCK;
+            systemDecision = SafetyDecision.BLOCK;
             canProceed = false;
         } else if (hasModerateAllergy || hasModerateDdi) {
-            systemDecision = PrescriptionConstants.DECISION_WARNING;
+            systemDecision = SafetyDecision.WARNING;
             boolean isJustified = request != null
                     && request.clinicalJustification() != null
                     && request.clinicalJustification().length() >= PrescriptionConstants.JUSTIFICATION_MIN_LENGTH;
             canProceed = isJustified;
         } else {
-            systemDecision = PrescriptionConstants.DECISION_ALLOW;
+            systemDecision = SafetyDecision.ALLOW;
             canProceed = true;
         }
 
@@ -179,12 +184,12 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .prescription(prescription)
                 .doctor(encounter.getDoctor())
                 .evaluationDateTime(now)
-                .allergyCheckResult(allergyConflicts.isEmpty() ? PrescriptionConstants.RESULT_PASSED : PrescriptionConstants.RESULT_CONFLICT)
-                .allergySeverity(highestAllergySeverity)
-                .ddiCheckResult(ddiConflicts.isEmpty() ? PrescriptionConstants.RESULT_PASSED : PrescriptionConstants.RESULT_CONFLICT)
-                .ddiSeverity(highestDdiSeverity)
+                .allergyCheckResult(allergyConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
+                .allergySeverity(highestAllergySeverity != null ? highestAllergySeverity.name() : DdiSeverity.NONE.name())
+                .ddiCheckResult(ddiConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
+                .ddiSeverity(highestDdiSeverity.name())
                 .warningListJson(warningListJson)
-                .systemDecision(systemDecision)
+                .systemDecision(systemDecision.name())
                 .clinicalJustification(clinicalJustification)
                 .interactionSource(ddiConflicts.stream().anyMatch(conflict -> SOURCE_RXCHECK.equals(conflict.source())) ? SOURCE_RXCHECK : SOURCE_INTERNAL)
                 .build();
@@ -195,7 +200,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         audit.record(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_SAFETY_CHECK, checkId,
                 AuditJson.object()
                         .put("prescriptionId", prescriptionId)
-                        .put("systemDecision", systemDecision)
+                        .put("systemDecision", systemDecision.name())
                         .put("canProceed", canProceed)
                         .put("allergyConflictsCount", String.valueOf(allergyConflicts.size()))
                         .put("ddiConflictsCount", String.valueOf(ddiConflicts.size()))
@@ -221,10 +226,10 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .orElseThrow(() -> new AppException(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND));
 
         List<SafetyWarningItem> warnings = deserializeWarnings(latest.getWarningListJson());
-        boolean canProceed = PrescriptionConstants.DECISION_ALLOW.equals(latest.getSystemDecision())
-                || (PrescriptionConstants.DECISION_WARNING.equals(latest.getSystemDecision())
-                && latest.getClinicalJustification() != null
-                && latest.getClinicalJustification().length() >= PrescriptionConstants.JUSTIFICATION_MIN_LENGTH);
+        SafetyDecision decision = SafetyDecision.from(latest.getSystemDecision());
+        boolean hasJustification = latest.getClinicalJustification() != null
+                && latest.getClinicalJustification().length() >= PrescriptionConstants.JUSTIFICATION_MIN_LENGTH;
+        boolean canProceed = decision.canProceed(hasJustification);
 
         return SafetyCheckResponse.from(latest, canProceed, warnings, Collections.emptyList(), Collections.emptyList());
     }
@@ -350,33 +355,20 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
 
     private static String mapRxCheckSeverity(String externalSeverity) {
         if (externalSeverity == null) {
-            return PrescriptionConstants.SEVERITY_MODERATE;
+            return DdiSeverity.MODERATE.name();
         }
         String lower = externalSeverity.toLowerCase(Locale.ROOT);
         if (lower.contains("major") || lower.contains("severe") || lower.contains("contraindicated")) {
-            return PrescriptionConstants.SEVERITY_SEVERE;
+            return DdiSeverity.SEVERE.name();
         }
         if (lower.contains("moderate")) {
-            return PrescriptionConstants.SEVERITY_MODERATE;
+            return DdiSeverity.MODERATE.name();
         }
-        return PrescriptionConstants.SEVERITY_MILD;
+        return DdiSeverity.MILD.name();
     }
 
     private static String normalizeSeverity(String severity) {
-        if (severity == null) {
-            return PrescriptionConstants.SEVERITY_NONE;
-        }
-        String lower = severity.toLowerCase(Locale.ROOT);
-        if (lower.contains("severe") || lower.contains("nghiemtrong") || lower.contains("anaphylaxis")) {
-            return PrescriptionConstants.SEVERITY_SEVERE;
-        }
-        if (lower.contains("moderate") || lower.contains("trungbinh")) {
-            return PrescriptionConstants.SEVERITY_MODERATE;
-        }
-        if (lower.contains("mild") || lower.contains("nhe")) {
-            return PrescriptionConstants.SEVERITY_MILD;
-        }
-        return severity.toUpperCase(Locale.ROOT);
+        return DdiSeverity.from(severity).name();
     }
 
     private static String buildInteractionDescription(String drugA, String drugB,
@@ -390,53 +382,39 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         return "Phát hiện tương tác thuốc giữa %s và %s từ cơ sở dữ liệu RxCheck.".formatted(drugA, drugB);
     }
 
-    private static String resolveHighestAllergySeverity(List<AllergyConflictItem> conflicts) {
+    private static AllergySeverity resolveHighestAllergySeverity(List<AllergyConflictItem> conflicts) {
         if (conflicts.isEmpty()) {
-            return PrescriptionConstants.SEVERITY_NONE;
+            return null;
         }
+        AllergySeverity highest = null;
         int lowestRank = Integer.MAX_VALUE;
-        String highestSeverity = PrescriptionConstants.SEVERITY_NONE;
         for (AllergyConflictItem item : conflicts) {
             int rank = AllergySeverity.rankOf(item.severity());
             if (rank < lowestRank) {
                 lowestRank = rank;
-                highestSeverity = item.severity().toUpperCase(Locale.ROOT);
+                for (AllergySeverity s : AllergySeverity.values()) {
+                    if (s.name().equalsIgnoreCase(item.severity())) {
+                        highest = s;
+                        break;
+                    }
+                }
             }
         }
-        return highestSeverity;
+        return highest;
     }
 
-    private static String resolveHighestDdiSeverity(List<DdiConflictItem> conflicts) {
+    private static DdiSeverity resolveHighestDdiSeverity(List<DdiConflictItem> conflicts) {
         if (conflicts.isEmpty()) {
-            return PrescriptionConstants.SEVERITY_NONE;
+            return DdiSeverity.NONE;
         }
+        DdiSeverity highest = DdiSeverity.NONE;
         for (DdiConflictItem item : conflicts) {
-            if (PrescriptionConstants.SEVERITY_SEVERE.equalsIgnoreCase(item.severity())) {
-                return PrescriptionConstants.SEVERITY_SEVERE;
+            DdiSeverity severity = DdiSeverity.from(item.severity());
+            if (severity.rank() < highest.rank()) {
+                highest = severity;
             }
         }
-        for (DdiConflictItem item : conflicts) {
-            if (PrescriptionConstants.SEVERITY_MODERATE.equalsIgnoreCase(item.severity())) {
-                return PrescriptionConstants.SEVERITY_MODERATE;
-            }
-        }
-        return PrescriptionConstants.SEVERITY_MILD;
-    }
-
-    private static boolean isSevereAllergy(String severity) {
-        if (severity == null) {
-            return false;
-        }
-        return "ANAPHYLAXIS".equalsIgnoreCase(severity)
-                || PrescriptionConstants.SEVERITY_SEVERE.equalsIgnoreCase(severity);
-    }
-
-    private static boolean isModerateAllergy(String severity) {
-        if (severity == null) {
-            return false;
-        }
-        return "MODERATE".equalsIgnoreCase(severity)
-                || PrescriptionConstants.SEVERITY_MILD.equalsIgnoreCase(severity);
+        return highest;
     }
 
     private static List<SafetyWarningItem> buildWarningList(List<AllergyConflictItem> allergyConflicts,

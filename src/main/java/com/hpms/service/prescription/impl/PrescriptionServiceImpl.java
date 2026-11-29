@@ -12,6 +12,7 @@ import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.prescription.Medication;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.enums.PrescriptionStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
@@ -110,7 +111,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
 
         Prescription draft = prescriptionRepository
-                .findByEncounter_EncounterIdAndStatus(encounterId, ClinicalConstants.PRESCRIPTION_DRAFT).orElse(null);
+                .findByEncounter_EncounterIdAndStatus(encounterId, PrescriptionStatus.DRAFT.name()).orElse(null);
         Prescription effective = findEffectivePrescription(encounterId);
 
         List<Prescription> shownPrescriptions = new ArrayList<>();
@@ -165,7 +166,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         requirePrescribingAllowed(staffId, encounter);
 
         if (prescriptionRepository.findByEncounter_EncounterIdAndStatus(encounterId,
-                ClinicalConstants.PRESCRIPTION_DRAFT).isPresent() || findEffectivePrescription(encounterId) != null) {
+                PrescriptionStatus.DRAFT.name()).isPresent() || findEffectivePrescription(encounterId) != null) {
             throw new AppException(PrescriptionErrorCode.ENCOUNTER_ALREADY_HAS_PRESCRIPTION);
         }
 
@@ -178,7 +179,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 .doctor(encounter.getDoctor())
                 .prescribedDateTime(now)
                 .doctorInstructions(request.doctorInstructions())
-                .status(ClinicalConstants.PRESCRIPTION_DRAFT)
+                .status(PrescriptionStatus.DRAFT.name())
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -300,14 +301,14 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         requireDoctorOf(staffId, encounter);
         requireDraft(prescription);
 
-        prescription.setStatus(ClinicalConstants.PRESCRIPTION_CANCELLED);
+        prescription.setStatus(PrescriptionStatus.CANCELLED.name());
         prescription.setUpdatedAt(clock.instant());
         prescriptionRepository.saveAndFlush(prescription);
 
         audit.record(caller.userId(), AuditConstants.ACTION_CANCEL, AuditConstants.ENTITY_PRESCRIPTION, prescriptionId,
                 AuditJson.object()
                         .put("encounterId", encounter.getEncounterId())
-                        .change("status", ClinicalConstants.PRESCRIPTION_DRAFT, ClinicalConstants.PRESCRIPTION_CANCELLED)
+                        .change("status", PrescriptionStatus.DRAFT.name(), PrescriptionStatus.CANCELLED.name())
                         .build());
         return PrescriptionResponse.from(prescription,
                 detailRepository.findByPrescriptionIds(List.of(prescriptionId)));
@@ -333,10 +334,11 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     }
 
     private static void requireDraft(Prescription prescription) {
-        if (ClinicalConstants.PRESCRIPTION_LOCKED.equals(prescription.getStatus())) {
+        PrescriptionStatus status = PrescriptionStatus.from(prescription.getStatus());
+        if (status.isLocked()) {
             throw new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED);
         }
-        if (!ClinicalConstants.PRESCRIPTION_DRAFT.equals(prescription.getStatus())) {
+        if (!status.isDraft()) {
             throw new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_DRAFT);
         }
     }
@@ -430,7 +432,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
     private Prescription findEffectivePrescription(String encounterId) {
         List<Prescription> standing = prescriptionRepository
-                .findStandingByEncounterId(encounterId, ClinicalConstants.PRESCRIPTION_LOCKED);
+                .findStandingByEncounterId(encounterId, PrescriptionStatus.LOCKED.name());
         return standing.isEmpty() ? null : standing.get(standing.size() - 1);
     }
 

@@ -48,15 +48,15 @@ public final class PrescriptionConstants {
     public static final int JUSTIFICATION_MAX_LENGTH = 1000;
 
     /** System decisions for medication safety evaluation. */
-    public static final String DECISION_ALLOW = "ALLOW";
-    public static final String DECISION_WARNING = "WARNING";
-    public static final String DECISION_BLOCK = "BLOCK";
+    public static final String DECISION_ALLOW = com.hpms.enums.SafetyDecision.ALLOW.name();
+    public static final String DECISION_WARNING = com.hpms.enums.SafetyDecision.WARNING.name();
+    public static final String DECISION_BLOCK = com.hpms.enums.SafetyDecision.BLOCK.name();
 
     /** Result and severity values for allergy and DDI checks. */
-    public static final String RESULT_PASSED = "PASSED";
-    public static final String RESULT_CONFLICT = "CONFLICT";
-    public static final String SEVERITY_NONE = "NONE";
-    public static final String SEVERITY_MILD = "MILD";
-    public static final String SEVERITY_MODERATE = "MODERATE";
-    public static final String SEVERITY_SEVERE = "SEVERE";
+    public static final String RESULT_PASSED = com.hpms.enums.SafetyCheckResult.PASSED.name();
+    public static final String RESULT_CONFLICT = com.hpms.enums.SafetyCheckResult.CONFLICT.name();
+    public static final String SEVERITY_NONE = com.hpms.enums.DdiSeverity.NONE.name();
+    public static final String SEVERITY_MILD = com.hpms.enums.DdiSeverity.MILD.name();
+    public static final String SEVERITY_MODERATE = com.hpms.enums.DdiSeverity.MODERATE.name();
+    public static final String SEVERITY_SEVERE = com.hpms.enums.DdiSeverity.SEVERE.name();
 }
