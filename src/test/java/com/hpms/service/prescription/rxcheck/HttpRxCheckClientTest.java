@@ -32,11 +32,7 @@ class HttpRxCheckClientTest {
 
     @BeforeEach
     void setUp() {
-        RxCheckProperties properties = new RxCheckProperties();
-        properties.setBaseUrl("https://api.rxcheck.dev");
-        properties.setApiKey("test-key");
-        properties.setConnectTimeoutMs(1000);
-        properties.setReadTimeoutMs(2000);
+        RxCheckProperties properties = new RxCheckProperties("https://api.rxcheck.dev", "test-key", 1000, 2000);
         client = new HttpRxCheckClient(properties, objectMapper, httpClient);
     }
 
@@ -118,5 +114,13 @@ class HttpRxCheckClientTest {
     void blankInputs() {
         assertThat(client.checkInteraction(null, "aspirin")).isEmpty();
         assertThat(client.checkInteraction("warfarin", "  ")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("API key is blank or null: returns empty Optional without making HTTP request")
+    void missingApiKey() {
+        HttpRxCheckClient noKeyClient = new HttpRxCheckClient(
+                new RxCheckProperties("https://api.rxcheck.dev", "", 1000, 2000), objectMapper, httpClient);
+        assertThat(noKeyClient.checkInteraction("warfarin", "aspirin")).isEmpty();
     }
 }

@@ -39,7 +39,7 @@ public class HttpRxCheckClient implements RxCheckClient {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()))
+                .connectTimeout(Duration.ofMillis(properties.connectTimeoutMs() <= 0 ? 3000 : properties.connectTimeoutMs()))
                 .build();
     }
 
@@ -55,7 +55,7 @@ public class HttpRxCheckClient implements RxCheckClient {
         if (drug1 == null || drug2 == null || drug1.isBlank() || drug2.isBlank()) {
             return Optional.empty();
         }
-        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
+        if (properties.apiKey() == null || properties.apiKey().isBlank()) {
             log.info("RxCheck API key is not configured; skipping external interaction lookup for '{}' and '{}'",
                     drug1, drug2);
             return Optional.empty();
@@ -63,14 +63,17 @@ public class HttpRxCheckClient implements RxCheckClient {
         try {
             String encodedDrug1 = URLEncoder.encode(drug1.trim(), StandardCharsets.UTF_8);
             String encodedDrug2 = URLEncoder.encode(drug2.trim(), StandardCharsets.UTF_8);
+            String baseUrl = properties.baseUrl() == null || properties.baseUrl().isBlank()
+                    ? "https://api.rxcheck.dev" : properties.baseUrl();
             String endpointUrl = "%s/v1/interactions?drug1=%s&drug2=%s".formatted(
-                    properties.getBaseUrl().replaceAll("/+$", ""), encodedDrug1, encodedDrug2);
+                    baseUrl.replaceAll("/+$", ""), encodedDrug1, encodedDrug2);
 
+            int timeoutMs = properties.readTimeoutMs() <= 0 ? 5000 : properties.readTimeoutMs();
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpointUrl))
-                    .header("X-API-Key", properties.getApiKey())
+                    .header("X-API-Key", properties.apiKey())
                     .header("Accept", "application/json")
-                    .timeout(Duration.ofMillis(properties.getReadTimeoutMs()))
+                    .timeout(Duration.ofMillis(timeoutMs))
                     .GET()
                     .build();
 

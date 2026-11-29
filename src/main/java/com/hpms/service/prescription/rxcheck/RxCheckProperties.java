@@ -1,49 +1,20 @@
 package com.hpms.service.prescription.rxcheck;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
 /**
  * Configuration properties for the external RxCheck drug interaction service (UC-PRES-04.4).
+ * Bound directly from {@code hpms.rxcheck.*} in application.yml.
+ *
+ * @param baseUrl          endpoint of the RxCheck service
+ * @param apiKey           API key for authorization
+ * @param connectTimeoutMs connection timeout in milliseconds
+ * @param readTimeoutMs    read timeout in milliseconds
  */
-@Component
 @ConfigurationProperties(prefix = "hpms.rxcheck")
-public class RxCheckProperties {
-
-    private String baseUrl = "https://api.rxcheck.dev";
-    private String apiKey = "";
-    private int connectTimeoutMs = 3000;
-    private int readTimeoutMs = 5000;
-
-    public String getBaseUrl() {
-        return baseUrl;
-    }
-
-    public void setBaseUrl(String baseUrl) {
-        this.baseUrl = baseUrl;
-    }
-
-    public String getApiKey() {
-        return apiKey;
-    }
-
-    public void setApiKey(String apiKey) {
-        this.apiKey = apiKey;
-    }
-
-    public int getConnectTimeoutMs() {
-        return connectTimeoutMs;
-    }
-
-    public void setConnectTimeoutMs(int connectTimeoutMs) {
-        this.connectTimeoutMs = connectTimeoutMs;
-    }
-
-    public int getReadTimeoutMs() {
-        return readTimeoutMs;
-    }
-
-    public void setReadTimeoutMs(int readTimeoutMs) {
-        this.readTimeoutMs = readTimeoutMs;
-    }
-}
+public record RxCheckProperties(
+        String baseUrl,
+        String apiKey,
+        int connectTimeoutMs,
+        int readTimeoutMs
+) {}
