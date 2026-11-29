@@ -152,10 +152,10 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
 
         boolean hasSevereAllergy = highestAllergySeverity == AllergySeverity.ANAPHYLAXIS
                 || highestAllergySeverity == AllergySeverity.SEVERE;
-        boolean hasSevereDdi = highestDdiSeverity.isSevere();
+        boolean hasSevereDdi = highestDdiSeverity == DdiSeverity.SEVERE;
 
         boolean hasModerateAllergy = highestAllergySeverity == AllergySeverity.MODERATE;
-        boolean hasModerateDdi = highestDdiSeverity.isModerate();
+        boolean hasModerateDdi = highestDdiSeverity == DdiSeverity.MODERATE;
 
         SafetyDecision systemDecision;
         boolean canProceed;
@@ -190,11 +190,10 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .evaluationDateTime(now)
                 .allergyCheckResult(allergyConflicts.isEmpty() ? SafetyCheckResult.PASSED.name()
                         : SafetyCheckResult.CONFLICT.name())
-                .allergySeverity(
-                        highestAllergySeverity != null ? highestAllergySeverity.name() : PrescriptionConstants.SEVERITY_NONE)
+                .allergySeverity(highestAllergySeverity != null ? highestAllergySeverity.name() : null)
                 .ddiCheckResult(
                         ddiConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
-                .ddiSeverity(highestDdiSeverity.name())
+                .ddiSeverity(highestDdiSeverity != null ? highestDdiSeverity.name() : null)
                 .warningListJson(warningListJson)
                 .systemDecision(systemDecision.name())
                 .clinicalJustification(clinicalJustification)
@@ -411,12 +410,14 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
 
     private static DdiSeverity resolveHighestDdiSeverity(List<DdiConflictItem> conflicts) {
         if (conflicts.isEmpty()) {
-            return DdiSeverity.NONE;
+            return null;
         }
-        DdiSeverity highest = DdiSeverity.NONE;
+        DdiSeverity highest = null;
+        int lowestRank = Integer.MAX_VALUE;
         for (DdiConflictItem item : conflicts) {
             DdiSeverity severity = DdiSeverity.from(item.severity());
-            if (severity.rank() < highest.rank()) {
+            if (severity != null && severity.rank() < lowestRank) {
+                lowestRank = severity.rank();
                 highest = severity;
             }
         }

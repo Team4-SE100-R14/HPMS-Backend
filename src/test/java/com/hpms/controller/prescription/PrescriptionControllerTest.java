@@ -314,9 +314,9 @@ class PrescriptionControllerTest {
                 true,
                 null,
                 "PASSED",
-                "NONE",
+                null,
                 "PASSED",
-                "NONE",
+                null,
                 "internal / cache",
                 List.of(),
                 List.of(),
@@ -347,7 +347,7 @@ class PrescriptionControllerTest {
                 true,
                 "Bệnh nhân dùng quen liều, theo dõi chỉ số INR hàng tuần.",
                 "PASSED",
-                "NONE",
+                null,
                 "CONFLICT",
                 "MODERATE",
                 "rxcheck / external",
@@ -374,7 +374,7 @@ class PrescriptionControllerTest {
     void getLatestSafetyCheck() throws Exception {
         SafetyCheckResponse response = new SafetyCheckResponse(
                 "KTAT-26-0001", "DT-26-0087", Instant.now(), "ALLOW", true, null,
-                "PASSED", "NONE", "PASSED", "NONE", "internal / cache", List.of(), List.of(), List.of()
+                "PASSED", null, "PASSED", null, "internal / cache", List.of(), List.of(), List.of()
         );
         when(safetyService.getLatest(any(), eq("DT-26-0087"))).thenReturn(response);
         when(safetyService.getLatest(any(), eq("DT-NONE")))

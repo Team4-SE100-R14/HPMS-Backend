@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * Clinical severity classification of a drug-drug interaction (DDI).
- * Stored in {@code drug_interaction.severity} and {@code medication_safety_check.ddi_severity}.
+ * Stored in {@code drug_interaction.severity} and validated by {@code chk_drug_interaction_severity}.
  */
 public enum DdiSeverity {
 
@@ -15,12 +15,9 @@ public enum DdiSeverity {
     MODERATE(1),
 
     /** Minor interaction with minimal clinical significance; concurrent administration permissible. */
-    MILD(2),
+    MILD(2);
 
-    /** No detected interaction between the active pharmaceutical ingredients. */
-    NONE(3);
-
-    private static final List<DdiSeverity> SEVERITY_ORDER = List.of(SEVERE, MODERATE, MILD, NONE);
+    private static final List<DdiSeverity> SEVERITY_ORDER = List.of(SEVERE, MODERATE, MILD);
 
     private final int rank;
 
@@ -46,15 +43,14 @@ public enum DdiSeverity {
 
     public static DdiSeverity from(String raw) {
         if (raw == null || raw.isBlank()) {
-            return NONE;
+            return null;
         }
         String normalized = raw.trim().toUpperCase();
         return switch (normalized) {
             case "SEVERE", "NGHIEMTRONG" -> SEVERE;
             case "MODERATE", "TRUNGBINH" -> MODERATE;
             case "MILD", "NHE" -> MILD;
-            case "NONE" -> NONE;
-            default -> NONE;
+            default -> null;
         };
     }
 }

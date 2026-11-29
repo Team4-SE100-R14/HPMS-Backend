@@ -348,9 +348,9 @@ class PrescriptionSafetyServiceImplTest {
                                 .evaluationDateTime(Instant.now())
                                 .systemDecision("ALLOW")
                                 .allergyCheckResult("PASSED")
-                                .allergySeverity("NONE")
+                                .allergySeverity(null)
                                 .ddiCheckResult("PASSED")
-                                .ddiSeverity("NONE")
+                                .ddiSeverity(null)
                                 .warningListJson("[]")
                                 .build();
                 when(safetyCheckRepository.findLatestByPrescriptionId(PRESCRIPTION_ID))
