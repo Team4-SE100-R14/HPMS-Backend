@@ -46,6 +46,7 @@ public final class AuditConstants {
 
     // data_entity: electronic prescriptions
     public static final String ENTITY_PRESCRIPTION = "prescription";
+    public static final String ENTITY_SAFETY_CHECK = "medication_safety_check";
 
     // data_entity: paraclinical orders and results
     public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";

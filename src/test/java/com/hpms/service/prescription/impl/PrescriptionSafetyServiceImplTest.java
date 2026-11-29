@@ -1,0 +1,369 @@
+package com.hpms.service.prescription.impl;
+
+import tools.jackson.databind.ObjectMapper;
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.ClinicalConstants;
+import com.hpms.constant.PrescriptionConstants;
+import com.hpms.dto.request.prescription.SafetyCheckRequest;
+import com.hpms.dto.response.prescription.SafetyCheckResponse;
+import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.patient.Patient;
+import com.hpms.entity.prescription.DrugInteraction;
+import com.hpms.entity.prescription.Medication;
+import com.hpms.entity.prescription.MedicationSafetyCheck;
+import com.hpms.entity.prescription.Prescription;
+import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.exception.AppException;
+import com.hpms.exception.ClinicalErrorCode;
+import com.hpms.exception.PrescriptionErrorCode;
+import com.hpms.repository.patient.DrugAllergyHistoryRepository;
+import com.hpms.repository.patient.DrugAllergyRow;
+import com.hpms.repository.prescription.DrugInteractionRepository;
+import com.hpms.repository.prescription.MedicationSafetyCheckRepository;
+import com.hpms.repository.prescription.PrescriptionDetailRepository;
+import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.service.account.CodeGenerator;
+import com.hpms.service.encounter.Caller;
+import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.prescription.rxcheck.RxCheckClient;
+import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class PrescriptionSafetyServiceImplTest {
+
+    private static final String USER_ID = "usr_doctor";
+    private static final String STAFF_ID = "NV-26-0001";
+    private static final String ENCOUNTER_ID = "PK-26-0001";
+    private static final String PATIENT_ID = "BN-26-0001";
+    private static final String PRESCRIPTION_ID = "DT-26-0087";
+    private static final Caller CALLER = new Caller(USER_ID, "DOCTOR", List.of("DEP_OUTPATIENT"));
+
+        @Mock
+        private PrescriptionRepository prescriptionRepository;
+        @Mock
+        private PrescriptionDetailRepository detailRepository;
+        @Mock
+        private DrugAllergyHistoryRepository allergyRepository;
+        @Mock
+        private DrugInteractionRepository interactionRepository;
+        @Mock
+        private MedicationSafetyCheckRepository safetyCheckRepository;
+        @Mock
+        private RxCheckClient rxCheckClient;
+        @Mock
+        private EncounterAccessPolicy accessPolicy;
+        @Mock
+        private CodeGenerator codeGenerator;
+        @Mock
+        private AccountAuditRecorder audit;
+
+        private final Clock clock = Clock.fixed(Instant.parse("2026-10-15T08:00:00Z"), ZoneOffset.UTC);
+        private final ObjectMapper objectMapper = new ObjectMapper();
+
+        private PrescriptionSafetyServiceImpl safetyService;
+
+        private MedicalStaff doctor;
+        private Patient patient;
+        private ClinicalEncounter encounter;
+        private Prescription prescription;
+
+        @BeforeEach
+        void setUp() {
+                safetyService = new PrescriptionSafetyServiceImpl(
+                                prescriptionRepository,
+                                detailRepository,
+                                allergyRepository,
+                                interactionRepository,
+                                safetyCheckRepository,
+                                rxCheckClient,
+                                accessPolicy,
+                                codeGenerator,
+                                audit,
+                                clock,
+                                objectMapper);
+
+                doctor = MedicalStaff.builder().staffId(STAFF_ID).fullName("BS. Trần Minh").build();
+                patient = Patient.builder().patientId(PATIENT_ID).fullName("Nguyễn Văn Bệnh").build();
+                encounter = ClinicalEncounter.builder()
+                                .encounterId(ENCOUNTER_ID)
+                                .doctor(doctor)
+                                .patient(patient)
+                                .status(ClinicalConstants.PRESCRIPTION_DRAFT)
+                                .build();
+                prescription = Prescription.builder()
+                                .prescriptionId(PRESCRIPTION_ID)
+                                .encounter(encounter)
+                                .doctor(doctor)
+                                .status(ClinicalConstants.PRESCRIPTION_DRAFT)
+                                .build();
+        }
+
+        private PrescriptionDetail createLine(String detailId, String medicationId, String name,
+                        String activeIngredient) {
+                Medication medication = Medication.builder()
+                                .medicationId(medicationId)
+                                .commercialName(name)
+                                .activeIngredient(activeIngredient)
+                                .isActive(true)
+                                .build();
+                return PrescriptionDetail.builder()
+                                .detailId(detailId)
+                                .prescription(prescription)
+                                .medication(medication)
+                                .quantity(10)
+                                .dosageInstructions("1 viên/lần")
+                                .administrationRoute("Uống")
+                                .usageFrequency("Sáng 1")
+                                .durationDays(5)
+                                .build();
+        }
+
+        @Test
+        @DisplayName("Evaluating clean prescription: no allergy, no interaction -> ALLOW decision, canProceed is true")
+        void evaluateCleanPrescription() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0001");
+
+                PrescriptionDetail line1 = createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol");
+                PrescriptionDetail line2 = createLine("L2", "M2", "Amoxicillin 500mg", "Amoxicillin");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID)))
+                                .thenReturn(List.of(line1, line2));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
+                when(interactionRepository.findByPair("Paracetamol", "Amoxicillin")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Paracetamol", "Amoxicillin")).thenReturn(Optional.empty());
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_ALLOW);
+                assertThat(response.canProceed()).isTrue();
+                assertThat(response.allergyCheckResult()).isEqualTo(PrescriptionConstants.RESULT_PASSED);
+                assertThat(response.ddiCheckResult()).isEqualTo(PrescriptionConstants.RESULT_PASSED);
+                assertThat(response.warnings()).isEmpty();
+
+                verify(safetyCheckRepository).save(any(MedicationSafetyCheck.class));
+                verify(audit).record(eq(USER_ID), eq(AuditConstants.ACTION_ADD), eq(AuditConstants.ENTITY_SAFETY_CHECK),
+                                eq("KTAT-26-0001"), any());
+        }
+
+        @Test
+        @DisplayName("Patient has severe anaphylaxis allergy to an ingredient: BLOCK decision, canProceed is false")
+        void evaluateSevereAllergyBlocks() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0002");
+
+                PrescriptionDetail line = createLine("L1", "M1", "Amoxicillin 500mg", "Amoxicillin");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
+
+                DrugAllergyRow allergy = new DrugAllergyRow("Amoxicillin", "ANAPHYLAXIS", "Phù Quinke, khó thở cấp",
+                                LocalDate.now());
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(allergy));
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_BLOCK);
+                assertThat(response.canProceed()).isFalse();
+                assertThat(response.allergyCheckResult()).isEqualTo(PrescriptionConstants.RESULT_CONFLICT);
+                assertThat(response.allergySeverity()).isEqualTo("ANAPHYLAXIS");
+                assertThat(response.allergyConflicts()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Patient has moderate allergy: WARNING decision, canProceed false without justification, true with justification")
+        void evaluateModerateAllergyRequiresJustification() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0003");
+
+                PrescriptionDetail line = createLine("L1", "M1", "Aspirin 81mg", "Aspirin");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
+
+                DrugAllergyRow allergy = new DrugAllergyRow("Aspirin", "MODERATE", "Mề đay nhẹ", LocalDate.now());
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(allergy));
+
+                // Without justification -> canProceed = false
+                SafetyCheckResponse withoutJustification = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+                assertThat(withoutJustification.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                assertThat(withoutJustification.canProceed()).isFalse();
+
+                // With valid clinical justification -> canProceed = true
+                SafetyCheckResponse withJustification = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest("Đã làm test lẩy da âm tính, dùng kèm kháng histamine"));
+                assertThat(withJustification.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                assertThat(withJustification.canProceed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("DDI found in local database cache: uses cached record and does not call external RxCheck API")
+        void evaluateDdiFromDatabaseCache() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0004");
+
+                PrescriptionDetail line1 = createLine("L1", "M1", "Warfarin 5mg", "Warfarin");
+                PrescriptionDetail line2 = createLine("L2", "M2", "Aspirin 100mg", "Aspirin");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID)))
+                                .thenReturn(List.of(line1, line2));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
+
+                DrugInteraction cached = DrugInteraction.builder()
+                                .interactionId("TT-0001")
+                                .ingredientA("Warfarin")
+                                .ingredientB("Aspirin")
+                                .severity("SEVERE")
+                                .description("Nguy cơ xuất huyết cao")
+                                .build();
+                when(interactionRepository.findByPair("Warfarin", "Aspirin")).thenReturn(Optional.of(cached));
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_BLOCK);
+                assertThat(response.canProceed()).isFalse();
+                assertThat(response.ddiCheckResult()).isEqualTo(PrescriptionConstants.RESULT_CONFLICT);
+                assertThat(response.ddiConflicts()).hasSize(1);
+                assertThat(response.ddiConflicts().get(0).source()).isEqualTo("internal / cache");
+
+                verify(rxCheckClient, never()).checkInteraction(any(), any());
+        }
+
+        @Test
+        @DisplayName("DDI cache miss: calls external RxCheck, caches result in DB, returns conflict")
+        void evaluateDdiCacheMissCallsRxCheckAndAccumulates() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0005");
+                when(codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX)).thenReturn("TT-26-0099");
+
+                PrescriptionDetail line1 = createLine("L1", "M1", "Metformin 500mg", "Metformin");
+                PrescriptionDetail line2 = createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID)))
+                                .thenReturn(List.of(line1, line2));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
+                when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
+
+                RxCheckInteractionResult rxResult = new RxCheckInteractionResult(
+                                true, "moderate", 2, "Altered glycemic control",
+                                "May increase hypoglycemia risk", "Monitor blood glucose closely", List.of("DDInter"));
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(Optional.of(rxResult));
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                assertThat(response.ddiConflicts()).hasSize(1);
+                assertThat(response.ddiConflicts().get(0).source()).isEqualTo("rxcheck / external");
+
+                // Verify accumulated into database
+                ArgumentCaptor<DrugInteraction> savedInteraction = ArgumentCaptor.forClass(DrugInteraction.class);
+                verify(interactionRepository).saveAndFlush(savedInteraction.capture());
+                assertThat(savedInteraction.getValue().getInteractionId()).isEqualTo("TT-26-0099");
+                assertThat(savedInteraction.getValue().getIngredientA()).isEqualTo("Metformin");
+                assertThat(savedInteraction.getValue().getIngredientB()).isEqualTo("Ciprofloxacin");
+                assertThat(savedInteraction.getValue().getSeverity()).isEqualTo("MODERATE");
+        }
+
+        @Test
+        @DisplayName("Prescription has no medication lines: throws EMPTY_PRESCRIPTION error")
+        void evaluateEmptyLinesThrows() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of());
+
+        assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo(PrescriptionErrorCode.EMPTY_PRESCRIPTION.code()));
+    }
+
+        @Test
+        @DisplayName("Prescription is locked: throws PRESCRIPTION_LOCKED error")
+        void evaluateLockedThrows() {
+                prescription.setStatus(ClinicalConstants.PRESCRIPTION_LOCKED);
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+
+        assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo(PrescriptionErrorCode.PRESCRIPTION_LOCKED.code()));
+    }
+
+        @Test
+        @DisplayName("Doctor is not assigned to the encounter: throws DOCTOR_NOT_ASSIGNED error")
+        void evaluateUnauthorizedDoctorThrows() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(false);
+
+        assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED.code()));
+    }
+
+        @Test
+        @DisplayName("Reading latest safety check: returns snapshot or throws SAFETY_CHECK_NOT_FOUND")
+        void getLatestSnapshot() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+
+                MedicationSafetyCheck snapshot = MedicationSafetyCheck.builder()
+                                .checkId("KTAT-26-0001")
+                                .prescription(prescription)
+                                .doctor(doctor)
+                                .evaluationDateTime(Instant.now())
+                                .systemDecision("ALLOW")
+                                .allergyCheckResult("PASSED")
+                                .allergySeverity("NONE")
+                                .ddiCheckResult("PASSED")
+                                .ddiSeverity("NONE")
+                                .warningListJson("[]")
+                                .build();
+                when(safetyCheckRepository.findLatestByPrescriptionId(PRESCRIPTION_ID))
+                                .thenReturn(Optional.of(snapshot));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+                assertThat(response.checkId()).isEqualTo("KTAT-26-0001");
+                assertThat(response.systemDecision()).isEqualTo("ALLOW");
+                assertThat(response.canProceed()).isTrue();
+
+        when(safetyCheckRepository.findLatestByPrescriptionId(PRESCRIPTION_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> safetyService.getLatest(CALLER, PRESCRIPTION_ID))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND.code()));
+    }
+}

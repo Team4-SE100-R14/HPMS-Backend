@@ -22,7 +22,11 @@ public enum PrescriptionErrorCode implements BaseErrorCode {
     EMPTY_PRESCRIPTION("RX_009", "Cần thêm ít nhất một dòng thuốc trước khi lưu đơn nháp.", HttpStatus.BAD_REQUEST),
     MEDICATION_UNAVAILABLE("RX_010",
             "Thuốc đã chọn hiện không có trong danh mục thuốc của bệnh viện.", HttpStatus.BAD_REQUEST),
-    LINE_NOT_IN_PRESCRIPTION("RX_011", "Dòng thuốc không thuộc đơn thuốc này.", HttpStatus.BAD_REQUEST);
+    LINE_NOT_IN_PRESCRIPTION("RX_011", "Dòng thuốc không thuộc đơn thuốc này.", HttpStatus.BAD_REQUEST),
+    SAFETY_CHECK_NOT_FOUND("RX_012", "Chưa có kết quả kiểm tra an toàn cho đơn thuốc này.", HttpStatus.NOT_FOUND),
+    JUSTIFICATION_REQUIRED("RX_013",
+            "Đơn thuốc có cảnh báo lâm sàng. Vui lòng nhập lý do chuyên môn (tối thiểu 5 ký tự) để tiếp tục.",
+            HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String message;

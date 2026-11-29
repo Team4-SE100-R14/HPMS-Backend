@@ -1,14 +1,17 @@
 package com.hpms.controller.prescription;
 
+import com.hpms.dto.request.prescription.SafetyCheckRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
 import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
+import com.hpms.dto.response.prescription.SafetyCheckResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.exception.PrescriptionErrorCode;
 import com.hpms.service.encounter.Caller;
+import com.hpms.service.prescription.PrescriptionSafetyService;
 import com.hpms.service.prescription.PrescriptionService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
@@ -61,6 +64,7 @@ class PrescriptionControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PrescriptionService prescriptionService;
+    @MockitoBean private PrescriptionSafetyService safetyService;
 
     // ------------------------------------------------------------------
     // Opening the workspace (UC-PRES-04.1.a)
@@ -293,5 +297,95 @@ class PrescriptionControllerTest {
                 .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(prescriptionService);
+    }
+
+    // ------------------------------------------------------------------
+    // Medication Safety Check (UC-PRES-04.3, 04.4, 04.5)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Evaluating safety: 200 OK with safety check response, ALLOW decision")
+    void evaluateSafetyAllow() throws Exception {
+        SafetyCheckResponse response = new SafetyCheckResponse(
+                "KTAT-26-0001",
+                "DT-26-0087",
+                Instant.parse("2026-10-11T02:16:00Z"),
+                "ALLOW",
+                true,
+                null,
+                "PASSED",
+                "NONE",
+                "PASSED",
+                "NONE",
+                "internal / cache",
+                List.of(),
+                List.of(),
+                List.of()
+        );
+        when(safetyService.evaluate(any(), eq("DT-26-0087"), any())).thenReturn(response);
+
+        mockMvc.perform(post(UPDATE_URL + "/safety-check")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.message").value("Kết quả kiểm tra an toàn đơn thuốc"))
+                .andExpect(jsonPath("$.data.checkId").value("KTAT-26-0001"))
+                .andExpect(jsonPath("$.data.systemDecision").value("ALLOW"))
+                .andExpect(jsonPath("$.data.canProceed").value(true));
+    }
+
+    @Test
+    @DisplayName("Evaluating safety: 200 OK with WARNING and clinical justification allows proceeding")
+    void evaluateSafetyWarningWithJustification() throws Exception {
+        SafetyCheckResponse response = new SafetyCheckResponse(
+                "KTAT-26-0002",
+                "DT-26-0087",
+                Instant.parse("2026-10-11T02:17:00Z"),
+                "WARNING",
+                true,
+                "Bệnh nhân dùng quen liều, theo dõi chỉ số INR hàng tuần.",
+                "PASSED",
+                "NONE",
+                "CONFLICT",
+                "MODERATE",
+                "rxcheck / external",
+                List.of(new SafetyCheckResponse.SafetyWarningItem(
+                        "INTERACTION", "MODERATE", "Tương tác vừa", "Cần theo dõi INR")),
+                List.of(),
+                List.of(new SafetyCheckResponse.DdiConflictItem(
+                        "Warfarin", "Aspirin", "MODERATE", "Cần theo dõi INR", "rxcheck / external"))
+        );
+        when(safetyService.evaluate(any(), eq("DT-26-0087"), any())).thenReturn(response);
+
+        mockMvc.perform(post(UPDATE_URL + "/safety-check")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clinicalJustification\":\"Bệnh nhân dùng quen liều, theo dõi chỉ số INR hàng tuần.\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.systemDecision").value("WARNING"))
+                .andExpect(jsonPath("$.data.canProceed").value(true))
+                .andExpect(jsonPath("$.data.warnings.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("Reading latest safety check: 200 OK when exists, 404 when missing")
+    void getLatestSafetyCheck() throws Exception {
+        SafetyCheckResponse response = new SafetyCheckResponse(
+                "KTAT-26-0001", "DT-26-0087", Instant.now(), "ALLOW", true, null,
+                "PASSED", "NONE", "PASSED", "NONE", "internal / cache", List.of(), List.of(), List.of()
+        );
+        when(safetyService.getLatest(any(), eq("DT-26-0087"))).thenReturn(response);
+        when(safetyService.getLatest(any(), eq("DT-NONE")))
+                .thenThrow(new AppException(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND));
+
+        mockMvc.perform(get(UPDATE_URL + "/safety-check").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.checkId").value("KTAT-26-0001"));
+
+        mockMvc.perform(get("/api/v1/prescriptions/DT-NONE/safety-check").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("RX_012"));
     }
 }

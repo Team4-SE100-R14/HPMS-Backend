@@ -40,4 +40,23 @@ public final class PrescriptionConstants {
             "Không tìm thấy thuốc nào trong danh mục khớp với từ khóa. Vui lòng kiểm tra chính tả hoặc hoạt chất.";
     public static final String SEARCH_TOO_SHORT_MESSAGE =
             "Từ khóa tìm thuốc phải có ít nhất " + SEARCH_MIN_LENGTH + " ký tự chữ hoặc số";
+
+    /** Safety check identifier prefixes and length limits (UC-PRES-04.3, UC-PRES-04.4, UC-PRES-04.5). */
+    public static final String SAFETY_CHECK_CODE_PREFIX = "KTAT";
+    public static final String INTERACTION_CODE_PREFIX = "TT";
+    public static final int JUSTIFICATION_MIN_LENGTH = 5;
+    public static final int JUSTIFICATION_MAX_LENGTH = 1000;
+
+    /** System decisions for medication safety evaluation. */
+    public static final String DECISION_ALLOW = "ALLOW";
+    public static final String DECISION_WARNING = "WARNING";
+    public static final String DECISION_BLOCK = "BLOCK";
+
+    /** Result and severity values for allergy and DDI checks. */
+    public static final String RESULT_PASSED = "PASSED";
+    public static final String RESULT_CONFLICT = "CONFLICT";
+    public static final String SEVERITY_NONE = "NONE";
+    public static final String SEVERITY_MILD = "MILD";
+    public static final String SEVERITY_MODERATE = "MODERATE";
+    public static final String SEVERITY_SEVERE = "SEVERE";
 }

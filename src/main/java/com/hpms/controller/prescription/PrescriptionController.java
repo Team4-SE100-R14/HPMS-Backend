@@ -2,11 +2,14 @@ package com.hpms.controller.prescription;
 
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.controller.NoStoreResponses;
+import com.hpms.dto.request.prescription.SafetyCheckRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
 import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
+import com.hpms.dto.response.prescription.SafetyCheckResponse;
 import com.hpms.service.encounter.Caller;
+import com.hpms.service.prescription.PrescriptionSafetyService;
 import com.hpms.service.prescription.PrescriptionService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The electronic prescription controller (UC-PRES-04.1). Doctors only; which visit a doctor may prescribe for is
+ * The electronic prescription controller (UC-PRES-04.1 to UC-PRES-04.5). Doctors only; which visit a doctor may prescribe for is
  * verified by the service layer.
  *
  * <p>Nothing reaches database persistence until the first save: the doctor adds, changes and removes lines on the UI,
@@ -32,9 +35,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class PrescriptionController {
 
     private final PrescriptionService prescriptionService;
+    private final PrescriptionSafetyService safetyService;
 
-    public PrescriptionController(PrescriptionService prescriptionService) {
+    public PrescriptionController(PrescriptionService prescriptionService,
+                                  PrescriptionSafetyService safetyService) {
         this.prescriptionService = prescriptionService;
+        this.safetyService = safetyService;
     }
 
     /**
@@ -75,5 +81,31 @@ public class PrescriptionController {
     ) {
         PrescriptionResponse cancelled = prescriptionService.cancel(caller, prescriptionId);
         return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã hủy đơn thuốc nháp", cancelled));
+    }
+
+    /**
+     * Evaluates medication safety (UC-PRES-04.3, 04.4, 04.5): cross-checks allergies and drug-drug interactions.
+     * Records an append-only snapshot into medication_safety_check.
+     */
+    @PostMapping("/prescriptions/{prescriptionId}/safety-check")
+    public ResponseEntity<BaseResponse<SafetyCheckResponse>> evaluateSafety(
+            Caller caller,
+            @PathVariable String prescriptionId,
+            @Valid @RequestBody(required = false) SafetyCheckRequest request
+    ) {
+        SafetyCheckResponse response = safetyService.evaluate(
+                caller, prescriptionId, request != null ? request : new SafetyCheckRequest(null));
+        return NoStoreResponses.of(ResponseEntity.ok())
+                .body(BaseResponse.ok("Kết quả kiểm tra an toàn đơn thuốc", response));
+    }
+
+    /** Reads the latest medication safety check snapshot of a prescription (UC-PRES-04.5). */
+    @GetMapping("/prescriptions/{prescriptionId}/safety-check")
+    public ResponseEntity<BaseResponse<SafetyCheckResponse>> getLatestSafetyCheck(
+            Caller caller, @PathVariable String prescriptionId
+    ) {
+        SafetyCheckResponse response = safetyService.getLatest(caller, prescriptionId);
+        return NoStoreResponses.of(ResponseEntity.ok())
+                .body(BaseResponse.ok("Kết quả kiểm tra an toàn mới nhất", response));
     }
 }

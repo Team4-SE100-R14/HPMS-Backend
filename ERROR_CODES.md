@@ -233,6 +233,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | EMPTY_PRESCRIPTION | RX_009 | Cần thêm ít nhất một dòng thuốc trước khi lưu đơn nháp. |
 | MEDICATION_UNAVAILABLE | RX_010 | Thuốc đã chọn hiện không có trong danh mục thuốc của bệnh viện. |
 | LINE_NOT_IN_PRESCRIPTION | RX_011 | Dòng thuốc không thuộc đơn thuốc này. |
+| SAFETY_CHECK_NOT_FOUND | RX_012 | Chưa có kết quả kiểm tra an toàn cho đơn thuốc này. |
+| JUSTIFICATION_REQUIRED | RX_013 | Đơn thuốc có cảnh báo lâm sàng. Vui lòng nhập lý do chuyên môn (tối thiểu 5 ký tự) để tiếp tục. |
 
 ## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 

@@ -91,6 +91,16 @@ cors:
   max-age: ${CORS_MAX_AGE_SECONDS:3600}
   allow-credentials: ${CORS_ALLOW_CREDENTIALS:true}
 
+# -------------------------------------------------------------------
+# RxCheck External Drug Interaction Service (UC-PRES-04.4)
+# -------------------------------------------------------------------
+hpms:
+  rxcheck:
+    base-url: ${RXCHECK_BASE_URL:https://api.rxcheck.dev}
+    api-key: ${RXCHECK_API_KEY:rxck_live_NhV4wr5qWJW7OsK4kM_g2cl6QxZKfLQ1}
+    connect-timeout-ms: ${RXCHECK_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${RXCHECK_READ_TIMEOUT_MS:5000}
+
 management:
   endpoints:
     web:
