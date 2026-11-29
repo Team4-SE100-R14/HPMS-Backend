@@ -191,7 +191,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .allergyCheckResult(allergyConflicts.isEmpty() ? SafetyCheckResult.PASSED.name()
                         : SafetyCheckResult.CONFLICT.name())
                 .allergySeverity(
-                        highestAllergySeverity != null ? highestAllergySeverity.name() : DdiSeverity.NONE.name())
+                        highestAllergySeverity != null ? highestAllergySeverity.name() : PrescriptionConstants.SEVERITY_NONE)
                 .ddiCheckResult(
                         ddiConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
                 .ddiSeverity(highestDdiSeverity.name())

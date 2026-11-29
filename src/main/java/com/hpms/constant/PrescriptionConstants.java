@@ -55,7 +55,7 @@ public final class PrescriptionConstants {
     /** Result and severity values for allergy and DDI checks. */
     public static final String RESULT_PASSED = com.hpms.enums.SafetyCheckResult.PASSED.name();
     public static final String RESULT_CONFLICT = com.hpms.enums.SafetyCheckResult.CONFLICT.name();
-    public static final String SEVERITY_NONE = com.hpms.enums.DdiSeverity.NONE.name();
+    public static final String SEVERITY_NONE = "NONE";
     public static final String SEVERITY_MILD = com.hpms.enums.DdiSeverity.MILD.name();
     public static final String SEVERITY_MODERATE = com.hpms.enums.DdiSeverity.MODERATE.name();
     public static final String SEVERITY_SEVERE = com.hpms.enums.DdiSeverity.SEVERE.name();
