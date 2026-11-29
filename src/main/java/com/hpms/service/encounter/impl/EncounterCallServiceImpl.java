@@ -116,13 +116,11 @@ public class EncounterCallServiceImpl implements EncounterCallService {
                         .put("doctorId", staffId)
                         .build());
 
-        // the update cleared what was read, so the visit is read again as it is now
-        ClinicalEncounter started = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
-        log.info("Encounter {} called in by doctor {} for queue number {}", encounterId, staffId,
-                started.getQueueNumber());
-        return new CalledEncounter(started.getEncounterId(), started.getPatient().getPatientId(), departmentCode,
-                started.getQueueNumber(), staffId, doctor.getFullName(), now);
+        String patientId = encounter.getPatient().getPatientId();
+        Integer queueNumber = encounter.getQueueNumber();
+        log.info("Encounter {} called in by doctor {} for queue number {}", encounterId, staffId, queueNumber);
+        return new CalledEncounter(encounterId, patientId, departmentCode,
+                queueNumber, staffId, doctor.getFullName(), now);
     }
 
     /** A visit that is under way with a doctor other than this one was taken by that doctor, not just not waiting. */
