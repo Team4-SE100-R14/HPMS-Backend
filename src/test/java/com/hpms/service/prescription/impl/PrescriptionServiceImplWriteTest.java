@@ -1,0 +1,419 @@
+package com.hpms.service.prescription.impl;
+
+import com.hpms.dto.request.prescription.PrescriptionLineRequest;
+import com.hpms.dto.request.prescription.SavePrescriptionRequest;
+import com.hpms.dto.response.prescription.PrescriptionResponse;
+import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.patient.Patient;
+import com.hpms.entity.prescription.Medication;
+import com.hpms.entity.prescription.Prescription;
+import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.exception.AppException;
+import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.prescription.MedicationRepository;
+import com.hpms.repository.prescription.PrescriptionDetailRepository;
+import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.service.account.CodeGenerator;
+import com.hpms.service.encounter.Caller;
+import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class PrescriptionServiceImplWriteTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-28T03:20:00Z");
+    private static final String ENCOUNTER = "PK-26-0089";
+
+    @Mock private PrescriptionRepository prescriptionRepository;
+    @Mock private PrescriptionDetailRepository detailRepository;
+    @Mock private ClinicalEncounterRepository encounterRepository;
+    @Mock private MedicationRepository medicationRepository;
+    @Mock private MedicalStaffRepository medicalStaffRepository;
+    @Mock private CodeGenerator codeGenerator;
+    @Mock private AccountAuditRecorder audit;
+    @Mock private PlatformTransactionManager transactionManager;
+
+    private PrescriptionServiceImpl service;
+    private ClinicalEncounter encounter;
+    private MedicalStaff doctor;
+    private Medication amlodipine;
+    private Medication paracetamol;
+    private final Caller caller = new Caller("usr_doctor", "DOCTOR", Set.of("DEP_OUTPATIENT"));
+
+    @BeforeEach
+    void setUp() {
+        doctor = MedicalStaff.builder().staffId("NV-26-0002").fullName("Trần Minh Khoa").build();
+        encounter = ClinicalEncounter.builder().encounterId(ENCOUNTER)
+                .patient(Patient.builder().patientId("BN-26-0901").build()).doctor(doctor)
+                .status("IN_PROGRESS").isLocked(false).build();
+        amlodipine = medication("TH-0001", "Amlodipine 5mg", "Amlodipine", true);
+        paracetamol = medication("TH-0007", "Panadol 500mg", "Paracetamol", true);
+
+        when(medicalStaffRepository.findStaffIdByAccountId("usr_doctor")).thenReturn(Optional.of("NV-26-0002"));
+        when(encounterRepository.findByIdForUpdate(ENCOUNTER)).thenReturn(Optional.of(encounter));
+        when(prescriptionRepository.findByEncounter_EncounterIdAndStatus(anyString(), anyString()))
+                .thenReturn(Optional.empty());
+        when(prescriptionRepository.findStandingByEncounterId(anyString(), anyString())).thenReturn(List.of());
+        when(prescriptionRepository.saveAndFlush(any(Prescription.class))).thenAnswer(call -> call.getArgument(0));
+        when(medicationRepository.findAllById(anyIterable())).thenReturn(List.of(amlodipine, paracetamol));
+        when(codeGenerator.next("DT")).thenReturn("DT-26-0087");
+        when(detailRepository.findByPrescriptionIds(anyCollection())).thenReturn(List.of());
+        when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+
+        service = new PrescriptionServiceImpl(prescriptionRepository, detailRepository, encounterRepository,
+                medicationRepository, new EncounterAccessPolicy(medicalStaffRepository, encounterRepository),
+                codeGenerator, audit, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+    }
+
+    private static Medication medication(String code, String name, String ingredient, boolean active) {
+        return Medication.builder().medicationId(code).medicationCode(code).commercialName(name)
+                .activeIngredient(ingredient).dosageStrength("500").unitOfMeasure("mg").administrationRoute("Uống")
+                .dosageForm("Viên nén").isActive(active).build();
+    }
+
+    private static PrescriptionLineRequest line(String detailId, String medId, int quantity) {
+        return new PrescriptionLineRequest(detailId, medId, quantity, "1 viên/lần", "Uống",
+                "Sáng 1 viên sau ăn", 30);
+    }
+
+    private static SavePrescriptionRequest request(String instructions, PrescriptionLineRequest... lines) {
+        return new SavePrescriptionRequest(instructions, List.of(lines));
+    }
+
+    private Prescription draft() {
+        Prescription draft = Prescription.builder().prescriptionId("DT-26-0087").prescriptionCode("DT-26-0087")
+                .encounter(encounter).doctor(doctor).prescribedDateTime(NOW)
+                .doctorInstructions("Lời dặn cũ").status("DRAFT").createdAt(NOW).updatedAt(NOW).build();
+        when(prescriptionRepository.findById("DT-26-0087")).thenReturn(Optional.of(draft));
+        when(prescriptionRepository.findByIdForUpdate("DT-26-0087")).thenReturn(Optional.of(draft));
+        return draft;
+    }
+
+    private PrescriptionDetail saved(Prescription prescription, String detailId, Medication medication) {
+        return PrescriptionDetail.builder().detailId(detailId).prescription(prescription).medication(medication)
+                .quantity(30).dosageInstructions("1 viên/lần").administrationRoute("Uống")
+                .usageFrequency("Sáng 1 viên sau ăn").durationDays(30).build();
+    }
+
+    private void assertCreateRefusedWith(String code, SavePrescriptionRequest req) {
+        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, req))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+    private void assertUpdateRefusedWith(String code, SavePrescriptionRequest req) {
+        assertThatThrownBy(() -> service.saveDraft(caller, "DT-26-0087", req))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+    private void assertCancelRefusedWith(String code) {
+        assertThatThrownBy(() -> service.cancel(caller, "DT-26-0087"))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+    // ------------------------------------------------------------------
+    // First save: creating
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("The first save creates the prescription with its code, stamps the time, numbers the lines and records it")
+    void createsDraft() {
+        SavePrescriptionRequest request = request("Tái khám sau 1 tháng",
+                line(null, "TH-0001", 30), line(null, "TH-0007", 20));
+
+        PrescriptionResponse response = service.createDraft(caller, ENCOUNTER, request);
+
+        assertThat(response.prescriptionId()).isEqualTo("DT-26-0087");
+        assertThat(response.prescriptionCode()).isEqualTo("DT-26-0087");
+        assertThat(response.status()).isEqualTo("DRAFT");
+        assertThat(response.prescribedAt()).isEqualTo(NOW);
+        assertThat(response.doctor().staffId()).isEqualTo("NV-26-0002");
+        assertThat(response.doctorInstructions()).isEqualTo("Tái khám sau 1 tháng");
+        assertThat(response.lines()).hasSize(2);
+        assertThat(response.lines().get(0).detailId()).isEqualTo("CTDT-DT-26-0087-0001");
+        assertThat(response.lines().get(0).medication().commercialName()).isEqualTo("Amlodipine 5mg");
+        assertThat(response.lines().get(1).detailId()).isEqualTo("CTDT-DT-26-0087-0002");
+        assertThat(response.lines().get(1).medication().commercialName()).isEqualTo("Panadol 500mg");
+
+        ArgumentCaptor<Prescription> savedPrescription = ArgumentCaptor.forClass(Prescription.class);
+        verify(prescriptionRepository).saveAndFlush(savedPrescription.capture());
+        assertThat(savedPrescription.getValue().getDoctorInstructions()).isEqualTo("Tái khám sau 1 tháng");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PrescriptionDetail>> savedLines = ArgumentCaptor.forClass(List.class);
+        verify(detailRepository).saveAll(savedLines.capture());
+        assertThat(savedLines.getValue()).hasSize(2);
+
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("ADD"), eq("prescription"), eq("DT-26-0087"), diff.capture());
+        assertThat(diff.getValue()).contains("lineCount").contains("2").doesNotContain("Amlodipine");
+    }
+
+    @Test
+    @DisplayName("Creating when the visit already has a draft or a locked prescription is refused with RX_006")
+    void alreadyHasPrescription() {
+        SavePrescriptionRequest request = request(null, line(null, "TH-0001", 30));
+
+        when(prescriptionRepository.findByEncounter_EncounterIdAndStatus(ENCOUNTER, "DRAFT"))
+                .thenReturn(Optional.of(Prescription.builder().prescriptionId("DT-OLD").build()));
+        assertCreateRefusedWith("RX_006", request);
+
+        when(prescriptionRepository.findByEncounter_EncounterIdAndStatus(ENCOUNTER, "DRAFT")).thenReturn(Optional.empty());
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED"))
+                .thenReturn(List.of(Prescription.builder().prescriptionId("DT-LOCKED").build()));
+        assertCreateRefusedWith("RX_006", request);
+
+        verify(prescriptionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("Creating with an empty lines list is RX_009, and a medication not in use is RX_010")
+    void emptyOrUnavailableMedication() {
+        assertCreateRefusedWith("RX_009", new SavePrescriptionRequest("Lời dặn", List.of()));
+        assertCreateRefusedWith("RX_009", new SavePrescriptionRequest("Lời dặn", null));
+
+        when(medicationRepository.findAllById(anyIterable())).thenReturn(List.of());
+        assertCreateRefusedWith("RX_010", request(null, line(null, "TH-MISSING", 5)));
+
+        Medication outOfUse = medication("TH-OFF", "Ngừng lưu hành", "X", false);
+        when(medicationRepository.findAllById(anyIterable())).thenReturn(List.of(outOfUse));
+        assertCreateRefusedWith("RX_010", request(null, line(null, "TH-OFF", 5)));
+    }
+
+    @Test
+    @DisplayName("Another doctor, a signed visit and one not in progress are refused")
+    void createRefusals() {
+        SavePrescriptionRequest request = request(null, line(null, "TH-0001", 5));
+
+        encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").build());
+        assertCreateRefusedWith("CLI_004", request);
+
+        encounter.setDoctor(doctor);
+        encounter.setIsLocked(true);
+        encounter.setStatus("COMPLETED");
+        assertCreateRefusedWith("CLI_002", request);
+
+        encounter.setIsLocked(false);
+        encounter.setStatus("AWAITING_LAB");
+        assertCreateRefusedWith("CLI_006", request);
+    }
+
+    // ------------------------------------------------------------------
+    // Saving again: updating
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Saving again: lines are added, updated and removed to match the request, and instructions change")
+    void savesDraftAgain() {
+        Prescription draft = draft();
+        PrescriptionDetail oldFirst = saved(draft, "CTDT-DT-26-0087-0001", amlodipine);
+        PrescriptionDetail oldSecond = saved(draft, "CTDT-DT-26-0087-0002", paracetamol);
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087")))
+                .thenReturn(List.of(oldFirst, oldSecond));
+
+        SavePrescriptionRequest request = request("Lời dặn mới",
+                new PrescriptionLineRequest("CTDT-DT-26-0087-0001", "TH-0001", 60, "2 viên/lần", "Uống",
+                        "Sáng 1 chiều 1", 30),
+                line(null, "TH-0007", 10));
+
+        PrescriptionResponse response = service.saveDraft(caller, "DT-26-0087", request);
+
+        assertThat(draft.getDoctorInstructions()).isEqualTo("Lời dặn mới");
+        assertThat(draft.getUpdatedAt()).isEqualTo(NOW);
+        assertThat(oldFirst.getQuantity()).isEqualTo(60);
+        assertThat(oldFirst.getDosageInstructions()).isEqualTo("2 viên/lần");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PrescriptionDetail>> removed = ArgumentCaptor.forClass(List.class);
+        verify(detailRepository).deleteAll(removed.capture());
+        assertThat(removed.getValue()).extracting(PrescriptionDetail::getDetailId)
+                .containsExactly("CTDT-DT-26-0087-0002");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PrescriptionDetail>> added = ArgumentCaptor.forClass(List.class);
+        verify(detailRepository).saveAll(added.capture());
+        assertThat(added.getValue()).hasSize(1);
+        assertThat(added.getValue().get(0).getDetailId()).isEqualTo("CTDT-DT-26-0087-0003");
+
+        assertThat(response.lines()).hasSize(2);
+        assertThat(response.lines().get(0).detailId()).isEqualTo("CTDT-DT-26-0087-0001");
+        assertThat(response.lines().get(1).detailId()).isEqualTo("CTDT-DT-26-0087-0003");
+
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("UPDATE"), eq("prescription"), eq("DT-26-0087"), diff.capture());
+        assertThat(diff.getValue()).contains("linesAdded").contains("1")
+                .contains("linesChanged").contains("1")
+                .contains("linesRemoved").contains("1");
+    }
+
+    @Test
+    @DisplayName("Saving what is already there touches and audits nothing")
+    void savingSameContentChangesNothing() {
+        Prescription draft = draft();
+        PrescriptionDetail line = saved(draft, "CTDT-DT-26-0087-0001", amlodipine);
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        SavePrescriptionRequest request = request("Lời dặn cũ",
+                new PrescriptionLineRequest("CTDT-DT-26-0087-0001", "TH-0001", 30, "1 viên/lần", "Uống",
+                        "Sáng 1 viên sau ăn", 30));
+
+        PrescriptionResponse response = service.saveDraft(caller, "DT-26-0087", request);
+
+        assertThat(response.lines()).hasSize(1);
+        verify(detailRepository, never()).deleteAll(anyIterable());
+        verify(detailRepository, never()).saveAll(anyIterable());
+        verify(audit, never()).record(anyString(), eq("UPDATE"), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("A line from another prescription, or the same line twice, is refused with RX_011")
+    void lineFromAnotherPrescription() {
+        Prescription draft = draft();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087")))
+                .thenReturn(List.of(saved(draft, "CTDT-DT-26-0087-0001", amlodipine)));
+
+        assertUpdateRefusedWith("RX_011", request(null, line("CTDT-DT-26-0001-0001", "TH-0001", 5)));
+        assertUpdateRefusedWith("RX_011", request(null,
+                line("CTDT-DT-26-0087-0001", "TH-0001", 5), line("CTDT-DT-26-0087-0001", "TH-0001", 6)));
+    }
+
+    @Test
+    @DisplayName("A locked prescription is refused with RX_007 and a cancelled one with RX_008, and nothing changes")
+    void finalPrescriptionsAreNotChanged() {
+        Prescription draft = draft();
+        SavePrescriptionRequest request = request("Lời dặn mới", line(null, "TH-0001", 5));
+
+        draft.setStatus("LOCKED");
+        assertUpdateRefusedWith("RX_007", request);
+        draft.setStatus("CANCELLED");
+        assertUpdateRefusedWith("RX_008", request);
+
+        assertThat(draft.getDoctorInstructions()).isEqualTo("Lời dặn cũ");
+        verify(detailRepository, never()).saveAll(anyIterable());
+    }
+
+    @Test
+    @DisplayName("Another doctor, an unknown prescription and a visit that is no longer in progress are refused")
+    void updateRefusals() {
+        Prescription draft = draft();
+        SavePrescriptionRequest request = request(null, line(null, "TH-0001", 5));
+
+        encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").build());
+        assertUpdateRefusedWith("CLI_004", request);
+
+        encounter.setDoctor(doctor);
+        encounter.setStatus("AWAITING_LAB");
+        assertUpdateRefusedWith("CLI_006", request);
+
+        when(prescriptionRepository.findById("DT-26-0087")).thenReturn(Optional.empty());
+        assertUpdateRefusedWith("RX_001", request);
+        assertThat(draft.getStatus()).isEqualTo("DRAFT");
+    }
+
+    @Test
+    @DisplayName("The visit is locked before the prescription, with the lock the sign-off takes")
+    void locksTheVisitFirst() {
+        Prescription draft = draft();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of());
+
+        service.saveDraft(caller, "DT-26-0087", request("Lời dặn mới", line(null, "TH-0001", 5)));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(encounterRepository, prescriptionRepository);
+        order.verify(encounterRepository).findByIdForUpdate(ENCOUNTER);
+        order.verify(prescriptionRepository).findByIdForUpdate("DT-26-0087");
+        assertThat(draft.getDoctorInstructions()).isEqualTo("Lời dặn mới");
+    }
+
+    // ------------------------------------------------------------------
+    // Cancelling (UC-PRES-04.1.f)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("A draft is cancelled: kept as CANCELLED, recorded, and the lines are still shown")
+    void cancelsTheDraft() {
+        Prescription draft = draft();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087")))
+                .thenReturn(List.of(saved(draft, "CTDT-DT-26-0087-0001", amlodipine)));
+
+        PrescriptionResponse response = service.cancel(caller, "DT-26-0087");
+
+        assertThat(draft.getStatus()).isEqualTo("CANCELLED");
+        assertThat(draft.getUpdatedAt()).isEqualTo(NOW);
+        assertThat(response.status()).isEqualTo("CANCELLED");
+        assertThat(response.lines()).hasSize(1);
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("CANCEL"), eq("prescription"), eq("DT-26-0087"), diff.capture());
+        assertThat(diff.getValue()).contains("DRAFT").contains("CANCELLED");
+    }
+
+    @Test
+    @DisplayName("A draft can still be cancelled while the visit awaits results")
+    void cancelWhileAwaitingResults() {
+        Prescription draft = draft();
+        encounter.setStatus("AWAITING_LAB");
+
+        service.cancel(caller, "DT-26-0087");
+
+        assertThat(draft.getStatus()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    @DisplayName("A locked prescription is never cancelled (RX_007), a cancelled one is not cancelled twice (RX_008)")
+    void cancelRefusals() {
+        Prescription draft = draft();
+
+        draft.setStatus("LOCKED");
+        assertCancelRefusedWith("RX_007");
+        draft.setStatus("CANCELLED");
+        assertCancelRefusedWith("RX_008");
+
+        assertThat(draft.getStatus()).isEqualTo("CANCELLED");
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit, org.mockito.Mockito.times(2)).recordRefusal(eq("usr_doctor"), eq("CANCEL"), eq("prescription"),
+                eq("DT-26-0087"), diff.capture());
+        assertThat(diff.getValue()).contains("RX_008");
+    }
+
+    @Test
+    @DisplayName("Only the doctor of the visit cancels, and an unknown prescription is RX_001")
+    void cancelOnlyByTheDoctorOfTheVisit() {
+        Prescription draft = draft();
+        encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").build());
+        assertCancelRefusedWith("CLI_004");
+        assertThat(draft.getStatus()).isEqualTo("DRAFT");
+
+        when(prescriptionRepository.findById("DT-26-0087")).thenReturn(Optional.empty());
+        assertCancelRefusedWith("RX_001");
+    }
+}

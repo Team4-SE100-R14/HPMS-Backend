@@ -1,0 +1,297 @@
+package com.hpms.controller.prescription;
+
+import com.hpms.dto.request.prescription.SavePrescriptionRequest;
+import com.hpms.dto.response.prescription.PrescriptionResponse;
+import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
+import com.hpms.enums.Role;
+import com.hpms.exception.AppException;
+import com.hpms.exception.ClinicalErrorCode;
+import com.hpms.exception.EncounterErrorCode;
+import com.hpms.exception.PrescriptionErrorCode;
+import com.hpms.service.encounter.Caller;
+import com.hpms.service.prescription.PrescriptionService;
+import com.hpms.support.ControllerSliceTest;
+import com.hpms.support.TestTokens;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ControllerSliceTest(PrescriptionController.class)
+class PrescriptionControllerTest {
+
+    private static final String ENCOUNTER = "PK-26-0089";
+    private static final String URL = "/api/v1/encounters/" + ENCOUNTER + "/prescription";
+    private static final String CREATE_URL = "/api/v1/encounters/" + ENCOUNTER + "/prescriptions";
+    private static final String UPDATE_URL = "/api/v1/prescriptions/DT-26-0087";
+
+    private static final String LINE = "{\"medicationId\":\"TH-0001\",\"quantity\":30,"
+            + "\"dosageInstructions\":\"1 viên/lần\",\"administrationRoute\":\"Uống\","
+            + "\"usageFrequency\":\"Sáng 1 viên sau ăn\",\"durationDays\":30}";
+    private static final String BODY = "{\"doctorInstructions\":\"Tái khám sau 1 tháng\",\"lines\":[" + LINE + "]}";
+
+    private static final PrescriptionResponse DRAFT = new PrescriptionResponse("DT-26-0087", "DT-26-0087", "DRAFT",
+            Instant.parse("2026-10-11T02:15:00Z"), new PrescriptionResponse.Doctor("NV-26-0002", "Trần Minh Khoa"),
+            "Tái khám sau 1 tháng, theo dõi huyết áp tại nhà.", null, null,
+            List.of(new PrescriptionResponse.Line("CTDT-DT-26-0087-0001",
+                    new PrescriptionResponse.Medication("TH-0001", "TH-0001", "Amlodipine 5mg", "Amlodipine", "5", "mg",
+                            "Viên nén"),
+                    30, "1 viên/lần", "Uống", "Sáng 1 viên sau ăn", 30)));
+
+    @Autowired private MockMvc mockMvc;
+    @MockitoBean private PrescriptionService prescriptionService;
+
+    // ------------------------------------------------------------------
+    // Opening the workspace (UC-PRES-04.1.a)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("A doctor opens the prescribing screen: 200 with the draft, its lines and the medication, nothing cacheable")
+    void open() throws Exception {
+        when(prescriptionService.openWorkspace(any(), eq(ENCOUNTER)))
+                .thenReturn(new PrescriptionWorkspaceResponse(ENCOUNTER, true, DRAFT, null));
+
+        mockMvc.perform(get(URL).with(TestTokens.access(Role.DOCTOR, "DEP_OUTPATIENT")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.encounterId").value(ENCOUNTER))
+                .andExpect(jsonPath("$.data.canPrescribe").value(true))
+                .andExpect(jsonPath("$.data.effective").value((Object) null))
+                .andExpect(jsonPath("$.data.draft.prescriptionId").value("DT-26-0087"))
+                .andExpect(jsonPath("$.data.draft.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.draft.doctor.fullName").value("Trần Minh Khoa"))
+                .andExpect(jsonPath("$.data.draft.doctorInstructions")
+                        .value("Tái khám sau 1 tháng, theo dõi huyết áp tại nhà."))
+                .andExpect(jsonPath("$.data.draft.lines.length()").value(1))
+                .andExpect(jsonPath("$.data.draft.lines[0].detailId").value("CTDT-DT-26-0087-0001"))
+                .andExpect(jsonPath("$.data.draft.lines[0].medication.medicationId").value("TH-0001"))
+                .andExpect(jsonPath("$.data.draft.lines[0].medication.commercialName").value("Amlodipine 5mg"))
+                .andExpect(jsonPath("$.data.draft.lines[0].medication.activeIngredient").value("Amlodipine"))
+                .andExpect(jsonPath("$.data.draft.lines[0].quantity").value(30))
+                .andExpect(jsonPath("$.data.draft.lines[0].dosageInstructions").value("1 viên/lần"))
+                .andExpect(jsonPath("$.data.draft.lines[0].administrationRoute").value("Uống"))
+                .andExpect(jsonPath("$.data.draft.lines[0].usageFrequency").value("Sáng 1 viên sau ăn"))
+                .andExpect(jsonPath("$.data.draft.lines[0].durationDays").value(30));
+
+        ArgumentCaptor<Caller> callerCaptor = ArgumentCaptor.forClass(Caller.class);
+        verify(prescriptionService).openWorkspace(callerCaptor.capture(), eq(ENCOUNTER));
+        assertThat(callerCaptor.getValue().userId()).isEqualTo(TestTokens.USER_ID);
+    }
+
+    @Test
+    @DisplayName("Opening when nothing was saved yet: 200, can prescribe, both prescriptions are null")
+    void openEmpty() throws Exception {
+        when(prescriptionService.openWorkspace(any(), eq(ENCOUNTER)))
+                .thenReturn(new PrescriptionWorkspaceResponse(ENCOUNTER, true, null, null));
+
+        mockMvc.perform(get(URL).with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canPrescribe").value(true))
+                .andExpect(jsonPath("$.data.draft").value((Object) null))
+                .andExpect(jsonPath("$.data.effective").value((Object) null));
+    }
+
+    @Test
+    @DisplayName("Opening a signed visit: 200, cannot prescribe, only the prescription in force is shown")
+    void openSigned() throws Exception {
+        PrescriptionResponse effective = new PrescriptionResponse("DT-26-0080", "DT-26-0080", "LOCKED",
+                Instant.parse("2026-10-01T08:00:00Z"), DRAFT.doctor(), "Uống đều", null, null, DRAFT.lines());
+        when(prescriptionService.openWorkspace(any(), eq(ENCOUNTER)))
+                .thenReturn(new PrescriptionWorkspaceResponse(ENCOUNTER, false, null, effective));
+
+        mockMvc.perform(get(URL).with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canPrescribe").value(false))
+                .andExpect(jsonPath("$.data.draft").value((Object) null))
+                .andExpect(jsonPath("$.data.effective.prescriptionId").value("DT-26-0080"))
+                .andExpect(jsonPath("$.data.effective.status").value("LOCKED"));
+    }
+
+    @Test
+    @DisplayName("What the service refuses comes back with its code and status: visit not found, not assigned, profile missing")
+    void openRefusals() throws Exception {
+        when(prescriptionService.openWorkspace(any(), eq("PK-MISSING")))
+                .thenThrow(new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+        when(prescriptionService.openWorkspace(any(), eq("PK-OTHER")))
+                .thenThrow(new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED));
+        when(prescriptionService.openWorkspace(any(), eq("PK-NOPROFILE")))
+                .thenThrow(new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+
+        mockMvc.perform(get("/api/v1/encounters/PK-MISSING/prescription").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("CLI_001"));
+        mockMvc.perform(get("/api/v1/encounters/PK-OTHER/prescription").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("CLI_004"));
+        mockMvc.perform(get("/api/v1/encounters/PK-NOPROFILE/prescription").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("ENC_009"));
+    }
+
+    @Test
+    @DisplayName("Only a doctor opens the prescribing screen: others get 403, without a token it is 401")
+    void openOnlyForDoctors() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN, Role.PATIENT)) {
+            mockMvc.perform(get(URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get(URL)).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(prescriptionService);
+    }
+
+    // ------------------------------------------------------------------
+    // Writing: creating, saving again and cancelling (UC-PRES-04.1.e, 04.1.f)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("The first save: 201 Created with the draft, nothing cacheable")
+    void create() throws Exception {
+        when(prescriptionService.createDraft(any(), eq(ENCOUNTER), any())).thenReturn(DRAFT);
+
+        mockMvc.perform(post(CREATE_URL).with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.message").value("Đã lưu đơn thuốc nháp"))
+                .andExpect(jsonPath("$.data.prescriptionId").value("DT-26-0087"))
+                .andExpect(jsonPath("$.data.status").value("DRAFT"));
+
+        ArgumentCaptor<SavePrescriptionRequest> requestCaptor = ArgumentCaptor.forClass(SavePrescriptionRequest.class);
+        verify(prescriptionService).createDraft(any(), eq(ENCOUNTER), requestCaptor.capture());
+        assertThat(requestCaptor.getValue().doctorInstructions()).isEqualTo("Tái khám sau 1 tháng");
+        assertThat(requestCaptor.getValue().lines()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Saving the draft again: 200 with the draft")
+    void saveAgain() throws Exception {
+        when(prescriptionService.saveDraft(any(), eq("DT-26-0087"), any())).thenReturn(DRAFT);
+
+        mockMvc.perform(put(UPDATE_URL).with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.message").value("Đã lưu đơn thuốc nháp"))
+                .andExpect(jsonPath("$.data.prescriptionId").value("DT-26-0087"));
+
+        verify(prescriptionService).saveDraft(any(), eq("DT-26-0087"), any());
+    }
+
+    @Test
+    @DisplayName("A line with bad fields is a 400 validation error: quantity <= 0, text shorter than 2, duration < 1")
+    void lineValidation() throws Exception {
+        String badQuantity = "{\"medicationId\":\"TH-1\",\"quantity\":0,\"dosageInstructions\":\"1 viên\","
+                + "\"administrationRoute\":\"Uống\",\"usageFrequency\":\"Sáng 1\",\"durationDays\":5}";
+        String textTooShort = "{\"medicationId\":\"TH-1\",\"quantity\":1,\"dosageInstructions\":\"a\","
+                + "\"administrationRoute\":\"Uống\",\"usageFrequency\":\"Sáng 1\",\"durationDays\":5}";
+        String badDuration = "{\"medicationId\":\"TH-1\",\"quantity\":1,\"dosageInstructions\":\"1 viên\","
+                + "\"administrationRoute\":\"Uống\",\"usageFrequency\":\"Sáng 1\",\"durationDays\":0}";
+
+        for (String line : List.of(badQuantity, textTooShort, badDuration)) {
+            mockMvc.perform(post(CREATE_URL).with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"lines\":[" + line + "]}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        verifyNoInteractions(prescriptionService);
+    }
+
+    @Test
+    @DisplayName("More than 50 lines is refused with a 400 validation error")
+    void tooManyLines() throws Exception {
+        String fiftyOne = String.join(",", Collections.nCopies(51, LINE));
+
+        mockMvc.perform(post(CREATE_URL).with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[" + fiftyOne + "]}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(prescriptionService);
+    }
+
+    @Test
+    @DisplayName("Cancelling: 200 with the prescription as cancelled")
+    void cancel() throws Exception {
+        when(prescriptionService.cancel(any(), eq("DT-26-0087"))).thenReturn(new PrescriptionResponse("DT-26-0087",
+                "DT-26-0087", "CANCELLED", DRAFT.prescribedAt(), DRAFT.doctor(), null, null, null, DRAFT.lines()));
+
+        mockMvc.perform(post(UPDATE_URL + "/cancel").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.message").value("Đã hủy đơn thuốc nháp"))
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+    }
+
+    @Test
+    @DisplayName("What the service refuses comes back with its code and status: no line, locked, already there, unavailable")
+    void writeRefusals() throws Exception {
+        when(prescriptionService.createDraft(any(), eq("PK-1"), any()))
+                .thenThrow(new AppException(PrescriptionErrorCode.EMPTY_PRESCRIPTION));
+        when(prescriptionService.createDraft(any(), eq("PK-2"), any()))
+                .thenThrow(new AppException(PrescriptionErrorCode.ENCOUNTER_ALREADY_HAS_PRESCRIPTION));
+        when(prescriptionService.createDraft(any(), eq("PK-3"), any()))
+                .thenThrow(new AppException(PrescriptionErrorCode.MEDICATION_UNAVAILABLE));
+        when(prescriptionService.saveDraft(any(), eq("DT-LOCKED"), any()))
+                .thenThrow(new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED));
+        when(prescriptionService.saveDraft(any(), eq("DT-GONE"), any()))
+                .thenThrow(new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+        when(prescriptionService.cancel(any(), eq("DT-LOCKED")))
+                .thenThrow(new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED));
+        when(prescriptionService.cancel(any(), eq("DT-DONE")))
+                .thenThrow(new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_DRAFT));
+
+        postCreate("PK-1").andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("RX_009"));
+        postCreate("PK-2").andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("RX_006"));
+        postCreate("PK-3").andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("RX_010"));
+        mockMvc.perform(put("/api/v1/prescriptions/DT-LOCKED").with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("RX_007"));
+        mockMvc.perform(put("/api/v1/prescriptions/DT-GONE").with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("RX_001"));
+        mockMvc.perform(post("/api/v1/prescriptions/DT-LOCKED/cancel").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("RX_007"));
+        mockMvc.perform(post("/api/v1/prescriptions/DT-DONE/cancel").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("RX_008"));
+    }
+
+    private ResultActions postCreate(String encounterId) throws Exception {
+        return mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/prescriptions")
+                .with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON).content(BODY));
+    }
+
+    @Test
+    @DisplayName("Only a doctor writes a prescription: others get 403, without a token it is 401, nothing reaches the service")
+    void writeOnlyForDoctors() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN, Role.PATIENT)) {
+            mockMvc.perform(post(CREATE_URL).with(TestTokens.access(role)).contentType(MediaType.APPLICATION_JSON)
+                    .content(BODY)).andExpect(status().isForbidden());
+            mockMvc.perform(put(UPDATE_URL).with(TestTokens.access(role)).contentType(MediaType.APPLICATION_JSON)
+                    .content(BODY)).andExpect(status().isForbidden());
+            mockMvc.perform(post(UPDATE_URL + "/cancel").with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post(CREATE_URL).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(prescriptionService);
+    }
+}

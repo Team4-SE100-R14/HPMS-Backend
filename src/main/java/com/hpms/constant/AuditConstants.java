@@ -20,6 +20,7 @@ public final class AuditConstants {
     public static final String ACTION_LOGOUT = "LOGOUT";
     public static final String ACTION_UNMASK = "UNMASK";
     public static final String ACTION_VIEW = "VIEW";
+    public static final String ACTION_CANCEL = "CANCEL";
 
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
@@ -42,6 +43,9 @@ public final class AuditConstants {
     /** The visits a doctor has open (in progress or awaiting results), read by that doctor. */
     public static final String ENTITY_MY_ENCOUNTERS = "clinical_encounter.mine";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
+
+    // data_entity: electronic prescriptions
+    public static final String ENTITY_PRESCRIPTION = "prescription";
 
     // data_entity: paraclinical orders and results
     public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";

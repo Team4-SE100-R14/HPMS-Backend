@@ -1,0 +1,466 @@
+package com.hpms.service.prescription.impl;
+
+import com.hpms.constant.AuditConstants;
+import com.hpms.constant.ClinicalConstants;
+import com.hpms.constant.PiiConstants;
+import com.hpms.constant.PrescriptionConstants;
+import com.hpms.dto.request.prescription.PrescriptionLineRequest;
+import com.hpms.dto.request.prescription.SavePrescriptionRequest;
+import com.hpms.dto.response.prescription.PrescriptionResponse;
+import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
+import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.prescription.Medication;
+import com.hpms.entity.prescription.Prescription;
+import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.exception.AppException;
+import com.hpms.exception.ClinicalErrorCode;
+import com.hpms.exception.EncounterErrorCode;
+import com.hpms.exception.PrescriptionErrorCode;
+import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.prescription.MedicationRepository;
+import com.hpms.repository.prescription.PrescriptionDetailRepository;
+import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.service.account.CodeGenerator;
+import com.hpms.service.encounter.Caller;
+import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.prescription.PrescriptionService;
+import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.util.AuditJson;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Electronic prescription service implementation (UC-PRES-04.1). Every operation is a programmatic transaction
+ * so that any refusal can be recorded in the audit log after transaction rollback and permanently retained.
+ *
+ * <p>Every write locks the visit's row first (pessimistic lock) before locking the prescription row, ensuring
+ * deterministic ordering across saves, cancellations and examination sign-offs.
+ */
+@Service
+public class PrescriptionServiceImpl implements PrescriptionService {
+
+    private static final String CARD_PRESCRIPTION = "prescription";
+    private static final int LINE_NUMBER_DIGITS = 4;
+
+    private final PrescriptionRepository prescriptionRepository;
+    private final PrescriptionDetailRepository detailRepository;
+    private final ClinicalEncounterRepository encounterRepository;
+    private final MedicationRepository medicationRepository;
+    private final EncounterAccessPolicy accessPolicy;
+    private final CodeGenerator codeGenerator;
+    private final AccountAuditRecorder audit;
+    private final Clock clock;
+    private final TransactionTemplate transaction;
+
+    public PrescriptionServiceImpl(PrescriptionRepository prescriptionRepository,
+                                   PrescriptionDetailRepository detailRepository,
+                                   ClinicalEncounterRepository encounterRepository,
+                                   MedicationRepository medicationRepository,
+                                   EncounterAccessPolicy accessPolicy,
+                                   CodeGenerator codeGenerator,
+                                   AccountAuditRecorder audit,
+                                   Clock clock,
+                                   PlatformTransactionManager transactionManager) {
+        this.prescriptionRepository = prescriptionRepository;
+        this.detailRepository = detailRepository;
+        this.encounterRepository = encounterRepository;
+        this.medicationRepository = medicationRepository;
+        this.accessPolicy = accessPolicy;
+        this.codeGenerator = codeGenerator;
+        this.audit = audit;
+        this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
+    }
+
+    // ------------------------------------------------------------------
+    // Opening the workspace (UC-PRES-04.1.a)
+    // ------------------------------------------------------------------
+
+    @Override
+    public PrescriptionWorkspaceResponse openWorkspace(Caller caller, String encounterId) {
+        try {
+            String staffId = staffIdOf(caller);
+            return transaction.execute(status -> openWorkspaceInTransaction(caller, encounterId, staffId));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_VIEW, encounterId, refusal);
+            throw refusal;
+        }
+    }
+
+    private PrescriptionWorkspaceResponse openWorkspaceInTransaction(Caller caller, String encounterId, String staffId) {
+        ClinicalEncounter encounter = encounterRepository.findById(encounterId)
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+        if (!accessPolicy.mayReadExamination(staffId, encounter)
+                && !accessPolicy.mayReadSignedExamination(staffId, encounter)) {
+            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
+        }
+
+        Prescription draft = prescriptionRepository
+                .findByEncounter_EncounterIdAndStatus(encounterId, ClinicalConstants.PRESCRIPTION_DRAFT).orElse(null);
+        Prescription effective = findEffectivePrescription(encounterId);
+
+        List<Prescription> shownPrescriptions = new ArrayList<>();
+        if (draft != null) {
+            shownPrescriptions.add(draft);
+        }
+        if (effective != null) {
+            shownPrescriptions.add(effective);
+        }
+        Map<String, List<PrescriptionDetail>> linesMap = linesByPrescription(shownPrescriptions);
+
+        PrescriptionWorkspaceResponse workspace = new PrescriptionWorkspaceResponse(
+                encounterId,
+                accessPolicy.mayPrescribe(staffId, encounter),
+                draft == null ? null : toResponse(draft, linesMap),
+                effective == null ? null : toResponse(effective, linesMap)
+        );
+
+        audit.record(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PRESCRIPTION, encounterId,
+                AuditJson.object()
+                        .put("card", CARD_PRESCRIPTION)
+                        .put("hasDraft", draft != null)
+                        .put("hasEffective", effective != null)
+                        .build());
+        return workspace;
+    }
+
+    // ------------------------------------------------------------------
+    // The first save (UC-PRES-04.1.e)
+    // ------------------------------------------------------------------
+
+    @Override
+    public PrescriptionResponse createDraft(Caller caller, String encounterId, SavePrescriptionRequest request) {
+        String staffId = staffIdOf(caller);
+        List<PrescriptionLineRequest> lineRequests = requireLines(request);
+        Map<String, Medication> medicationMap = loadActiveMedications(lineRequests);
+        try {
+            return transaction.execute(status ->
+                    createDraftInTransaction(caller, encounterId, staffId, request, lineRequests, medicationMap));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_ADD, encounterId, refusal);
+            throw refusal;
+        }
+    }
+
+    private PrescriptionResponse createDraftInTransaction(Caller caller, String encounterId, String staffId,
+                                                          SavePrescriptionRequest request,
+                                                          List<PrescriptionLineRequest> lineRequests,
+                                                          Map<String, Medication> medicationMap) {
+        ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+        requirePrescribingAllowed(staffId, encounter);
+
+        if (prescriptionRepository.findByEncounter_EncounterIdAndStatus(encounterId,
+                ClinicalConstants.PRESCRIPTION_DRAFT).isPresent() || findEffectivePrescription(encounterId) != null) {
+            throw new AppException(PrescriptionErrorCode.ENCOUNTER_ALREADY_HAS_PRESCRIPTION);
+        }
+
+        Instant now = clock.instant();
+        String generatedCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
+        Prescription prescription = prescriptionRepository.saveAndFlush(Prescription.builder()
+                .prescriptionId(generatedCode)
+                .prescriptionCode(generatedCode)
+                .encounter(encounter)
+                .doctor(encounter.getDoctor())
+                .prescribedDateTime(now)
+                .doctorInstructions(request.doctorInstructions())
+                .status(ClinicalConstants.PRESCRIPTION_DRAFT)
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+
+        List<PrescriptionDetail> savedDetails = new ArrayList<>();
+        int lineNumber = 1;
+        for (PrescriptionLineRequest lineRequest : lineRequests) {
+            savedDetails.add(buildLine(prescription, lineNumber++, lineRequest, medicationMap.get(lineRequest.medicationId())));
+        }
+        detailRepository.saveAll(savedDetails);
+
+        audit.record(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_PRESCRIPTION, generatedCode,
+                AuditJson.object()
+                        .put("encounterId", encounterId)
+                        .put("lineCount", String.valueOf(savedDetails.size()))
+                        .build());
+        return PrescriptionResponse.from(prescription, savedDetails);
+    }
+
+    // ------------------------------------------------------------------
+    // Saving the draft again (UC-PRES-04.1.e)
+    // ------------------------------------------------------------------
+
+    @Override
+    public PrescriptionResponse saveDraft(Caller caller, String prescriptionId, SavePrescriptionRequest request) {
+        String staffId = staffIdOf(caller);
+        List<PrescriptionLineRequest> lineRequests = requireLines(request);
+        Map<String, Medication> medicationMap = loadActiveMedications(lineRequests);
+        try {
+            return transaction.execute(status ->
+                    saveDraftInTransaction(caller, prescriptionId, staffId, request, lineRequests, medicationMap));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_UPDATE, prescriptionId, refusal);
+            throw refusal;
+        }
+    }
+
+    private PrescriptionResponse saveDraftInTransaction(Caller caller, String prescriptionId, String staffId,
+                                                          SavePrescriptionRequest request,
+                                                          List<PrescriptionLineRequest> lineRequests,
+                                                          Map<String, Medication> medicationMap) {
+        Prescription prescription = lockPrescriptionAndItsVisit(prescriptionId);
+        ClinicalEncounter encounter = prescription.getEncounter();
+        requireDoctorOf(staffId, encounter);
+        requireDraft(prescription);
+        requirePrescribingAllowed(staffId, encounter);
+
+        Map<String, PrescriptionDetail> existingDetails = detailRepository.findByPrescriptionIds(List.of(prescriptionId))
+                .stream().collect(Collectors.toMap(PrescriptionDetail::getDetailId, line -> line, (a, b) -> a,
+                        LinkedHashMap::new));
+        int nextNumber = nextLineNumber(existingDetails.keySet());
+
+        int linesAdded = 0;
+        int linesChanged = 0;
+        Set<String> keptDetailIds = new HashSet<>();
+        List<PrescriptionDetail> toInsert = new ArrayList<>();
+        for (PrescriptionLineRequest lineRequest : lineRequests) {
+            Medication medication = medicationMap.get(lineRequest.medicationId());
+            if (lineRequest.detailId() == null) {
+                toInsert.add(buildLine(prescription, nextNumber++, lineRequest, medication));
+                linesAdded++;
+                continue;
+            }
+            PrescriptionDetail currentDetail = existingDetails.get(lineRequest.detailId());
+            if (currentDetail == null || !keptDetailIds.add(lineRequest.detailId())) {
+                throw new AppException(PrescriptionErrorCode.LINE_NOT_IN_PRESCRIPTION);
+            }
+            if (updateLineIfDifferent(currentDetail, lineRequest, medication)) {
+                linesChanged++;
+            }
+        }
+        List<PrescriptionDetail> toRemove = existingDetails.values().stream()
+                .filter(line -> !keptDetailIds.contains(line.getDetailId())).toList();
+
+        boolean instructionsChanged = !Objects.equals(request.doctorInstructions(), prescription.getDoctorInstructions());
+        if (instructionsChanged) {
+            prescription.setDoctorInstructions(request.doctorInstructions());
+        }
+        boolean anyChange = linesAdded > 0 || linesChanged > 0 || !toRemove.isEmpty() || instructionsChanged;
+        if (anyChange) {
+            detailRepository.deleteAll(toRemove);
+            detailRepository.saveAll(toInsert);
+            prescription.setUpdatedAt(clock.instant());
+            audit.record(caller.userId(), AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_PRESCRIPTION,
+                    prescriptionId, AuditJson.object()
+                            .put("encounterId", encounter.getEncounterId())
+                            .put("linesAdded", String.valueOf(linesAdded))
+                            .put("linesChanged", String.valueOf(linesChanged))
+                            .put("linesRemoved", String.valueOf(toRemove.size()))
+                            .put("instructionsChanged", instructionsChanged)
+                            .build());
+        }
+
+        List<PrescriptionDetail> currentLines = new ArrayList<>(existingDetails.values());
+        currentLines.removeAll(toRemove);
+        currentLines.addAll(toInsert);
+        currentLines.sort(Comparator.comparing(PrescriptionDetail::getDetailId));
+        return PrescriptionResponse.from(prescription, currentLines);
+    }
+
+    // ------------------------------------------------------------------
+    // Cancelling a draft (UC-PRES-04.1.f)
+    // ------------------------------------------------------------------
+
+    @Override
+    public PrescriptionResponse cancel(Caller caller, String prescriptionId) {
+        String staffId = staffIdOf(caller);
+        try {
+            return transaction.execute(status -> cancelInTransaction(caller, prescriptionId, staffId));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_CANCEL, prescriptionId, refusal);
+            throw refusal;
+        }
+    }
+
+    private PrescriptionResponse cancelInTransaction(Caller caller, String prescriptionId, String staffId) {
+        Prescription prescription = lockPrescriptionAndItsVisit(prescriptionId);
+        ClinicalEncounter encounter = prescription.getEncounter();
+        requireDoctorOf(staffId, encounter);
+        requireDraft(prescription);
+
+        prescription.setStatus(ClinicalConstants.PRESCRIPTION_CANCELLED);
+        prescription.setUpdatedAt(clock.instant());
+        prescriptionRepository.saveAndFlush(prescription);
+
+        audit.record(caller.userId(), AuditConstants.ACTION_CANCEL, AuditConstants.ENTITY_PRESCRIPTION, prescriptionId,
+                AuditJson.object()
+                        .put("encounterId", encounter.getEncounterId())
+                        .change("status", ClinicalConstants.PRESCRIPTION_DRAFT, ClinicalConstants.PRESCRIPTION_CANCELLED)
+                        .build());
+        return PrescriptionResponse.from(prescription,
+                detailRepository.findByPrescriptionIds(List.of(prescriptionId)));
+    }
+
+    // ------------------------------------------------------------------
+    // Rules shared by the writes
+    // ------------------------------------------------------------------
+
+    private Prescription lockPrescriptionAndItsVisit(String prescriptionId) {
+        Prescription peek = prescriptionRepository.findById(prescriptionId)
+                .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+        encounterRepository.findByIdForUpdate(peek.getEncounter().getEncounterId())
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+        return prescriptionRepository.findByIdForUpdate(prescriptionId)
+                .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+    }
+
+    private void requireDoctorOf(String staffId, ClinicalEncounter encounter) {
+        if (!accessPolicy.isDoctorOfEncounter(staffId, encounter)) {
+            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
+        }
+    }
+
+    private static void requireDraft(Prescription prescription) {
+        if (ClinicalConstants.PRESCRIPTION_LOCKED.equals(prescription.getStatus())) {
+            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED);
+        }
+        if (!ClinicalConstants.PRESCRIPTION_DRAFT.equals(prescription.getStatus())) {
+            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_DRAFT);
+        }
+    }
+
+    private void requirePrescribingAllowed(String staffId, ClinicalEncounter encounter) {
+        if (accessPolicy.mayPrescribe(staffId, encounter)) {
+            return;
+        }
+        requireDoctorOf(staffId, encounter);
+        if (Boolean.TRUE.equals(encounter.getIsLocked())) {
+            throw new AppException(ClinicalErrorCode.ENCOUNTER_ALREADY_FINALIZED);
+        }
+        throw new AppException(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS);
+    }
+
+    private static List<PrescriptionLineRequest> requireLines(SavePrescriptionRequest request) {
+        if (request == null || request.lines() == null || request.lines().isEmpty()) {
+            throw new AppException(PrescriptionErrorCode.EMPTY_PRESCRIPTION);
+        }
+        return request.lines();
+    }
+
+    private Map<String, Medication> loadActiveMedications(List<PrescriptionLineRequest> lines) {
+        Set<String> medicationIds = lines.stream().map(PrescriptionLineRequest::medicationId).collect(Collectors.toSet());
+        Map<String, Medication> foundMedications = medicationRepository.findAllById(medicationIds).stream()
+                .collect(Collectors.toMap(Medication::getMedicationId, medication -> medication));
+        for (String id : medicationIds) {
+            Medication medication = foundMedications.get(id);
+            if (medication == null || !Boolean.TRUE.equals(medication.getIsActive())) {
+                throw new AppException(PrescriptionErrorCode.MEDICATION_UNAVAILABLE);
+            }
+        }
+        return foundMedications;
+    }
+
+    private static PrescriptionDetail buildLine(Prescription prescription, int number, PrescriptionLineRequest line,
+                                                Medication medication) {
+        return PrescriptionDetail.builder()
+                .detailId(PrescriptionConstants.DETAIL_ID_PREFIX + prescription.getPrescriptionId() + "-"
+                        + String.format("%0" + LINE_NUMBER_DIGITS + "d", number))
+                .prescription(prescription)
+                .medication(medication)
+                .quantity(line.quantity())
+                .dosageInstructions(line.dosageInstructions())
+                .administrationRoute(line.administrationRoute())
+                .usageFrequency(line.usageFrequency())
+                .durationDays(line.durationDays())
+                .build();
+    }
+
+    private static boolean updateLineIfDifferent(PrescriptionDetail current, PrescriptionLineRequest line, Medication medication) {
+        boolean changed = false;
+        if (!Objects.equals(current.getMedication().getMedicationId(), medication.getMedicationId())) {
+            current.setMedication(medication);
+            changed = true;
+        }
+        if (!Objects.equals(current.getQuantity(), line.quantity())) {
+            current.setQuantity(line.quantity());
+            changed = true;
+        }
+        if (!Objects.equals(current.getDosageInstructions(), line.dosageInstructions())) {
+            current.setDosageInstructions(line.dosageInstructions());
+            changed = true;
+        }
+        if (!Objects.equals(current.getAdministrationRoute(), line.administrationRoute())) {
+            current.setAdministrationRoute(line.administrationRoute());
+            changed = true;
+        }
+        if (!Objects.equals(current.getUsageFrequency(), line.usageFrequency())) {
+            current.setUsageFrequency(line.usageFrequency());
+            changed = true;
+        }
+        if (!Objects.equals(current.getDurationDays(), line.durationDays())) {
+            current.setDurationDays(line.durationDays());
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static int nextLineNumber(Collection<String> detailIds) {
+        int highest = 0;
+        for (String id : detailIds) {
+            try {
+                highest = Math.max(highest, Integer.parseInt(id.substring(id.length() - LINE_NUMBER_DIGITS)));
+            } catch (RuntimeException notNumbered) {
+                // Ignore unexpected formats
+            }
+        }
+        return highest + 1;
+    }
+
+    private Prescription findEffectivePrescription(String encounterId) {
+        List<Prescription> standing = prescriptionRepository
+                .findStandingByEncounterId(encounterId, ClinicalConstants.PRESCRIPTION_LOCKED);
+        return standing.isEmpty() ? null : standing.get(standing.size() - 1);
+    }
+
+    private Map<String, List<PrescriptionDetail>> linesByPrescription(Collection<Prescription> prescriptions) {
+        if (prescriptions.isEmpty()) {
+            return Map.of();
+        }
+        List<String> ids = prescriptions.stream().map(Prescription::getPrescriptionId).toList();
+        return detailRepository.findByPrescriptionIds(ids).stream()
+                .collect(Collectors.groupingBy(line -> line.getPrescription().getPrescriptionId()));
+    }
+
+    private static PrescriptionResponse toResponse(Prescription prescription,
+                                                   Map<String, List<PrescriptionDetail>> linesMap) {
+        return PrescriptionResponse.from(prescription,
+                linesMap.getOrDefault(prescription.getPrescriptionId(), List.of()));
+    }
+
+    private String staffIdOf(Caller caller) {
+        return accessPolicy.staffIdOf(caller.userId())
+                .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+    }
+
+    private void recordRefusal(Caller caller, String action, String target, AppException refusal) {
+        audit.recordRefusal(caller.userId(), action, AuditConstants.ENTITY_PRESCRIPTION, fitAuditTargetLength(target),
+                AuditJson.object().put("reason", refusal.getCode()).build());
+    }
+
+    private static String fitAuditTargetLength(String id) {
+        return id.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
+                ? id.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : id;
+    }
+}

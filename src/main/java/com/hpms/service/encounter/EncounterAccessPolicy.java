@@ -71,6 +71,16 @@ public class EncounterAccessPolicy {
                 && READABLE_STATUSES.contains(encounter.getStatus());
     }
 
+    /** Prescribing: the doctor of the encounter, while it is in progress and not locked. */
+    public boolean mayPrescribe(String staffId, ClinicalEncounter encounter) {
+        return mayWriteExamination(staffId, encounter);
+    }
+
+    /** Whether the caller is the doctor the encounter belongs to, whatever its status. */
+    public boolean isDoctorOfEncounter(String staffId, ClinicalEncounter encounter) {
+        return isDoctorOf(staffId, encounter);
+    }
+
     /** Reads a signed encounter: the doctor who signed it, for as long as it is kept; never to change it. */
     public boolean mayReadSignedExamination(String staffId, ClinicalEncounter encounter) {
         return isDoctorOf(staffId, encounter)

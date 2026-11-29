@@ -1,0 +1,79 @@
+package com.hpms.controller.prescription;
+
+import com.hpms.constant.ClinicalConstants;
+import com.hpms.controller.NoStoreResponses;
+import com.hpms.dto.request.prescription.SavePrescriptionRequest;
+import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.dto.response.prescription.PrescriptionResponse;
+import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
+import com.hpms.service.encounter.Caller;
+import com.hpms.service.prescription.PrescriptionService;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * The electronic prescription controller (UC-PRES-04.1). Doctors only; which visit a doctor may prescribe for is
+ * verified by the service layer.
+ *
+ * <p>Nothing reaches database persistence until the first save: the doctor adds, changes and removes lines on the UI,
+ * and the whole draft is sent with {@code POST} the first time and with {@code PUT} afterwards.
+ */
+@RestController
+@RequestMapping("/api/v1")
+@PreAuthorize(ClinicalConstants.DOCTOR_ONLY)
+public class PrescriptionController {
+
+    private final PrescriptionService prescriptionService;
+
+    public PrescriptionController(PrescriptionService prescriptionService) {
+        this.prescriptionService = prescriptionService;
+    }
+
+    /**
+     * What the prescribing screen of a visit opens with (UC-PRES-04.1.a): the saved draft and the prescription in force,
+     * each with its lines. Both are {@code null} when nothing was saved yet.
+     */
+    @GetMapping("/encounters/{encounterId}/prescription")
+    public ResponseEntity<BaseResponse<PrescriptionWorkspaceResponse>> openWorkspace(
+            Caller caller, @PathVariable String encounterId
+    ) {
+        PrescriptionWorkspaceResponse workspace = prescriptionService.openWorkspace(caller, encounterId);
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đơn thuốc của lượt khám", workspace));
+    }
+
+    /** The first save of the draft (UC-PRES-04.1.e): creates the prescription, numbers it {@code DT-YY-xxxx} and stores lines. */
+    @PostMapping("/encounters/{encounterId}/prescriptions")
+    public ResponseEntity<BaseResponse<PrescriptionResponse>> createDraft(
+            Caller caller, @PathVariable String encounterId, @Valid @RequestBody SavePrescriptionRequest request
+    ) {
+        PrescriptionResponse created = prescriptionService.createDraft(caller, encounterId, request);
+        return NoStoreResponses.of(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã lưu đơn thuốc nháp", created));
+    }
+
+    /** Saves the draft again (UC-PRES-04.1.e): its instructions and lines become what the request specifies. */
+    @PutMapping("/prescriptions/{prescriptionId}")
+    public ResponseEntity<BaseResponse<PrescriptionResponse>> saveDraft(
+            Caller caller, @PathVariable String prescriptionId, @Valid @RequestBody SavePrescriptionRequest request
+    ) {
+        PrescriptionResponse saved = prescriptionService.saveDraft(caller, prescriptionId, request);
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã lưu đơn thuốc nháp", saved));
+    }
+
+    /** Cancels a draft (UC-PRES-04.1.f): the record is kept, as cancelled. A locked prescription is never cancelled. */
+    @PostMapping("/prescriptions/{prescriptionId}/cancel")
+    public ResponseEntity<BaseResponse<PrescriptionResponse>> cancel(
+            Caller caller, @PathVariable String prescriptionId
+    ) {
+        PrescriptionResponse cancelled = prescriptionService.cancel(caller, prescriptionId);
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã hủy đơn thuốc nháp", cancelled));
+    }
+}

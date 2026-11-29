@@ -39,6 +39,9 @@ public final class ClinicalConstants {
     /** {@code prescription.status} of an issued prescription: it is final, a later one can only replace it. */
     public static final String PRESCRIPTION_LOCKED = "LOCKED";
 
+    /** {@code prescription.status} of a draft that was cancelled: kept as history, it no longer counts. */
+    public static final String PRESCRIPTION_CANCELLED = "CANCELLED";
+
     /** Authorisation expression for the encounter routes; the role name is {@code Role.DOCTOR}. */
     public static final String DOCTOR_ONLY = "hasRole('DOCTOR')";
 }

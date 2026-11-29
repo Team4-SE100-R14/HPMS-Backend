@@ -227,6 +227,12 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | DRUG_INTERACTION_CONFLICT | RX_003 | Phát hiện tương tác thuốc nguy hiểm |
 | DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Liều thuốc kê vượt ngưỡng an toàn lâm sàng |
 | PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Đơn thuốc đã được cấp phát và không thể thay đổi |
+| ENCOUNTER_ALREADY_HAS_PRESCRIPTION | RX_006 | Lượt khám này đã có đơn thuốc. Mỗi lượt khám chỉ có một đơn thuốc hiệu lực. |
+| PRESCRIPTION_LOCKED | RX_007 | Đơn thuốc đã khóa nên không thể sửa hoặc hủy. Nếu cần thay đổi, hãy tạo đơn thay thế. |
+| PRESCRIPTION_NOT_DRAFT | RX_008 | Đơn thuốc này không còn ở trạng thái đang soạn. |
+| EMPTY_PRESCRIPTION | RX_009 | Cần thêm ít nhất một dòng thuốc trước khi lưu đơn nháp. |
+| MEDICATION_UNAVAILABLE | RX_010 | Thuốc đã chọn hiện không có trong danh mục thuốc của bệnh viện. |
+| LINE_NOT_IN_PRESCRIPTION | RX_011 | Dòng thuốc không thuộc đơn thuốc này. |
 
 ## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 

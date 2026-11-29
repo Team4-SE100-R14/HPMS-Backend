@@ -1,11 +1,14 @@
 package com.hpms.repository.prescription;
 
 import com.hpms.entity.prescription.Prescription;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface PrescriptionRepository extends JpaRepository<Prescription, String> {
 
@@ -24,4 +27,12 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, Stri
             + "order by p.prescribedDateTime, p.prescriptionId")
     List<Prescription> findStandingByEncounterId(@Param("encounterId") String encounterId,
                                                 @Param("status") String status);
+
+    /** The draft of an encounter: the database allows at most one at a time. */
+    Optional<Prescription> findByEncounter_EncounterIdAndStatus(String encounterId, String status);
+
+    /** Loads the prescription and locks its row until the transaction ends, so two saves of one draft run in turn. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Prescription p where p.prescriptionId = :prescriptionId")
+    Optional<Prescription> findByIdForUpdate(@Param("prescriptionId") String prescriptionId);
 }
