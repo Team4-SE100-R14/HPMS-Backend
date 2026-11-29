@@ -7,17 +7,16 @@ import com.hpms.constant.PiiConstants;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.patient.HealthRecord;
+import com.hpms.enums.AllergySeverity;
 import com.hpms.enums.EncounterStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
-import com.hpms.repository.consultation.ChronicConditionRow;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.MedicalHistoryRepository;
-import com.hpms.repository.patient.MedicalHistoryRow;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.Caller;
@@ -34,7 +33,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 
@@ -51,8 +49,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
 
     private static final Logger log = LoggerFactory.getLogger(EncounterHealthRecordServiceImpl.class);
 
-    /** The most severe first; a severity this list does not know goes last. */
-    private static final List<String> SEVERITY_ORDER = List.of("ANAPHYLAXIS", "SEVERE", "MODERATE", "MILD");
+
 
     private final ClinicalEncounterRepository encounterRepository;
     private final HealthRecordRepository healthRecordRepository;
@@ -92,16 +89,16 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         try {
             String staffId = accessPolicy.staffIdOf(caller.userId())
                     .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
-            Reading reading = transaction.execute(status -> readInTransaction(caller, encounterId, staffId));
-            if (reading.response() == null) {
+            RecordReadResult readResult = transaction.execute(status -> readInTransaction(caller, encounterId, staffId));
+            if (readResult.response() == null) {
                 // the record that every patient is given when registered is not there: make it, then read again
-                createMissingRecord(reading.patientId(), caller.userId());
-                reading = transaction.execute(status -> readInTransaction(caller, encounterId, staffId));
-                if (reading.response() == null) {
+                createMissingRecord(readResult.patientId(), caller.userId());
+                readResult = transaction.execute(status -> readInTransaction(caller, encounterId, staffId));
+                if (readResult.response() == null) {
                     throw new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING);
                 }
             }
-            return reading.response();
+            return readResult.response();
         } catch (AppException refusal) {
             audit.recordRefusal(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_HEALTH_RECORD,
                     fitAuditTargetLength(encounterId), AuditJson.object().put("reason", refusal.getCode()).build());
@@ -109,7 +106,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         }
     }
 
-    private Reading readInTransaction(Caller caller, String encounterId, String staffId) {
+    private RecordReadResult readInTransaction(Caller caller, String encounterId, String staffId) {
         ClinicalEncounter encounter = encounterRepository.findById(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         if (!accessPolicy.mayReadExamination(staffId, encounter)) {
@@ -118,21 +115,21 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         String patientId = encounter.getPatient().getPatientId();
         HealthRecord record = healthRecordRepository.findByPatient_PatientId(patientId).orElse(null);
         if (record == null) {
-            return Reading.missingFor(patientId);
+            return RecordReadResult.missing(patientId);
         }
 
         List<ExaminationHealthRecordResponse.Allergy> allergies = allergyRepository.findActiveByPatientId(patientId)
                 .stream()
-                .sorted(Comparator.comparingInt((DrugAllergyRow row) -> severityRank(row.severity())))
-                .map(EncounterHealthRecordServiceImpl::toAllergy)
+                .sorted(Comparator.comparingInt((DrugAllergyRow row) -> AllergySeverity.rankOf(row.severity())))
+                .map(ExaminationHealthRecordResponse.Allergy::from)
                 .toList();
         List<ExaminationHealthRecordResponse.ChronicCondition> chronicConditions = encounterRepository
                 .findChronicConditions(patientId, EncounterStatus.COMPLETED.name()).stream()
-                .map(EncounterHealthRecordServiceImpl::toChronicCondition)
+                .map(ExaminationHealthRecordResponse.ChronicCondition::from)
                 .toList();
         List<ExaminationHealthRecordResponse.MedicalHistoryItem> history = historyRepository
                 .findRowsByRecordId(record.getRecordId()).stream()
-                .map(EncounterHealthRecordServiceImpl::toHistoryItem)
+                .map(ExaminationHealthRecordResponse.MedicalHistoryItem::from)
                 .toList();
 
         // what was read is counted, never written out
@@ -143,7 +140,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                         .put("chronicConditionCount", String.valueOf(chronicConditions.size()))
                         .put("medicalHistoryCount", String.valueOf(history.size()))
                         .build());
-        return Reading.of(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
+        return RecordReadResult.found(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
                 allergies, chronicConditions, history));
     }
 
@@ -176,30 +173,6 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         }
     }
 
-    private static int severityRank(String severity) {
-        int rank = SEVERITY_ORDER.indexOf(severity);
-        return rank < 0 ? SEVERITY_ORDER.size() : rank;
-    }
-
-    private static ExaminationHealthRecordResponse.Allergy toAllergy(DrugAllergyRow row) {
-        return new ExaminationHealthRecordResponse.Allergy(row.activeIngredient(), row.severity(),
-                row.clinicalManifestation(), row.recordedDate());
-    }
-
-    private static ExaminationHealthRecordResponse.ChronicCondition toChronicCondition(ChronicConditionRow row) {
-        return new ExaminationHealthRecordResponse.ChronicCondition(row.icd10Code(), row.diseaseName(),
-                dateOf(row.firstDiagnosedAt()), dateOf(row.lastDiagnosedAt()));
-    }
-
-    private static ExaminationHealthRecordResponse.MedicalHistoryItem toHistoryItem(MedicalHistoryRow row) {
-        return new ExaminationHealthRecordResponse.MedicalHistoryItem(row.conditionName(), row.diagnosisDate(),
-                row.description(), row.status());
-    }
-
-    private static LocalDate dateOf(Instant instant) {
-        return instant.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
-    }
-
     /** An id the client sent is cut to what the audit column holds before it is recorded. */
     private static String fitAuditTargetLength(String id) {
         return id.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
@@ -207,13 +180,13 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
     }
 
     /** What one pass of the transaction found: the record that was read, or the patient who has none. */
-    private record Reading(ExaminationHealthRecordResponse response, String patientId) {
-        static Reading of(ExaminationHealthRecordResponse response) {
-            return new Reading(response, response.patientId());
+    private record RecordReadResult(ExaminationHealthRecordResponse response, String patientId) {
+        static RecordReadResult found(ExaminationHealthRecordResponse response) {
+            return new RecordReadResult(response, response.patientId());
         }
 
-        static Reading missingFor(String patientId) {
-            return new Reading(null, patientId);
+        static RecordReadResult missing(String patientId) {
+            return new RecordReadResult(null, patientId);
         }
     }
 }
