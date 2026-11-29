@@ -18,6 +18,18 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
+/**
+ * Management of open patient encounters assigned to the authenticated doctor (UC-EXAM-02, REQ-EXAM-01):
+ * <ul>
+ *   <li>Allows a doctor to inspect all patient visits they currently have open during their hospital shift:
+ *     <ul>
+ *       <li>{@code IN_PROGRESS}: Patient is actively being examined in the consultation room.</li>
+ *       <li>{@code AWAITING_LAB}: Patient temporarily left the room for paraclinical testing / diagnostic imaging.</li>
+ *     </ul>
+ *   </li>
+ *   <li>Enables the doctor to immediately reopen an encounter when paraclinical test results become available.</li>
+ * </ul>
+ */
 @Service
 public class MyEncounterServiceImpl implements MyEncounterService {
 
@@ -37,8 +49,11 @@ public class MyEncounterServiceImpl implements MyEncounterService {
     }
 
     /**
-     * Not read-only on purpose: the audit entry is written in this transaction, and a read whose audit entry cannot
-     * be saved must not return any data.
+     * Lists all open visits belonging to the authenticated doctor:
+     * <ul>
+     *   <li>Requires the caller to have an active medical staff profile ({@code ENC_009}).</li>
+     *   <li>Logs an audit event recording the number of returned encounters within the same transaction.</li>
+     * </ul>
      */
     @Override
     @Transactional
@@ -47,14 +62,14 @@ public class MyEncounterServiceImpl implements MyEncounterService {
                 .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
         LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
 
-        // the statuses a doctor reads are the ones the access policy allows, so the list and the screens agree
-        List<MyEncounterResponse> mine = encounterRepository
+        // Filters visits by statuses readable by the examining doctor (IN_PROGRESS, AWAITING_LAB)
+        List<MyEncounterResponse> openEncounters = encounterRepository
                 .findOpenOfDoctor(staffId, EncounterAccessPolicy.READABLE_STATUSES).stream()
                 .map(row -> MyEncounterResponse.fromRow(row, hospitalToday))
                 .toList();
 
         audit.record(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_MY_ENCOUNTERS, null,
-                AuditJson.object().put("resultCount", String.valueOf(mine.size())).build());
-        return mine;
+                AuditJson.object().put("resultCount", String.valueOf(openEncounters.size())).build());
+        return openEncounters;
     }
 }

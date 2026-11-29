@@ -10,20 +10,19 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Who may act on an encounter. The one place to change when the rules grow.
+ * Clinical Encounter Access Control Policy:
+ * Central business rules governing medical access and mutations on patient encounters:
  *
  * <ul>
- *   <li><b>Sign-off</b>: only the examining doctor of the encounter.</li>
- *   <li><b>Paraclinical orders</b> (order, read results): the examining doctor of the encounter.</li>
- *   <li><b>Addenda</b> (add and list): the examining doctor, always, so someone can still correct a record when
- *       nobody else has access; or another doctor who is treating the same patient right now, that is who has an
- *       unlocked encounter of that patient in progress or awaiting lab results. That access ends as soon as the
- *       doctor signs off their own encounter. A patient who is only waiting does not count.</li>
- *   <li><b>Reading the examination</b> (the draft, the health record of the patient): the examining doctor, while the
- *       encounter is in progress or awaiting lab results and is not locked.</li>
- *   <li><b>Reading a signed examination</b>: the doctor of the encounter, read only.</li>
- *   <li><b>Writing the examination</b> (symptoms, diagnoses): the examining doctor, while the encounter is in
- *       progress and not locked.</li>
+ *   <li><b>Sign-off (Ký duyệt bệnh án)</b>: Only the examining doctor directly assigned to the encounter.</li>
+ *   <li><b>Paraclinical orders & results (Chỉ định & Đọc kết quả cận lâm sàng)</b>: The examining doctor of the encounter.</li>
+ *   <li><b>Addenda (Ghi phụ lục bệnh án)</b>: The examining doctor, or another doctor actively treating the same
+ *       patient in an open visit.</li>
+ *   <li><b>Read examination draft & health record (Đọc hồ sơ bệnh án)</b>: The examining doctor while the encounter
+ *       is {@code IN_PROGRESS} or {@code AWAITING_LAB} and unlocked.</li>
+ *   <li><b>Read signed examination (Đọc bệnh án đã hoàn tất)</b>: The doctor who signed off the encounter (read-only).</li>
+ *   <li><b>Write examination notes (Ghi/sửa thông tin khám)</b>: The examining doctor while the visit is
+ *       in {@code IN_PROGRESS} status and unlocked (UC-EXAM-02).</li>
  * </ul>
  */
 @Component

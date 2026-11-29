@@ -18,12 +18,19 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Searches the catalog in memory. The catalog is a few hundred rows, so it is read from the database once and kept
- * for {@link Icd10Constants#CATALOG_REFRESH}; a search then costs a pass over the list, a few milliseconds, far
- * inside the 500 ms a doctor typing expects. No database access happens for a keystroke.
- *
- * <p>A code that was taken out of use may still be offered until the next refresh. That is harmless: saving a
- * diagnosis checks the code against the database itself.
+ * In-memory search service for the ICD-10 diagnostic disease catalog
+ * (UC-EXAM-02, REQ-EXAM-04):
+ * <ul>
+ * <li>Powers real-time autocompletion suggestions as a doctor types preliminary
+ * or final diagnoses.</li>
+ * <li>The active catalog comprises several hundred rows, loaded once from the
+ * database and cached in memory
+ * for {@link Icd10Constants#CATALOG_REFRESH} (1 hour) to ensure sub-millisecond
+ * lookups (< 500 ms SLA) without
+ * hitting the database on every keystroke.</li>
+ * <li>Supports diacritic-insensitive Vietnamese search, case-insensitive ICD-10
+ * code matching, and English names.</li>
+ * </ul>
  */
 @Service
 public class Icd10SearchServiceImpl implements Icd10SearchService {
@@ -36,7 +43,10 @@ public class Icd10SearchServiceImpl implements Icd10SearchService {
     private static final int ENGLISH_NAME_CONTAINS = 5;
     private static final int NO_MATCH = -1;
 
-    /** A catalog row with the forms it is matched in: lower case, without tone marks. */
+    /**
+     * A catalog entry with normalized searchable forms (lowercase, without tone
+     * marks).
+     */
     private record Entry(Icd10SuggestionResponse suggestion, String codeForm, String nameForm, String englishForm) {
     }
 
@@ -55,54 +65,70 @@ public class Icd10SearchServiceImpl implements Icd10SearchService {
         this.clock = clock;
     }
 
+    /**
+     * Searches for ICD-10 suggestions matching the doctor's query:
+     * <ul>
+     * <li>Enforces a minimum of 2 alphanumeric characters.</li>
+     * <li>Results are ranked by relevance (exact code > prefix > word match) and
+     * sorted by ICD-10 code.</li>
+     * </ul>
+     */
     @Override
     public List<Icd10SuggestionResponse> search(String query, int limit) {
-        String form = VietnameseText.toSearchForm(query);
-        if (form == null || lettersAndDigits(form) < Icd10Constants.MIN_QUERY_LENGTH) {
+        String normalizedQuery = VietnameseText.toSearchForm(query);
+        if (normalizedQuery == null || countLettersAndDigits(normalizedQuery) < Icd10Constants.MIN_QUERY_LENGTH) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER, Icd10Constants.QUERY_TOO_SHORT_MESSAGE);
         }
-        int max = limit < 1 ? Icd10Constants.DEFAULT_LIMIT : Math.min(limit, Icd10Constants.MAX_LIMIT);
+        int maxResults = limit < 1 ? Icd10Constants.DEFAULT_LIMIT : Math.min(limit, Icd10Constants.MAX_LIMIT);
 
         List<Match> matches = new ArrayList<>();
         for (Entry entry : catalog()) {
-            int rank = rank(entry, form);
-            if (rank != NO_MATCH) {
-                matches.add(new Match(entry, rank));
+            int matchRank = rank(entry, normalizedQuery);
+            if (matchRank != NO_MATCH) {
+                matches.add(new Match(entry, matchRank));
             }
         }
         return matches.stream()
                 .sorted(Comparator.comparingInt(Match::rank).thenComparing(match -> match.entry().codeForm()))
-                .limit(max)
+                .limit(maxResults)
                 .map(match -> match.entry().suggestion())
                 .toList();
     }
 
-    private static int rank(Entry entry, String form) {
-        if (entry.codeForm().equals(form)) {
+    /**
+     * Ranks match relevance: exact code > code prefix > name prefix > word prefix >
+     * substring > English name.
+     */
+    private static int rank(Entry entry, String searchForm) {
+        if (entry.codeForm().equals(searchForm)) {
             return EXACT_CODE;
         }
-        if (entry.codeForm().startsWith(form)) {
+        if (entry.codeForm().startsWith(searchForm)) {
             return CODE_PREFIX;
         }
-        if (entry.nameForm().startsWith(form)) {
+        if (entry.nameForm().startsWith(searchForm)) {
             return NAME_PREFIX;
         }
-        if (entry.nameForm().contains(" " + form)) {
+        if (entry.nameForm().contains(" " + searchForm)) {
             return NAME_WORD_PREFIX;
         }
-        if (entry.nameForm().contains(form)) {
+        if (entry.nameForm().contains(searchForm)) {
             return NAME_CONTAINS;
         }
-        if (entry.englishForm().contains(form)) {
+        if (entry.englishForm().contains(searchForm)) {
             return ENGLISH_NAME_CONTAINS;
         }
         return NO_MATCH;
     }
 
-    private static int lettersAndDigits(String text) {
+    private static int countLettersAndDigits(String text) {
         return (int) text.chars().filter(Character::isLetterOrDigit).count();
     }
 
+    /**
+     * Retrieves the cached in-memory catalog snapshot, refreshing it when the TTL
+     * expires.
+     */
     private List<Entry> catalog() {
         Snapshot current = snapshot;
         Instant now = clock.instant();
@@ -124,8 +150,7 @@ public class Icd10SearchServiceImpl implements Icd10SearchService {
 
     private static Entry toEntry(Icd10Diagnosis row) {
         return new Entry(
-                new Icd10SuggestionResponse(row.getIcd10Code(), row.getDiseaseNameVi(), row.getDiseaseNameEn(),
-                        row.getSpecialtyGroup()),
+                Icd10SuggestionResponse.from(row),
                 row.getIcd10Code().toLowerCase(Locale.ROOT),
                 orEmpty(VietnameseText.toSearchForm(row.getDiseaseNameVi())),
                 orEmpty(VietnameseText.toSearchForm(row.getDiseaseNameEn())));

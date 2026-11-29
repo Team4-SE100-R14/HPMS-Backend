@@ -16,7 +16,7 @@ public enum ClinicalErrorCode implements BaseErrorCode {
             "Từ chối ký duyệt: Yêu cầu bắt buộc phải có Chẩn đoán ICD-10 và Kết luận điều trị",
             HttpStatus.UNPROCESSABLE_ENTITY),
     ENCOUNTER_NOT_IN_PROGRESS("CLI_006",
-            "Chỉ ký duyệt được lượt khám đang ở trạng thái Đang khám", HttpStatus.CONFLICT),
+            "Chỉ thực hiện được khi lượt khám đang ở trạng thái Đang khám", HttpStatus.CONFLICT),
     SYMPTOMS_REQUIRED("CLI_007",
             "Từ chối ký duyệt: Cần mô tả triệu chứng lâm sàng trước khi ký duyệt",
             HttpStatus.UNPROCESSABLE_ENTITY),

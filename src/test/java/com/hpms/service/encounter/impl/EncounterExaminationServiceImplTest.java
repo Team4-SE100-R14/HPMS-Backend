@@ -8,6 +8,7 @@ import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.patient.Patient;
 import com.hpms.exception.AppException;
+import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.Icd10DiagnosisRepository;
@@ -343,13 +344,16 @@ class EncounterExaminationServiceImplTest {
     }
 
     @Test
-    @DisplayName("The refusal for a visit that is not in progress says what is asked here, not that it is about signing")
+    @DisplayName("The refusal for a visit that is not in progress uses the centralized error code message")
     void notInProgressMessage() {
         encounter.setStatus("AWAITING_LAB");
 
         assertThatThrownBy(() -> service.save(caller, ENCOUNTER, request(null, "Sốt cao, ho nhiều", null, null)))
-                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getMessage())
-                        .contains("lưu được thông tin khám").doesNotContain("ký duyệt"));
+                .isInstanceOfSatisfying(AppException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS.code());
+                    assertThat(e.getMessage()).isEqualTo(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS.message())
+                            .doesNotContain("ký duyệt");
+                });
     }
 
     @Test

@@ -28,18 +28,22 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.Period;
 import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Reads and saves the draft of an examination. The visit's row is locked for a save with the same lock the sign-off
- * takes, so a save and a sign-off of one visit run one after the other: a save that comes second finds the visit
- * signed and is refused, and a sign-off that comes second reads what was saved.
- *
- * <p>The codes are checked against the catalog before the transaction opens, so a code that is not in it is refused
- * without a lock being taken. What is recorded in the audit log is only what changed and never the clinical text: the
- * log must not become a second medical record.
+ * Clinical examination documentation service (UC-EXAM-02 - Medical Notes & Diagnoses):
+ * <ul>
+ *   <li><b>Read Examination Notes</b>: Powers the clinical consultation screen, projecting patient demographic data,
+ *       chief complaint, clinical symptoms, preliminary ICD-10 diagnosis, and final ICD-10 diagnosis.</li>
+ *   <li><b>Save Examination Notes</b>: Handles both periodic background auto-saves and manual saves by the doctor.
+ *       Acquires a pessimistic row lock ({@code findByIdForUpdate}) inside the transaction to avoid state conflicts
+ *       with concurrent clinical sign-offs ({@code EncounterSignOffService}).</li>
+ *   <li><b>Access Control & State Invariants</b>: Only the examining doctor assigned to the encounter may modify the
+ *       draft, and only while the encounter is in {@code IN_PROGRESS} status and unlocked.</li>
+ *   <li><b>Audit Trail (HIPAA/PHI)</b>: To protect patient health information, only text field lengths and ICD-10 codes
+ *       are recorded in the audit trail, never sensitive raw clinical narratives.</li>
+ * </ul>
  */
 @Service
 public class EncounterExaminationServiceImpl implements EncounterExaminationService {
@@ -68,9 +72,14 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
     }
 
     // ------------------------------------------------------------------
-    // Reading
+    // Reading examination notes
     // ------------------------------------------------------------------
 
+    /**
+     * Reads the examination details for the consultation screen:
+     * - Verifies read permissions for the examining doctor.
+     * - Records an audit event for medical record access within the transaction.
+     */
     @Override
     public ExaminationResponse read(Caller caller, String encounterId) {
         try {
@@ -89,55 +98,65 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                 && !accessPolicy.mayReadSignedExamination(staffId, encounter)) {
             throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
-        ExaminationResponse response = toResponse(encounter, staffId, null);
-        // written in this transaction: a read whose audit entry cannot be saved returns nothing
+
+        LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
+        boolean editable = accessPolicy.mayWriteExamination(staffId, encounter);
+        ExaminationResponse response = ExaminationResponse.from(encounter, editable, hospitalToday, null);
+
+        // Audit log access to the clinical examination card
         audit.record(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER, encounterId,
                 AuditJson.object().put("card", CARD_EXAMINATION).build());
         return response;
     }
 
     // ------------------------------------------------------------------
-    // Saving
+    // Saving examination notes
     // ------------------------------------------------------------------
 
+    /**
+     * Saves or patches clinical examination fields (chief complaint, symptoms, ICD-10 diagnoses):
+     * - Resolves and validates ICD-10 codes against the catalog prior to acquiring a database lock.
+     * - Updates fields and logs non-PHI audit changes.
+     */
     @Override
     public ExaminationResponse save(Caller caller, String encounterId, SaveExaminationRequest request) {
         String staffId = staffIdOf(caller);
-        Edit edit = Edit.of(request);
-        Icd10Diagnosis preliminary = resolveCode(edit.preliminaryCode());
-        Icd10Diagnosis finalDiagnosis = resolveCode(edit.finalCode());
+        ExaminationDraftCommand draftCommand = ExaminationDraftCommand.from(request);
+        Icd10Diagnosis preliminary = resolveCode(draftCommand.preliminaryCode());
+        Icd10Diagnosis finalDiagnosis = resolveCode(draftCommand.finalCode());
         try {
-            return transaction.execute(status -> saveInTransaction(caller, encounterId, staffId, edit, preliminary,
-                    finalDiagnosis));
+            return transaction.execute(status -> saveInTransaction(caller, encounterId, staffId, draftCommand,
+                    preliminary, finalDiagnosis));
         } catch (AppException refusal) {
             recordRefusal(caller, AuditConstants.ACTION_UPDATE, encounterId, refusal);
             throw refusal;
         }
     }
 
-    private ExaminationResponse saveInTransaction(Caller caller, String encounterId, String staffId, Edit edit,
+    private ExaminationResponse saveInTransaction(Caller caller, String encounterId, String staffId,
+                                                  ExaminationDraftCommand draftCommand,
                                                   Icd10Diagnosis preliminary, Icd10Diagnosis finalDiagnosis) {
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
-        if (!accessPolicy.mayWriteExamination(staffId, encounter)) {
-            throw writeRefusal(staffId, encounter);
-        }
+        validateCanWriteExamination(staffId, encounter);
 
         AuditJson changes = AuditJson.object();
         boolean changed = false;
-        if (edit.chiefComplaint() != null && !edit.chiefComplaint().equals(encounter.getChiefComplaint())) {
+        if (draftCommand.chiefComplaint() != null
+                && !draftCommand.chiefComplaint().equals(encounter.getChiefComplaint())) {
             changes.change("chiefComplaintLength", String.valueOf(lengthOf(encounter.getChiefComplaint())),
-                    String.valueOf(edit.chiefComplaint().length()));
-            encounter.setChiefComplaint(edit.chiefComplaint());
+                    String.valueOf(draftCommand.chiefComplaint().length()));
+            encounter.setChiefComplaint(draftCommand.chiefComplaint());
             changed = true;
         }
-        if (edit.symptoms() != null && !Objects.equals(edit.symptomsOrNull(), encounter.getClinicalSymptoms())) {
+        if (draftCommand.symptoms() != null
+                && !Objects.equals(draftCommand.symptomsOrNull(), encounter.getClinicalSymptoms())) {
             changes.change("clinicalSymptomsLength", String.valueOf(lengthOf(encounter.getClinicalSymptoms())),
-                    String.valueOf(lengthOf(edit.symptomsOrNull())));
-            encounter.setClinicalSymptoms(edit.symptomsOrNull());
+                    String.valueOf(lengthOf(draftCommand.symptomsOrNull())));
+            encounter.setClinicalSymptoms(draftCommand.symptomsOrNull());
             changed = true;
         }
-        if (edit.preliminaryCode() != null
+        if (draftCommand.preliminaryCode() != null
                 && !Objects.equals(codeOf(preliminary), codeOf(encounter.getPreliminaryDiagnosis()))) {
             changes.change("preliminaryIcd10Code", orEmpty(codeOf(encounter.getPreliminaryDiagnosis())),
                     orEmpty(codeOf(preliminary)));
@@ -145,7 +164,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                     : icd10Repository.getReferenceById(preliminary.getIcd10Code()));
             changed = true;
         }
-        if (edit.finalCode() != null
+        if (draftCommand.finalCode() != null
                 && !Objects.equals(codeOf(finalDiagnosis), codeOf(encounter.getFinalDiagnosis()))) {
             changes.change("finalIcd10Code", orEmpty(codeOf(encounter.getFinalDiagnosis())),
                     orEmpty(codeOf(finalDiagnosis)));
@@ -155,37 +174,45 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
         }
 
         if (changed) {
-            // joins this transaction: the change and its trace are saved together or not at all
+            // Joins this transaction: changes and audit log persist atomically together
             audit.record(caller.userId(), AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_ENCOUNTER, encounterId,
                     changes.build());
         }
-        return toResponse(encounter, staffId, clock.instant());
+
+        LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
+        boolean editable = accessPolicy.mayWriteExamination(staffId, encounter);
+        return ExaminationResponse.from(encounter, editable, hospitalToday, clock.instant());
     }
 
-    /** Why the caller may not write: not the doctor of the visit, the visit is signed, or it is not in progress. */
-    private static AppException writeRefusal(String staffId, ClinicalEncounter encounter) {
+    /**
+     * Enforces clinical business preconditions for saving examination notes (UC-EXAM-02):
+     * - Must be the assigned examining doctor ({@code CLI_004} - DOCTOR_NOT_ASSIGNED).
+     * - Encounter must not be already locked/completed ({@code CLI_002} - ENCOUNTER_ALREADY_FINALIZED).
+     * - Encounter must be actively in progress ({@code CLI_006} - ENCOUNTER_NOT_IN_PROGRESS).
+     */
+    private void validateCanWriteExamination(String staffId, ClinicalEncounter encounter) {
         if (encounter.getDoctor() == null || !staffId.equals(encounter.getDoctor().getStaffId())) {
-            return new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
+            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
         if (Boolean.TRUE.equals(encounter.getIsLocked())) {
-            return new AppException(ClinicalErrorCode.ENCOUNTER_ALREADY_FINALIZED);
+            throw new AppException(ClinicalErrorCode.ENCOUNTER_ALREADY_FINALIZED);
         }
-        // the code is the one of the sign-off, whose message speaks of signing; this one says what is asked here
-        return new AppException(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS,
-                "Chỉ lưu được thông tin khám khi lượt khám đang ở trạng thái Đang khám");
+        if (!EncounterStatus.IN_PROGRESS.is(encounter.getStatus())) {
+            throw new AppException(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS);
+        }
     }
 
     // ------------------------------------------------------------------
-    // What the request says
+    // Sanitized update command payload
     // ------------------------------------------------------------------
 
     /**
-     * The request after its fields were checked and trimmed. A {@code null} field was not sent. An empty symptoms text
-     * or code means "clear it".
+     * Sanitized and trimmed examination update command payload.
      */
-    private record Edit(String chiefComplaint, String symptoms, String preliminaryCode, String finalCode) {
+    private record ExaminationDraftCommand(String chiefComplaint, String symptoms,
+                                           String preliminaryCode, String finalCode) {
 
-        static Edit of(SaveExaminationRequest request) {
+        static ExaminationDraftCommand from(SaveExaminationRequest request) {
             if (request == null || (request.chiefComplaint() == null && request.clinicalSymptoms() == null
                     && request.preliminaryIcd10Code() == null && request.finalIcd10Code() == null)) {
                 throw new AppException(SystemErrorCode.INVALID_PARAMETER,
@@ -204,23 +231,27 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                 throw new AppException(SystemErrorCode.INVALID_PARAMETER, "Triệu chứng lâm sàng phải từ "
                         + ClinicalConstants.SYMPTOMS_MIN + " đến " + ClinicalConstants.SYMPTOMS_MAX + " ký tự");
             }
-            return new Edit(chiefComplaint, symptoms, normalizedCode(request.preliminaryIcd10Code()),
+            return new ExaminationDraftCommand(chiefComplaint, symptoms,
+                    normalizedCode(request.preliminaryIcd10Code()),
                     normalizedCode(request.finalIcd10Code()));
         }
 
         private static String normalizedCode(String code) {
-            return code == null ? null : code.strip().toUpperCase(Locale.ROOT);
+            if (code == null) {
+                return null;
+            }
+            String stripped = code.strip();
+            return stripped.isEmpty() ? "" : stripped.toUpperCase(Locale.ROOT);
         }
 
-        /** What is stored for the symptoms: the text, or nothing when it was cleared. */
         String symptomsOrNull() {
             return symptoms == null || symptoms.isEmpty() ? null : symptoms;
         }
     }
 
     /**
-     * The catalog entry for a code the doctor chose; {@code null} when the field was not sent or is to be cleared. A
-     * code that is not in the catalog, or is no longer in use, is refused: a diagnosis is always a code of the catalog.
+     * Resolves the ICD-10 diagnosis entity by code; returns {@code null} when not sent or cleared.
+     * Rejects with {@code CLI_003} if the code is invalid or deactivated.
      */
     private Icd10Diagnosis resolveCode(String code) {
         if (code == null || code.isEmpty()) {
@@ -232,35 +263,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
     }
 
     // ------------------------------------------------------------------
-    // The answer
-    // ------------------------------------------------------------------
-
-    private ExaminationResponse toResponse(ClinicalEncounter encounter, String staffId, Instant savedAt) {
-        LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
-        var patient = encounter.getPatient();
-        return new ExaminationResponse(
-                encounter.getEncounterId(),
-                encounter.getStatus(),
-                accessPolicy.mayWriteExamination(staffId, encounter),
-                new ExaminationResponse.Patient(patient.getPatientId(), patient.getFullName(),
-                        Period.between(patient.getDateOfBirth(), hospitalToday).getYears(), patient.getGender()),
-                encounter.getQueueNumber(),
-                encounter.getDepartment() == null ? null : encounter.getDepartment().getDepartmentCode(),
-                encounter.getStartedAt(),
-                encounter.getChiefComplaint(),
-                encounter.getClinicalSymptoms(),
-                toDiagnosis(encounter.getPreliminaryDiagnosis()),
-                toDiagnosis(encounter.getFinalDiagnosis()),
-                savedAt);
-    }
-
-    private static ExaminationResponse.Diagnosis toDiagnosis(Icd10Diagnosis diagnosis) {
-        return diagnosis == null ? null
-                : new ExaminationResponse.Diagnosis(diagnosis.getIcd10Code(), diagnosis.getDiseaseNameVi());
-    }
-
-    // ------------------------------------------------------------------
-    // Small helpers
+    // Helpers
     // ------------------------------------------------------------------
 
     private String staffIdOf(Caller caller) {
@@ -268,7 +271,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                 .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
     }
 
-    /** A refusal is recorded after the transaction has ended, so that the record is kept. */
+    /** Records refusal after the transaction has finished to preserve audit integrity. */
     private void recordRefusal(Caller caller, String action, String encounterId, AppException refusal) {
         audit.recordRefusal(caller.userId(), action, AuditConstants.ENTITY_ENCOUNTER, fitAuditTargetLength(encounterId),
                 AuditJson.object().put("reason", refusal.getCode()).build());
@@ -286,7 +289,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
         return text == null ? 0 : text.length();
     }
 
-    /** An id the client sent is cut to what the audit column holds before it is recorded. */
+    /** Truncates identifier to fit the audit table column constraint. */
     private static String fitAuditTargetLength(String id) {
         return id.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
                 ? id.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : id;
