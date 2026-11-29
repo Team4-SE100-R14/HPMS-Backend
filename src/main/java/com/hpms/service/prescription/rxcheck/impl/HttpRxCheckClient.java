@@ -85,7 +85,7 @@ public class HttpRxCheckClient implements RxCheckClient {
             }
 
             JsonNode rootNode = objectMapper.readTree(response.body());
-            String resultStatus = rootNode.path("result_status").asText("");
+            String resultStatus = rootNode.path("result_status").asString("");
             if (!STATUS_INTERACTION_FOUND.equalsIgnoreCase(resultStatus)) {
                 return Optional.empty();
             }
@@ -100,18 +100,18 @@ public class HttpRxCheckClient implements RxCheckClient {
                 return Optional.empty();
             }
 
-            String severity = interactionNode.path("severity").asText("moderate");
+            String severity = interactionNode.path("severity").asString("moderate");
             Integer severityScore = interactionNode.has("severity_score")
                     ? interactionNode.path("severity_score").asInt() : null;
-            String mechanism = interactionNode.path("mechanism").asText("");
-            String clinicalSignificance = interactionNode.path("clinical_significance").asText("");
-            String management = interactionNode.path("management").asText("");
+            String mechanism = interactionNode.path("mechanism").asString("");
+            String clinicalSignificance = interactionNode.path("clinical_significance").asString("");
+            String management = interactionNode.path("management").asString("");
 
             List<String> sourcesList = new ArrayList<>();
             JsonNode sourcesNode = interactionNode.path("sources");
             if (sourcesNode.isArray()) {
                 for (JsonNode sourceItem : sourcesNode) {
-                    sourcesList.add(sourceItem.asText());
+                    sourcesList.add(sourceItem.asString(""));
                 }
             }
 
