@@ -31,6 +31,9 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, Stri
     /** The draft of an encounter: the database allows at most one at a time. */
     Optional<Prescription> findByEncounter_EncounterIdAndStatus(String encounterId, String status);
 
+    /** Whether the parent prescription already has an active (non-cancelled) replacement. */
+    boolean existsByParentPrescription_PrescriptionIdAndStatusNot(String parentPrescriptionId, String status);
+
     /** Loads the prescription and locks its row until the transaction ends, so two saves of one draft run in turn. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Prescription p where p.prescriptionId = :prescriptionId")

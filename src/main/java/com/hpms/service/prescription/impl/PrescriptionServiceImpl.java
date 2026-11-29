@@ -4,21 +4,27 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.constant.PiiConstants;
 import com.hpms.constant.PrescriptionConstants;
+import com.hpms.dto.request.prescription.LockPrescriptionRequest;
 import com.hpms.dto.request.prescription.PrescriptionLineRequest;
+import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
 import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.prescription.Medication;
+import com.hpms.entity.prescription.MedicationSafetyCheck;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.enums.AllergySeverity;
 import com.hpms.enums.PrescriptionStatus;
+import com.hpms.enums.SafetyDecision;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.exception.PrescriptionErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.prescription.MedicationRepository;
+import com.hpms.repository.prescription.MedicationSafetyCheckRepository;
 import com.hpms.repository.prescription.PrescriptionDetailRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.account.CodeGenerator;
@@ -61,6 +67,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     private final PrescriptionDetailRepository detailRepository;
     private final ClinicalEncounterRepository encounterRepository;
     private final MedicationRepository medicationRepository;
+    private final MedicationSafetyCheckRepository safetyCheckRepository;
     private final EncounterAccessPolicy accessPolicy;
     private final CodeGenerator codeGenerator;
     private final AccountAuditRecorder audit;
@@ -71,6 +78,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                                    PrescriptionDetailRepository detailRepository,
                                    ClinicalEncounterRepository encounterRepository,
                                    MedicationRepository medicationRepository,
+                                   MedicationSafetyCheckRepository safetyCheckRepository,
                                    EncounterAccessPolicy accessPolicy,
                                    CodeGenerator codeGenerator,
                                    AccountAuditRecorder audit,
@@ -80,6 +88,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         this.detailRepository = detailRepository;
         this.encounterRepository = encounterRepository;
         this.medicationRepository = medicationRepository;
+        this.safetyCheckRepository = safetyCheckRepository;
         this.accessPolicy = accessPolicy;
         this.codeGenerator = codeGenerator;
         this.audit = audit;
@@ -312,6 +321,158 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .build());
         return PrescriptionResponse.from(prescription,
                 detailRepository.findByPrescriptionIds(List.of(prescriptionId)));
+    }
+
+    @Override
+    public PrescriptionResponse lock(Caller caller, String prescriptionId, LockPrescriptionRequest request) {
+        String staffId = staffIdOf(caller);
+        return transaction.execute(status -> lockInTransaction(caller, prescriptionId, staffId, request));
+    }
+
+    private PrescriptionResponse lockInTransaction(Caller caller, String prescriptionId, String staffId,
+                                                   LockPrescriptionRequest request) {
+        Prescription prescription = lockPrescriptionAndItsVisit(prescriptionId);
+        ClinicalEncounter encounter = prescription.getEncounter();
+        requireDoctorOf(staffId, encounter);
+        requireDraft(prescription);
+
+        List<PrescriptionDetail> lines = detailRepository.findByPrescriptionIds(List.of(prescriptionId));
+        if (lines.isEmpty()) {
+            throw new AppException(PrescriptionErrorCode.EMPTY_PRESCRIPTION);
+        }
+
+        MedicationSafetyCheck latestCheck = safetyCheckRepository.findLatestByPrescriptionId(prescriptionId)
+                .orElseThrow(() -> new AppException(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND));
+
+        SafetyDecision decision = SafetyDecision.from(latestCheck.getSystemDecision());
+        if (decision.isBlocking()) {
+            if (AllergySeverity.ANAPHYLAXIS.name().equalsIgnoreCase(latestCheck.getAllergySeverity())
+                    || AllergySeverity.SEVERE.name().equalsIgnoreCase(latestCheck.getAllergySeverity())) {
+                throw new AppException(PrescriptionErrorCode.DRUG_ALLERGY_CONTRAINDICATION);
+            }
+            throw new AppException(PrescriptionErrorCode.DRUG_INTERACTION_CONFLICT);
+        }
+
+        String existingJustification = latestCheck.getClinicalJustification();
+        String requestJustification = request != null && request.clinicalJustification() != null
+                ? request.clinicalJustification().trim() : null;
+        String effectiveJustification = (requestJustification != null && !requestJustification.isBlank())
+                ? requestJustification
+                : (existingJustification != null ? existingJustification.trim() : null);
+
+        if (decision.isWarning()) {
+            if (effectiveJustification == null || effectiveJustification.length() < PrescriptionConstants.JUSTIFICATION_MIN_LENGTH) {
+                throw new AppException(PrescriptionErrorCode.JUSTIFICATION_REQUIRED);
+            }
+            if (requestJustification != null && !requestJustification.isBlank()
+                    && !requestJustification.equals(existingJustification)) {
+                MedicationSafetyCheck overrideSnapshot = MedicationSafetyCheck.builder()
+                        .checkId(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX))
+                        .prescription(prescription)
+                        .doctor(encounter.getDoctor())
+                        .evaluationDateTime(clock.instant())
+                        .allergyCheckResult(latestCheck.getAllergyCheckResult())
+                        .allergySeverity(latestCheck.getAllergySeverity())
+                        .ddiCheckResult(latestCheck.getDdiCheckResult())
+                        .ddiSeverity(latestCheck.getDdiSeverity())
+                        .warningListJson(latestCheck.getWarningListJson())
+                        .systemDecision(latestCheck.getSystemDecision())
+                        .clinicalJustification(effectiveJustification)
+                        .interactionSource(latestCheck.getInteractionSource())
+                        .build();
+                safetyCheckRepository.save(overrideSnapshot);
+            }
+        }
+
+        Instant now = clock.instant();
+        prescription.setStatus(PrescriptionStatus.LOCKED.name());
+        prescription.setUpdatedAt(now);
+        prescriptionRepository.saveAndFlush(prescription);
+
+        audit.record(caller.userId(), AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_PRESCRIPTION, prescriptionId,
+                AuditJson.object()
+                        .put("encounterId", encounter.getEncounterId())
+                        .change("status", PrescriptionStatus.DRAFT.name(), PrescriptionStatus.LOCKED.name())
+                        .put("safetyCheckId", latestCheck.getCheckId())
+                        .build());
+
+        return PrescriptionResponse.from(prescription, lines);
+    }
+
+    @Override
+    public PrescriptionResponse replace(Caller caller, String prescriptionId, ReplacePrescriptionRequest request) {
+        String staffId = staffIdOf(caller);
+        return transaction.execute(status -> replaceInTransaction(caller, prescriptionId, staffId, request));
+    }
+
+    private PrescriptionResponse replaceInTransaction(Caller caller, String prescriptionId, String staffId,
+                                                      ReplacePrescriptionRequest request) {
+        Prescription parent = lockPrescriptionAndItsVisit(prescriptionId);
+        ClinicalEncounter encounter = parent.getEncounter();
+        requireDoctorOf(staffId, encounter);
+        requirePrescribingAllowed(staffId, encounter);
+
+        PrescriptionStatus parentStatus = PrescriptionStatus.from(parent.getStatus());
+        if (!parentStatus.isLocked()) {
+            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_LOCKED);
+        }
+
+        boolean hasActiveReplacement = prescriptionRepository
+                .existsByParentPrescription_PrescriptionIdAndStatusNot(prescriptionId, PrescriptionStatus.CANCELLED.name());
+        if (hasActiveReplacement) {
+            throw new AppException(PrescriptionErrorCode.REPLACEMENT_ALREADY_EXISTS);
+        }
+
+        if (prescriptionRepository.findByEncounter_EncounterIdAndStatus(encounter.getEncounterId(),
+                PrescriptionStatus.DRAFT.name()).isPresent()) {
+            throw new AppException(PrescriptionErrorCode.ENCOUNTER_ALREADY_HAS_PRESCRIPTION);
+        }
+
+        Instant now = clock.instant();
+        String newPrescriptionCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
+
+        Prescription replacement = prescriptionRepository.saveAndFlush(Prescription.builder()
+                .prescriptionId(newPrescriptionCode)
+                .prescriptionCode(newPrescriptionCode)
+                .encounter(encounter)
+                .doctor(encounter.getDoctor())
+                .prescribedDateTime(now)
+                .doctorInstructions(parent.getDoctorInstructions())
+                .status(PrescriptionStatus.DRAFT.name())
+                .parentPrescription(parent)
+                .replacementReason(request.replacementReason().trim())
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+
+        List<PrescriptionDetail> parentLines = detailRepository.findByPrescriptionIds(List.of(prescriptionId));
+        List<PrescriptionDetail> copiedLines = new ArrayList<>();
+        int lineNumber = 1;
+        for (PrescriptionDetail parentLine : parentLines) {
+            String detailId = PrescriptionConstants.DETAIL_ID_PREFIX + newPrescriptionCode + "-"
+                    + String.format("%0" + LINE_NUMBER_DIGITS + "d", lineNumber++);
+            copiedLines.add(PrescriptionDetail.builder()
+                    .detailId(detailId)
+                    .prescription(replacement)
+                    .medication(parentLine.getMedication())
+                    .quantity(parentLine.getQuantity())
+                    .dosageInstructions(parentLine.getDosageInstructions())
+                    .administrationRoute(parentLine.getAdministrationRoute())
+                    .usageFrequency(parentLine.getUsageFrequency())
+                    .durationDays(parentLine.getDurationDays())
+                    .build());
+        }
+        detailRepository.saveAll(copiedLines);
+
+        audit.record(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_PRESCRIPTION, newPrescriptionCode,
+                AuditJson.object()
+                        .put("encounterId", encounter.getEncounterId())
+                        .put("parentPrescriptionId", prescriptionId)
+                        .put("replacementReason", request.replacementReason().trim())
+                        .change("status", null, PrescriptionStatus.DRAFT.name())
+                        .build());
+
+        return PrescriptionResponse.from(replacement, copiedLines);
     }
 
     // ------------------------------------------------------------------

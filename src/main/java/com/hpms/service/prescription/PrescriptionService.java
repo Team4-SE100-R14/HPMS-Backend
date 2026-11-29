@@ -1,5 +1,7 @@
 package com.hpms.service.prescription;
 
+import com.hpms.dto.request.prescription.LockPrescriptionRequest;
+import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
 import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
@@ -65,4 +67,31 @@ public interface PrescriptionService {
      *         visit, {@code RX_007} it is locked, {@code RX_008} it is already cancelled
      */
     PrescriptionResponse cancel(Caller caller, String prescriptionId);
+
+    /**
+     * Locks / signs a draft prescription (UC-PRES-04.6): converts status to LOCKED.
+     * Enforces clinical safety rules:
+     * - Requires a recorded safety check (RX_012).
+     * - If BLOCK: refuses locking (RX_002 or RX_003).
+     * - If WARNING: requires a clinical justification >= 5 chars (RX_013).
+     * Once locked, the prescription is legally immutable and cannot be edited or cancelled.
+     *
+     * @param caller the authenticated doctor
+     * @param prescriptionId the prescription identifier
+     * @param request optional justification payload
+     * @return the locked prescription
+     */
+    PrescriptionResponse lock(Caller caller, String prescriptionId, LockPrescriptionRequest request);
+
+    /**
+     * Supersedes a locked prescription with a new draft replacement (UC-PRES-04.7).
+     * Copies all lines from the parent prescription, associates parent_prescription_id,
+     * and sets status to DRAFT so the clinician can edit lines and re-run safety checks.
+     *
+     * @param caller the authenticated doctor
+     * @param prescriptionId the parent locked prescription identifier
+     * @param request the replacement reason
+     * @return the created draft replacement prescription
+     */
+    PrescriptionResponse replace(Caller caller, String prescriptionId, ReplacePrescriptionRequest request);
 }

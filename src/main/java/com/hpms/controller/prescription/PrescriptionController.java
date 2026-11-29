@@ -2,6 +2,8 @@ package com.hpms.controller.prescription;
 
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.controller.NoStoreResponses;
+import com.hpms.dto.request.prescription.LockPrescriptionRequest;
+import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
 import com.hpms.dto.request.prescription.SafetyCheckRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.common.BaseResponse;
@@ -107,5 +109,35 @@ public class PrescriptionController {
         SafetyCheckResponse response = safetyService.getLatest(caller, prescriptionId);
         return NoStoreResponses.of(ResponseEntity.ok())
                 .body(BaseResponse.ok("Kết quả kiểm tra an toàn mới nhất", response));
+    }
+
+    /**
+     * Locks / signs an electronic prescription (UC-PRES-04.6): status becomes LOCKED, making it legally final and immutable.
+     * Enforces clinical safety check rules (requires safety check snapshot, rejects BLOCK, requires justification on WARNING).
+     */
+    @PostMapping("/prescriptions/{prescriptionId}/lock")
+    public ResponseEntity<BaseResponse<PrescriptionResponse>> lock(
+            Caller caller,
+            @PathVariable String prescriptionId,
+            @Valid @RequestBody(required = false) LockPrescriptionRequest request
+    ) {
+        PrescriptionResponse locked = prescriptionService.lock(caller, prescriptionId, request);
+        return NoStoreResponses.of(ResponseEntity.ok())
+                .body(BaseResponse.ok("Đã ký và khóa đơn thuốc chính thức", locked));
+    }
+
+    /**
+     * Supersedes a locked prescription with a new draft replacement (UC-PRES-04.7).
+     * Copies all medication lines from the parent prescription and links parentPrescriptionId.
+     */
+    @PostMapping("/prescriptions/{prescriptionId}/replace")
+    public ResponseEntity<BaseResponse<PrescriptionResponse>> replace(
+            Caller caller,
+            @PathVariable String prescriptionId,
+            @Valid @RequestBody ReplacePrescriptionRequest request
+    ) {
+        PrescriptionResponse replacement = prescriptionService.replace(caller, prescriptionId, request);
+        return NoStoreResponses.of(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã tạo đơn thuốc thay thế", replacement));
     }
 }

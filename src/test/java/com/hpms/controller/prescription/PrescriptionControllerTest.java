@@ -388,4 +388,55 @@ class PrescriptionControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("RX_012"));
     }
+
+    @Test
+    @DisplayName("Locking a prescription: 200 OK with LOCKED status")
+    void lockPrescription() throws Exception {
+        PrescriptionResponse locked = new PrescriptionResponse(
+                "DT-26-0087", "DT-26-0087", "LOCKED", Instant.now(),
+                new PrescriptionResponse.Doctor("NV-26-0002", "BS. Trần"),
+                "Uống đều đặn", null, null, List.of()
+        );
+        when(prescriptionService.lock(any(), eq("DT-26-0087"), any())).thenReturn(locked);
+
+        mockMvc.perform(post(UPDATE_URL + "/lock")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clinicalJustification\":\"Bệnh nhân tuân thủ điều trị tốt\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.data.prescriptionId").value("DT-26-0087"))
+                .andExpect(jsonPath("$.data.status").value("LOCKED"));
+    }
+
+    @Test
+    @DisplayName("Replacing a locked prescription: 201 Created with DRAFT replacement linking parent")
+    void replacePrescription() throws Exception {
+        PrescriptionResponse replacement = new PrescriptionResponse(
+                "DT-26-0088", "DT-26-0088", "DRAFT", Instant.now(),
+                new PrescriptionResponse.Doctor("NV-26-0002", "BS. Trần"),
+                "Uống đều đặn", "DT-26-0087", "Đổi sang thuốc thế hệ mới", List.of()
+        );
+        when(prescriptionService.replace(any(), eq("DT-26-0087"), any())).thenReturn(replacement);
+
+        mockMvc.perform(post(UPDATE_URL + "/replace")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replacementReason\":\"Đổi sang thuốc thế hệ mới\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value(201))
+                .andExpect(jsonPath("$.data.prescriptionId").value("DT-26-0088"))
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.replacesPrescriptionId").value("DT-26-0087"));
+    }
+
+    @Test
+    @DisplayName("Replacing a prescription with reason too short (< 5 chars): 400 Bad Request")
+    void replacePrescriptionReasonTooShort() throws Exception {
+        mockMvc.perform(post(UPDATE_URL + "/replace")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replacementReason\":\"Đổi\"}"))
+                .andExpect(status().isBadRequest());
+    }
 }

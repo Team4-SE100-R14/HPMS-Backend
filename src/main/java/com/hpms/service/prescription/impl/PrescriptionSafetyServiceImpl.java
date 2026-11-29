@@ -56,12 +56,15 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Electronic prescription safety checking service implementation (UC-PRES-04.3, 04.4, 04.5):
+ * Electronic prescription safety checking service implementation (UC-PRES-04.3,
+ * 04.4, 04.5):
  * <ul>
- *   <li>Executes patient drug allergy cross-referencing.</li>
- *   <li>Executes drug-drug interaction detection via local PostgreSQL cache and external RxCheck API.</li>
- *   <li>Accumulates newly discovered interactions into the database matrix.</li>
- *   <li>Persists append-only safety evaluation snapshots into {@code medication_safety_check}.</li>
+ * <li>Executes patient drug allergy cross-referencing.</li>
+ * <li>Executes drug-drug interaction detection via local PostgreSQL cache and
+ * external RxCheck API.</li>
+ * <li>Accumulates newly discovered interactions into the database matrix.</li>
+ * <li>Persists append-only safety evaluation snapshots into
+ * {@code medication_safety_check}.</li>
  * </ul>
  */
 @Service
@@ -84,16 +87,16 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     private final ObjectMapper objectMapper;
 
     public PrescriptionSafetyServiceImpl(PrescriptionRepository prescriptionRepository,
-                                         PrescriptionDetailRepository detailRepository,
-                                         DrugAllergyHistoryRepository allergyRepository,
-                                         DrugInteractionRepository interactionRepository,
-                                         MedicationSafetyCheckRepository safetyCheckRepository,
-                                         RxCheckClient rxCheckClient,
-                                         EncounterAccessPolicy accessPolicy,
-                                         CodeGenerator codeGenerator,
-                                         AccountAuditRecorder audit,
-                                         Clock clock,
-                                         ObjectMapper objectMapper) {
+            PrescriptionDetailRepository detailRepository,
+            DrugAllergyHistoryRepository allergyRepository,
+            DrugInteractionRepository interactionRepository,
+            MedicationSafetyCheckRepository safetyCheckRepository,
+            RxCheckClient rxCheckClient,
+            EncounterAccessPolicy accessPolicy,
+            CodeGenerator codeGenerator,
+            AccountAuditRecorder audit,
+            Clock clock,
+            ObjectMapper objectMapper) {
         this.prescriptionRepository = prescriptionRepository;
         this.detailRepository = detailRepository;
         this.allergyRepository = allergyRepository;
@@ -147,7 +150,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         AllergySeverity highestAllergySeverity = resolveHighestAllergySeverity(allergyConflicts);
         DdiSeverity highestDdiSeverity = resolveHighestDdiSeverity(ddiConflicts);
 
-        boolean hasSevereAllergy = highestAllergySeverity == AllergySeverity.ANAPHYLAXIS || highestAllergySeverity == AllergySeverity.SEVERE;
+        boolean hasSevereAllergy = highestAllergySeverity == AllergySeverity.ANAPHYLAXIS
+                || highestAllergySeverity == AllergySeverity.SEVERE;
         boolean hasSevereDdi = highestDdiSeverity.isSevere();
 
         boolean hasModerateAllergy = highestAllergySeverity == AllergySeverity.MODERATE;
@@ -184,14 +188,19 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .prescription(prescription)
                 .doctor(encounter.getDoctor())
                 .evaluationDateTime(now)
-                .allergyCheckResult(allergyConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
-                .allergySeverity(highestAllergySeverity != null ? highestAllergySeverity.name() : DdiSeverity.NONE.name())
-                .ddiCheckResult(ddiConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
+                .allergyCheckResult(allergyConflicts.isEmpty() ? SafetyCheckResult.PASSED.name()
+                        : SafetyCheckResult.CONFLICT.name())
+                .allergySeverity(
+                        highestAllergySeverity != null ? highestAllergySeverity.name() : DdiSeverity.NONE.name())
+                .ddiCheckResult(
+                        ddiConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
                 .ddiSeverity(highestDdiSeverity.name())
                 .warningListJson(warningListJson)
                 .systemDecision(systemDecision.name())
                 .clinicalJustification(clinicalJustification)
-                .interactionSource(ddiConflicts.stream().anyMatch(conflict -> SOURCE_RXCHECK.equals(conflict.source())) ? SOURCE_RXCHECK : SOURCE_INTERNAL)
+                .interactionSource(ddiConflicts.stream().anyMatch(conflict -> SOURCE_RXCHECK.equals(conflict.source()))
+                        ? SOURCE_RXCHECK
+                        : SOURCE_INTERNAL)
                 .build();
 
         safetyCheckRepository.save(safetyCheck);
@@ -256,7 +265,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     }
 
     private static List<AllergyConflictItem> evaluateAllergies(List<String> activeIngredients,
-                                                              List<DrugAllergyRow> patientAllergies) {
+            List<DrugAllergyRow> patientAllergies) {
         List<AllergyConflictItem> conflicts = new ArrayList<>();
         if (patientAllergies.isEmpty()) {
             return conflicts;
@@ -273,8 +282,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                             ingredient,
                             allergy.severity(),
                             allergy.clinicalManifestation(),
-                            explanation
-                    ));
+                            explanation));
                 }
             }
         }
@@ -308,8 +316,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                             drugB,
                             normalizeSeverity(interaction.getSeverity()),
                             interaction.getDescription(),
-                            SOURCE_INTERNAL
-                    ));
+                            SOURCE_INTERNAL));
                     continue;
                 }
 
@@ -328,8 +335,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                             drugB,
                             mappedSeverity,
                             description,
-                            SOURCE_RXCHECK
-                    ));
+                            SOURCE_RXCHECK));
                 }
             }
         }
@@ -372,7 +378,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     }
 
     private static String buildInteractionDescription(String drugA, String drugB,
-                                                      RxCheckInteractionResult result) {
+            RxCheckInteractionResult result) {
         if (result.clinicalSignificance() != null && !result.clinicalSignificance().isBlank()) {
             return result.clinicalSignificance();
         }
@@ -418,23 +424,21 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     }
 
     private static List<SafetyWarningItem> buildWarningList(List<AllergyConflictItem> allergyConflicts,
-                                                            List<DdiConflictItem> ddiConflicts) {
+            List<DdiConflictItem> ddiConflicts) {
         List<SafetyWarningItem> warnings = new ArrayList<>();
         for (AllergyConflictItem allergy : allergyConflicts) {
             warnings.add(new SafetyWarningItem(
                     "ALLERGY",
                     allergy.severity(),
                     "Dị ứng hoạt chất: " + allergy.activeIngredient(),
-                    allergy.explanation()
-            ));
+                    allergy.explanation()));
         }
         for (DdiConflictItem ddi : ddiConflicts) {
             warnings.add(new SafetyWarningItem(
                     "INTERACTION",
                     ddi.severity(),
                     "Tương tác: %s + %s [%s]".formatted(ddi.ingredientA(), ddi.ingredientB(), ddi.severity()),
-                    ddi.description()
-            ));
+                    ddi.description()));
         }
         return warnings;
     }
@@ -453,7 +457,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             return Collections.emptyList();
         }
         try {
-            return objectMapper.readValue(json, new TypeReference<List<SafetyWarningItem>>() {});
+            return objectMapper.readValue(json, new TypeReference<List<SafetyWarningItem>>() {
+            });
         } catch (JacksonException exception) {
             log.warn("Failed to parse safety warnings JSON: {}", exception.getMessage());
             return Collections.emptyList();

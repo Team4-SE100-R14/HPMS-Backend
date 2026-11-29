@@ -1,18 +1,26 @@
 package com.hpms.service.prescription.impl;
 
+import com.hpms.dto.request.prescription.LockPrescriptionRequest;
 import com.hpms.dto.request.prescription.PrescriptionLineRequest;
+import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.patient.Patient;
 import com.hpms.entity.prescription.Medication;
+import com.hpms.entity.prescription.MedicationSafetyCheck;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.enums.AllergySeverity;
+import com.hpms.enums.DdiSeverity;
+import com.hpms.enums.PrescriptionStatus;
+import com.hpms.enums.SafetyDecision;
 import com.hpms.exception.AppException;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.prescription.MedicationRepository;
+import com.hpms.repository.prescription.MedicationSafetyCheckRepository;
 import com.hpms.repository.prescription.PrescriptionDetailRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.account.CodeGenerator;
@@ -60,6 +68,7 @@ class PrescriptionServiceImplWriteTest {
     @Mock private PrescriptionDetailRepository detailRepository;
     @Mock private ClinicalEncounterRepository encounterRepository;
     @Mock private MedicationRepository medicationRepository;
+    @Mock private MedicationSafetyCheckRepository safetyCheckRepository;
     @Mock private MedicalStaffRepository medicalStaffRepository;
     @Mock private CodeGenerator codeGenerator;
     @Mock private AccountAuditRecorder audit;
@@ -93,7 +102,7 @@ class PrescriptionServiceImplWriteTest {
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
 
         service = new PrescriptionServiceImpl(prescriptionRepository, detailRepository, encounterRepository,
-                medicationRepository, new EncounterAccessPolicy(medicalStaffRepository, encounterRepository),
+                medicationRepository, safetyCheckRepository, new EncounterAccessPolicy(medicalStaffRepository, encounterRepository),
                 codeGenerator, audit, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -415,5 +424,157 @@ class PrescriptionServiceImplWriteTest {
 
         when(prescriptionRepository.findById("DT-26-0087")).thenReturn(Optional.empty());
         assertCancelRefusedWith("RX_001");
+    }
+
+    @Test
+    @DisplayName("Lock succeeds when safety check allows and prescription has lines")
+    void lockSuccessWhenSafetyCheckAllows() {
+        Prescription draft = draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").prescription(draft)
+                .medication(amlodipine).quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        MedicationSafetyCheck check = MedicationSafetyCheck.builder()
+                .checkId("KTAT-26-0001")
+                .prescription(draft)
+                .systemDecision(SafetyDecision.ALLOW.name())
+                .evaluationDateTime(NOW)
+                .build();
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(check));
+
+        PrescriptionResponse locked = service.lock(caller, "DT-26-0087", null);
+
+        assertThat(locked.status()).isEqualTo("LOCKED");
+        assertThat(draft.getStatus()).isEqualTo("LOCKED");
+        verify(prescriptionRepository).saveAndFlush(draft);
+    }
+
+    @Test
+    @DisplayName("Lock succeeds when warning decision is justified")
+    void lockSuccessWhenWarningWithJustification() {
+        Prescription draft = draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").prescription(draft)
+                .medication(amlodipine).quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        MedicationSafetyCheck check = MedicationSafetyCheck.builder()
+                .checkId("KTAT-26-0001")
+                .prescription(draft)
+                .systemDecision(SafetyDecision.WARNING.name())
+                .clinicalJustification("Bệnh nhân dùng ổn định nhiều năm")
+                .evaluationDateTime(NOW)
+                .build();
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(check));
+
+        PrescriptionResponse locked = service.lock(caller, "DT-26-0087", null);
+
+        assertThat(locked.status()).isEqualTo("LOCKED");
+    }
+
+    @Test
+    @DisplayName("Lock refuses when no safety check has been recorded (RX_012)")
+    void lockRefusesWhenNoSafetyCheck() {
+        draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", null))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_012"));
+    }
+
+    @Test
+    @DisplayName("Lock refuses when safety check decision is BLOCK (RX_003)")
+    void lockRefusesWhenBlocked() {
+        draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        MedicationSafetyCheck check = MedicationSafetyCheck.builder()
+                .checkId("KTAT-26-0001")
+                .systemDecision(SafetyDecision.BLOCK.name())
+                .ddiSeverity(DdiSeverity.SEVERE.name())
+                .build();
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(check));
+
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", null))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_003"));
+    }
+
+    @Test
+    @DisplayName("Lock refuses when warning lacks justification (RX_013)")
+    void lockRefusesWhenWarningWithoutJustification() {
+        draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        MedicationSafetyCheck check = MedicationSafetyCheck.builder()
+                .checkId("KTAT-26-0001")
+                .systemDecision(SafetyDecision.WARNING.name())
+                .clinicalJustification(null)
+                .build();
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(check));
+
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", new LockPrescriptionRequest(null)))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_013"));
+    }
+
+    @Test
+    @DisplayName("Replace copies lines and creates new draft referencing locked parent")
+    void replaceSuccessFromLockedParent() {
+        Prescription parent = draft();
+        parent.setStatus(PrescriptionStatus.LOCKED.name());
+
+        PrescriptionDetail parentLine = PrescriptionDetail.builder()
+                .detailId("CTDT-0001")
+                .prescription(parent)
+                .medication(amlodipine)
+                .quantity(30)
+                .durationDays(30)
+                .dosageInstructions("1 viên/ngày")
+                .administrationRoute("Uống")
+                .usageFrequency("Sáng")
+                .build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(parentLine));
+        when(prescriptionRepository.existsByParentPrescription_PrescriptionIdAndStatusNot(eq("DT-26-0087"), anyString()))
+                .thenReturn(false);
+        when(codeGenerator.next("DT")).thenReturn("DT-26-0088");
+
+        PrescriptionResponse replacement = service.replace(caller, "DT-26-0087",
+                new ReplacePrescriptionRequest("Đổi sang thuốc phối hợp liều thấp"));
+
+        assertThat(replacement.prescriptionId()).isEqualTo("DT-26-0088");
+        assertThat(replacement.status()).isEqualTo("DRAFT");
+        assertThat(replacement.replacesPrescriptionId()).isEqualTo("DT-26-0087");
+        assertThat(replacement.replacementReason()).isEqualTo("Đổi sang thuốc phối hợp liều thấp");
+        verify(detailRepository).saveAll(anyCollection());
+    }
+
+    @Test
+    @DisplayName("Replace refuses when parent is not locked (RX_014)")
+    void replaceRefusesWhenParentNotLocked() {
+        Prescription parent = draft(); // status is DRAFT
+
+        assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
+                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng")))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_014"));
+    }
+
+    @Test
+    @DisplayName("Replace refuses when an active replacement already exists (RX_015)")
+    void replaceRefusesWhenActiveReplacementExists() {
+        Prescription parent = draft();
+        parent.setStatus(PrescriptionStatus.LOCKED.name());
+        when(prescriptionRepository.existsByParentPrescription_PrescriptionIdAndStatusNot(eq("DT-26-0087"), eq("CANCELLED")))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
+                new ReplacePrescriptionRequest("Đổi thuốc lần 2")))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_015"));
     }
 }

@@ -235,6 +235,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | LINE_NOT_IN_PRESCRIPTION | RX_011 | Dòng thuốc không thuộc đơn thuốc này. |
 | SAFETY_CHECK_NOT_FOUND | RX_012 | Chưa có kết quả kiểm tra an toàn cho đơn thuốc này. |
 | JUSTIFICATION_REQUIRED | RX_013 | Đơn thuốc có cảnh báo lâm sàng. Vui lòng nhập lý do chuyên môn (tối thiểu 5 ký tự) để tiếp tục. |
+| PRESCRIPTION_NOT_LOCKED | RX_014 | Chỉ có thể tạo đơn thay thế cho đơn thuốc đã khóa. |
+| REPLACEMENT_ALREADY_EXISTS | RX_015 | Đơn thuốc này đã có đơn thay thế đang hiệu lực. |
 
 ## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 
