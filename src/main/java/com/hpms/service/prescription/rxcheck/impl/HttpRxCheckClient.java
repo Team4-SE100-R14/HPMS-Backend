@@ -7,6 +7,7 @@ import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
 import com.hpms.service.prescription.rxcheck.RxCheckProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -35,6 +36,7 @@ public class HttpRxCheckClient implements RxCheckClient {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
+    @Autowired
     public HttpRxCheckClient(RxCheckProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;

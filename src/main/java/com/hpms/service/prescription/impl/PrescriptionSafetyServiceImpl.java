@@ -4,7 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.hpms.constant.AuditConstants;
-import com.hpms.constant.ClinicalConstants;
+import com.hpms.constant.PiiConstants;
 import com.hpms.constant.PrescriptionConstants;
 import com.hpms.dto.request.prescription.SafetyCheckRequest;
 import com.hpms.dto.response.prescription.SafetyCheckResponse;
@@ -43,7 +43,10 @@ import com.hpms.util.VietnameseText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -85,6 +88,9 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     private final AccountAuditRecorder audit;
     private final Clock clock;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate readTransaction;
+    private final TransactionTemplate writeTransaction;
+    private final TransactionTemplate cacheTransaction;
 
     public PrescriptionSafetyServiceImpl(PrescriptionRepository prescriptionRepository,
             PrescriptionDetailRepository detailRepository,
@@ -96,7 +102,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             CodeGenerator codeGenerator,
             AccountAuditRecorder audit,
             Clock clock,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager) {
         this.prescriptionRepository = prescriptionRepository;
         this.detailRepository = detailRepository;
         this.allergyRepository = allergyRepository;
@@ -108,45 +115,109 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         this.audit = audit;
         this.clock = clock;
         this.objectMapper = objectMapper;
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.cacheTransaction = new TransactionTemplate(transactionManager);
+        this.cacheTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    private record IngredientPair(String drugA, String drugB) {}
+
+    private record DiscoveredInteraction(String drugA, String drugB, String severity, String description) {}
+
+    private record LoadedSafetyContext(
+            List<AllergyConflictItem> allergyConflicts,
+            List<DdiConflictItem> cachedDdiConflicts,
+            List<IngredientPair> cacheMissPairs
+    ) {}
+
     @Override
-    @Transactional
     public SafetyCheckResponse evaluate(Caller caller, String prescriptionId, SafetyCheckRequest request) {
-        String staffId = accessPolicy.staffIdOf(caller.userId())
-                .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+        try {
+            String staffId = staffIdOf(caller);
 
-        Prescription prescription = prescriptionRepository.findById(prescriptionId)
-                .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
-        ClinicalEncounter encounter = prescription.getEncounter();
+            // 1. Read snapshot inputs and local DDI cache in a short read-only transaction.
+            LoadedSafetyContext context = readTransaction.execute(status -> loadSafetyContext(staffId, prescriptionId));
 
-        if (!accessPolicy.isDoctorOfEncounter(staffId, encounter)) {
-            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
-        }
-        PrescriptionStatus status = PrescriptionStatus.from(prescription.getStatus());
-        if (status.isLocked()) {
-            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED);
-        }
-        if (!status.isDraft()) {
-            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_DRAFT);
-        }
+            // 2. Query external RxCheck API outside any database transaction.
+            List<DdiConflictItem> externalDdiConflicts = new ArrayList<>();
+            List<DiscoveredInteraction> discoveredInteractions = new ArrayList<>();
+            for (IngredientPair pair : context.cacheMissPairs()) {
+                Optional<RxCheckInteractionResult> apiResult = rxCheckClient.checkInteraction(pair.drugA(), pair.drugB());
+                if (apiResult.isPresent() && apiResult.get().found()) {
+                    RxCheckInteractionResult interactionResult = apiResult.get();
+                    String mappedSeverity = mapRxCheckSeverity(interactionResult.severity());
+                    String description = buildInteractionDescription(pair.drugA(), pair.drugB(), interactionResult);
+                    discoveredInteractions.add(new DiscoveredInteraction(pair.drugA(), pair.drugB(), mappedSeverity, description));
+                    externalDdiConflicts.add(new DdiConflictItem(
+                            pair.drugA(), pair.drugB(), mappedSeverity, description, SOURCE_RXCHECK));
+                }
+            }
 
+            // 3. Cache newly discovered interactions in isolated transactions so a duplicate race cannot abort step 4.
+            for (DiscoveredInteraction discovered : discoveredInteractions) {
+                persistInteractionCache(discovered.drugA(), discovered.drugB(), discovered.severity(), discovered.description());
+            }
+
+            List<DdiConflictItem> ddiConflicts = new ArrayList<>(context.cachedDdiConflicts().size() + externalDdiConflicts.size());
+            ddiConflicts.addAll(context.cachedDdiConflicts());
+            ddiConflicts.addAll(externalDdiConflicts);
+
+            // 4. Compute governing decision and persist append-only safety check snapshot.
+            return writeTransaction.execute(status ->
+                    persistSafetyCheck(caller, staffId, prescriptionId, request, context.allergyConflicts(), ddiConflicts));
+        } catch (AppException refusal) {
+            recordRefusal(caller, prescriptionId, refusal);
+            throw refusal;
+        }
+    }
+
+    private LoadedSafetyContext loadSafetyContext(String staffId, String prescriptionId) {
+        Prescription prescription = requireEditablePrescription(staffId, prescriptionId);
         List<PrescriptionDetail> lines = detailRepository.findByPrescriptionIds(List.of(prescriptionId));
         if (lines.isEmpty()) {
             throw new AppException(PrescriptionErrorCode.EMPTY_PRESCRIPTION);
         }
 
         List<String> activeIngredients = extractUniqueActiveIngredients(lines);
-        String patientId = encounter.getPatient().getPatientId();
+        String patientId = prescription.getEncounter().getPatient().getPatientId();
 
-        // 1. Patient Drug Allergy Cross-Check (UC-PRES-04.3)
         List<DrugAllergyRow> patientAllergies = allergyRepository.findActiveByPatientId(patientId);
         List<AllergyConflictItem> allergyConflicts = evaluateAllergies(activeIngredients, patientAllergies);
 
-        // 2. Drug-Drug Interaction Evaluation (UC-PRES-04.4)
-        List<DdiConflictItem> ddiConflicts = evaluateInteractions(activeIngredients);
+        List<DdiConflictItem> cachedDdiConflicts = new ArrayList<>();
+        List<IngredientPair> cacheMissPairs = new ArrayList<>();
+        for (int i = 0; i < activeIngredients.size(); i++) {
+            for (int j = i + 1; j < activeIngredients.size(); j++) {
+                String drugA = activeIngredients.get(i);
+                String drugB = activeIngredients.get(j);
+                Optional<DrugInteraction> cached = interactionRepository.findByPair(drugA, drugB);
+                if (cached.isPresent()) {
+                    DrugInteraction interaction = cached.get();
+                    cachedDdiConflicts.add(new DdiConflictItem(
+                            drugA,
+                            drugB,
+                            normalizeSeverity(interaction.getSeverity()),
+                            interaction.getDescription(),
+                            SOURCE_INTERNAL));
+                } else {
+                    cacheMissPairs.add(new IngredientPair(drugA, drugB));
+                }
+            }
+        }
 
-        // 3. Determine Highest Severities and System Decision (UC-PRES-04.5)
+        return new LoadedSafetyContext(allergyConflicts, cachedDdiConflicts, cacheMissPairs);
+    }
+
+    private SafetyCheckResponse persistSafetyCheck(Caller caller, String staffId, String prescriptionId,
+                                                   SafetyCheckRequest request,
+                                                   List<AllergyConflictItem> allergyConflicts,
+                                                   List<DdiConflictItem> ddiConflicts) {
+        String checkId = codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX);
+        Prescription prescription = requireEditablePrescription(staffId, prescriptionId);
+        ClinicalEncounter encounter = prescription.getEncounter();
+
         AllergySeverity highestAllergySeverity = resolveHighestAllergySeverity(allergyConflicts);
         DdiSeverity highestDdiSeverity = resolveHighestDdiSeverity(ddiConflicts);
 
@@ -154,7 +225,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 || highestAllergySeverity == AllergySeverity.SEVERE;
         boolean hasSevereDdi = highestDdiSeverity == DdiSeverity.SEVERE;
 
-        boolean hasModerateAllergy = highestAllergySeverity == AllergySeverity.MODERATE;
+        boolean hasModerateOrMildAllergy = highestAllergySeverity == AllergySeverity.MODERATE
+                || highestAllergySeverity == AllergySeverity.MILD;
         boolean hasModerateDdi = highestDdiSeverity == DdiSeverity.MODERATE;
 
         SafetyDecision systemDecision;
@@ -163,7 +235,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         if (hasSevereAllergy || hasSevereDdi) {
             systemDecision = SafetyDecision.BLOCK;
             canProceed = false;
-        } else if (hasModerateAllergy || hasModerateDdi) {
+        } else if (hasModerateOrMildAllergy || hasModerateDdi) {
             systemDecision = SafetyDecision.WARNING;
             boolean isJustified = request != null
                     && request.clinicalJustification() != null
@@ -174,13 +246,10 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             canProceed = true;
         }
 
-        // 4. Construct Warning Cards for Display
         List<SafetyWarningItem> warnings = buildWarningList(allergyConflicts, ddiConflicts);
         String warningListJson = serializeWarnings(warnings);
 
-        // 5. Persist Append-Only Snapshot
         Instant now = clock.instant();
-        String checkId = codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX);
         String clinicalJustification = request != null ? request.clinicalJustification() : null;
 
         MedicationSafetyCheck safetyCheck = MedicationSafetyCheck.builder()
@@ -204,7 +273,6 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
 
         safetyCheckRepository.save(safetyCheck);
 
-        // 6. Audit Recording
         audit.record(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_SAFETY_CHECK, checkId,
                 AuditJson.object()
                         .put("prescriptionId", prescriptionId)
@@ -215,6 +283,34 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                         .build());
 
         return SafetyCheckResponse.from(safetyCheck, canProceed, warnings, allergyConflicts, ddiConflicts);
+    }
+
+    private Prescription requireEditablePrescription(String staffId, String prescriptionId) {
+        Prescription prescription = prescriptionRepository.findById(prescriptionId)
+                .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+        if (!accessPolicy.isDoctorOfEncounter(staffId, prescription.getEncounter())) {
+            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
+        }
+        PrescriptionStatus status = PrescriptionStatus.from(prescription.getStatus());
+        if (status.isLocked()) {
+            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED);
+        }
+        if (!status.isDraft()) {
+            throw new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_DRAFT);
+        }
+        return prescription;
+    }
+
+    private String staffIdOf(Caller caller) {
+        return accessPolicy.staffIdOf(caller.userId())
+                .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+    }
+
+    private void recordRefusal(Caller caller, String prescriptionId, AppException refusal) {
+        String target = prescriptionId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
+                ? prescriptionId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : prescriptionId;
+        audit.recordRefusal(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_SAFETY_CHECK, target,
+                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 
     @Override
@@ -295,64 +391,23 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         return drug.equals(allergen) || drug.contains(allergen) || allergen.contains(drug);
     }
 
-    private List<DdiConflictItem> evaluateInteractions(List<String> activeIngredients) {
-        List<DdiConflictItem> conflicts = new ArrayList<>();
-        if (activeIngredients.size() < 2) {
-            return conflicts;
-        }
-
-        for (int i = 0; i < activeIngredients.size(); i++) {
-            for (int j = i + 1; j < activeIngredients.size(); j++) {
-                String drugA = activeIngredients.get(i);
-                String drugB = activeIngredients.get(j);
-
-                // 1. Look up PostgreSQL Cache Matrix first
-                Optional<DrugInteraction> cached = interactionRepository.findByPair(drugA, drugB);
-                if (cached.isPresent()) {
-                    DrugInteraction interaction = cached.get();
-                    conflicts.add(new DdiConflictItem(
-                            drugA,
-                            drugB,
-                            normalizeSeverity(interaction.getSeverity()),
-                            interaction.getDescription(),
-                            SOURCE_INTERNAL));
-                    continue;
-                }
-
-                // 2. Cache Miss -> Query External RxCheck API
-                Optional<RxCheckInteractionResult> apiResult = rxCheckClient.checkInteraction(drugA, drugB);
-                if (apiResult.isPresent() && apiResult.get().found()) {
-                    RxCheckInteractionResult interactionResult = apiResult.get();
-                    String mappedSeverity = mapRxCheckSeverity(interactionResult.severity());
-                    String description = buildInteractionDescription(drugA, drugB, interactionResult);
-
-                    // 3. Accumulate / Cache into PostgreSQL Matrix
-                    persistInteractionCache(drugA, drugB, mappedSeverity, description);
-
-                    conflicts.add(new DdiConflictItem(
-                            drugA,
-                            drugB,
-                            mappedSeverity,
-                            description,
-                            SOURCE_RXCHECK));
-                }
-            }
-        }
-        return conflicts;
-    }
-
     private void persistInteractionCache(String drugA, String drugB, String severity, String description) {
         try {
-            String interactionId = codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX);
-            DrugInteraction entity = DrugInteraction.builder()
-                    .interactionId(interactionId)
-                    .ingredientA(drugA)
-                    .ingredientB(drugB)
-                    .severity(severity)
-                    .description(description)
-                    .build();
-            interactionRepository.saveAndFlush(entity);
-            log.info("Cached new drug interaction into database: {} + {} [{}]", drugA, drugB, severity);
+            cacheTransaction.executeWithoutResult(status -> {
+                if (interactionRepository.findByPair(drugA, drugB).isPresent()) {
+                    return;
+                }
+                String interactionId = codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX);
+                DrugInteraction entity = DrugInteraction.builder()
+                        .interactionId(interactionId)
+                        .ingredientA(drugA)
+                        .ingredientB(drugB)
+                        .severity(severity)
+                        .description(description)
+                        .build();
+                interactionRepository.saveAndFlush(entity);
+                log.info("Cached new drug interaction into database: {} + {} [{}]", drugA, drugB, severity);
+            });
         } catch (Exception exception) {
             log.warn("Failed to cache drug interaction {} + {}: {}", drugA, drugB, exception.getMessage());
         }

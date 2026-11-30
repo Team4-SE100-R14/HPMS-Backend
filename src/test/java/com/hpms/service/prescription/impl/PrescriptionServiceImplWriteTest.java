@@ -576,5 +576,75 @@ class PrescriptionServiceImplWriteTest {
                 new ReplacePrescriptionRequest("Đổi thuốc lần 2")))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_015"));
+        verify(audit).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("prescription"), eq("DT-26-0087"), anyString());
+    }
+
+    @Test
+    @DisplayName("Lock refuses when safety check is older than the latest draft edit (RX_012) and audits refusal")
+    void lockRefusesStaleSafetyCheck() {
+        Prescription draft = draft();
+        draft.setUpdatedAt(NOW);
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").prescription(draft)
+                .medication(amlodipine).quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        MedicationSafetyCheck staleCheck = MedicationSafetyCheck.builder()
+                .checkId("KTAT-26-0001")
+                .prescription(draft)
+                .systemDecision(SafetyDecision.ALLOW.name())
+                .evaluationDateTime(NOW.minusSeconds(1))
+                .build();
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(staleCheck));
+
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", null))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_012"));
+
+        verify(prescriptionRepository, never()).saveAndFlush(any());
+        verify(audit).recordRefusal(eq("usr_doctor"), eq("LOCK"), eq("prescription"), eq("DT-26-0087"), anyString());
+    }
+
+    @Test
+    @DisplayName("Lock refuses when encounter is not IN_PROGRESS (CLI_006) or already finalized (CLI_002)")
+    void lockRefusesWhenEncounterCannotPrescribe() {
+        draft();
+        encounter.setStatus("AWAITING_LAB");
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", null))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("CLI_006"));
+
+        encounter.setStatus("COMPLETED");
+        encounter.setIsLocked(true);
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", null))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("CLI_002"));
+    }
+
+    @Test
+    @DisplayName("Lock with new override justification saves snapshot and audits the new safety check id")
+    void lockWithOverrideJustificationAuditsNewSnapshotId() {
+        Prescription draft = draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").prescription(draft)
+                .medication(amlodipine).quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+
+        MedicationSafetyCheck warningCheck = MedicationSafetyCheck.builder()
+                .checkId("KTAT-26-0001")
+                .prescription(draft)
+                .systemDecision(SafetyDecision.WARNING.name())
+                .clinicalJustification(null)
+                .evaluationDateTime(NOW)
+                .build();
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(warningCheck));
+        when(codeGenerator.next("KTAT")).thenReturn("KTAT-26-0002");
+
+        PrescriptionResponse locked = service.lock(caller, "DT-26-0087",
+                new LockPrescriptionRequest("Bệnh nhân dung nạp tốt và được theo dõi sát"));
+
+        assertThat(locked.status()).isEqualTo("LOCKED");
+        verify(safetyCheckRepository).saveAndFlush(any(MedicationSafetyCheck.class));
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("LOCK"), eq("prescription"), eq("DT-26-0087"), diff.capture());
+        assertThat(diff.getValue()).contains("KTAT-26-0002").doesNotContain("KTAT-26-0001");
     }
 }

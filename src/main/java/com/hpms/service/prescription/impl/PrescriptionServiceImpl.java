@@ -22,6 +22,7 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.exception.PrescriptionErrorCode;
+import com.hpms.mapper.PrescriptionMapper;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.prescription.MedicationRepository;
 import com.hpms.repository.prescription.MedicationSafetyCheckRepository;
@@ -170,6 +171,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                                                           SavePrescriptionRequest request,
                                                           List<PrescriptionLineRequest> lineRequests,
                                                           Map<String, Medication> medicationMap) {
+        String generatedCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         requirePrescribingAllowed(staffId, encounter);
@@ -180,7 +182,6 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
 
         Instant now = clock.instant();
-        String generatedCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
         Prescription prescription = prescriptionRepository.saveAndFlush(Prescription.builder()
                 .prescriptionId(generatedCode)
                 .prescriptionCode(generatedCode)
@@ -205,7 +206,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .put("encounterId", encounterId)
                         .put("lineCount", String.valueOf(savedDetails.size()))
                         .build());
-        return PrescriptionResponse.from(prescription, savedDetails);
+        return PrescriptionMapper.toResponse(prescription, savedDetails);
     }
 
     // ------------------------------------------------------------------
@@ -286,7 +287,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         currentLines.removeAll(toRemove);
         currentLines.addAll(toInsert);
         currentLines.sort(Comparator.comparing(PrescriptionDetail::getDetailId));
-        return PrescriptionResponse.from(prescription, currentLines);
+        return PrescriptionMapper.toResponse(prescription, currentLines);
     }
 
     // ------------------------------------------------------------------
@@ -312,21 +313,26 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
         prescription.setStatus(PrescriptionStatus.CANCELLED.name());
         prescription.setUpdatedAt(clock.instant());
-        prescriptionRepository.saveAndFlush(prescription);
+        prescription = prescriptionRepository.saveAndFlush(prescription);
 
         audit.record(caller.userId(), AuditConstants.ACTION_CANCEL, AuditConstants.ENTITY_PRESCRIPTION, prescriptionId,
                 AuditJson.object()
                         .put("encounterId", encounter.getEncounterId())
                         .change("status", PrescriptionStatus.DRAFT.name(), PrescriptionStatus.CANCELLED.name())
                         .build());
-        return PrescriptionResponse.from(prescription,
+        return PrescriptionMapper.toResponse(prescription,
                 detailRepository.findByPrescriptionIds(List.of(prescriptionId)));
     }
 
     @Override
     public PrescriptionResponse lock(Caller caller, String prescriptionId, LockPrescriptionRequest request) {
         String staffId = staffIdOf(caller);
-        return transaction.execute(status -> lockInTransaction(caller, prescriptionId, staffId, request));
+        try {
+            return transaction.execute(status -> lockInTransaction(caller, prescriptionId, staffId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_LOCK, prescriptionId, refusal);
+            throw refusal;
+        }
     }
 
     private PrescriptionResponse lockInTransaction(Caller caller, String prescriptionId, String staffId,
@@ -335,6 +341,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         ClinicalEncounter encounter = prescription.getEncounter();
         requireDoctorOf(staffId, encounter);
         requireDraft(prescription);
+        requirePrescribingAllowed(staffId, encounter);
 
         List<PrescriptionDetail> lines = detailRepository.findByPrescriptionIds(List.of(prescriptionId));
         if (lines.isEmpty()) {
@@ -343,6 +350,11 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
         MedicationSafetyCheck latestCheck = safetyCheckRepository.findLatestByPrescriptionId(prescriptionId)
                 .orElseThrow(() -> new AppException(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND));
+        if (latestCheck.getEvaluationDateTime() == null
+                || (prescription.getUpdatedAt() != null
+                && latestCheck.getEvaluationDateTime().isBefore(prescription.getUpdatedAt()))) {
+            throw new AppException(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND);
+        }
 
         SafetyDecision decision = SafetyDecision.from(latestCheck.getSystemDecision());
         if (decision.isBlocking()) {
@@ -360,6 +372,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 ? requestJustification
                 : (existingJustification != null ? existingJustification.trim() : null);
 
+        String recordedCheckId = latestCheck.getCheckId();
         if (decision.isWarning()) {
             if (effectiveJustification == null || effectiveJustification.length() < PrescriptionConstants.JUSTIFICATION_MIN_LENGTH) {
                 throw new AppException(PrescriptionErrorCode.JUSTIFICATION_REQUIRED);
@@ -380,33 +393,43 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .clinicalJustification(effectiveJustification)
                         .interactionSource(latestCheck.getInteractionSource())
                         .build();
-                safetyCheckRepository.save(overrideSnapshot);
+                safetyCheckRepository.saveAndFlush(overrideSnapshot);
+                recordedCheckId = overrideSnapshot.getCheckId();
+                // CodeGenerator.next clears the persistence context; reload prescription so lazy proxies remain attached.
+                prescription = prescriptionRepository.findByIdForUpdate(prescriptionId)
+                        .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
             }
         }
 
         Instant now = clock.instant();
         prescription.setStatus(PrescriptionStatus.LOCKED.name());
         prescription.setUpdatedAt(now);
-        prescriptionRepository.saveAndFlush(prescription);
+        prescription = prescriptionRepository.saveAndFlush(prescription);
 
         audit.record(caller.userId(), AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_PRESCRIPTION, prescriptionId,
                 AuditJson.object()
                         .put("encounterId", encounter.getEncounterId())
                         .change("status", PrescriptionStatus.DRAFT.name(), PrescriptionStatus.LOCKED.name())
-                        .put("safetyCheckId", latestCheck.getCheckId())
+                        .put("safetyCheckId", recordedCheckId)
                         .build());
 
-        return PrescriptionResponse.from(prescription, lines);
+        return PrescriptionMapper.toResponse(prescription, lines);
     }
 
     @Override
     public PrescriptionResponse replace(Caller caller, String prescriptionId, ReplacePrescriptionRequest request) {
         String staffId = staffIdOf(caller);
-        return transaction.execute(status -> replaceInTransaction(caller, prescriptionId, staffId, request));
+        try {
+            return transaction.execute(status -> replaceInTransaction(caller, prescriptionId, staffId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_ADD, prescriptionId, refusal);
+            throw refusal;
+        }
     }
 
     private PrescriptionResponse replaceInTransaction(Caller caller, String prescriptionId, String staffId,
                                                       ReplacePrescriptionRequest request) {
+        String newPrescriptionCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
         Prescription parent = lockPrescriptionAndItsVisit(prescriptionId);
         ClinicalEncounter encounter = parent.getEncounter();
         requireDoctorOf(staffId, encounter);
@@ -429,7 +452,6 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
 
         Instant now = clock.instant();
-        String newPrescriptionCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
 
         Prescription replacement = prescriptionRepository.saveAndFlush(Prescription.builder()
                 .prescriptionId(newPrescriptionCode)
@@ -472,7 +494,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .change("status", null, PrescriptionStatus.DRAFT.name())
                         .build());
 
-        return PrescriptionResponse.from(replacement, copiedLines);
+        return PrescriptionMapper.toResponse(replacement, copiedLines);
     }
 
     // ------------------------------------------------------------------
@@ -608,7 +630,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
     private static PrescriptionResponse toResponse(Prescription prescription,
                                                    Map<String, List<PrescriptionDetail>> linesMap) {
-        return PrescriptionResponse.from(prescription,
+        return PrescriptionMapper.toResponse(prescription,
                 linesMap.getOrDefault(prescription.getPrescriptionId(), List.of()));
     }
 

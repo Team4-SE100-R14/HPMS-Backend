@@ -25,6 +25,10 @@ CREATE UNIQUE INDEX uq_prescription_one_pending_replacement
     ON prescription(parent_prescription_id)
     WHERE parent_prescription_id IS NOT NULL AND status <> 'CANCELLED';
 
+CREATE UNIQUE INDEX uq_drug_interaction_pair
+    ON drug_interaction (LEAST(lower(ingredient_a), lower(ingredient_b)),
+                         GREATEST(lower(ingredient_a), lower(ingredient_b)));
+
 -- A locked or a cancelled prescription never changes and is never deleted.
 CREATE OR REPLACE FUNCTION reject_final_prescription_change() RETURNS trigger AS $$
 BEGIN
@@ -64,13 +68,15 @@ CREATE TRIGGER trg_prescription_detail_final
     BEFORE UPDATE OR DELETE ON prescription_detail
     FOR EACH ROW EXECUTE FUNCTION reject_final_prescription_detail_change();
 
--- A prescription is locked only once its safety check has been recorded and did not block it.
+-- A prescription is locked only once its safety check has been recorded after the latest draft edit and did not block it.
 CREATE OR REPLACE FUNCTION require_safety_check_before_lock() RETURNS trigger AS $$
 BEGIN
     IF NEW.status = 'LOCKED' AND OLD.status IS DISTINCT FROM 'LOCKED' THEN
         IF NOT EXISTS (SELECT 1 FROM medication_safety_check
-                       WHERE prescription_id = NEW.prescription_id AND system_decision <> 'BLOCK') THEN
-            RAISE EXCEPTION 'prescription % cannot be locked: it has no recorded safety check', NEW.prescription_id
+                       WHERE prescription_id = NEW.prescription_id
+                         AND system_decision <> 'BLOCK'
+                         AND evaluation_date_time >= OLD.updated_at) THEN
+            RAISE EXCEPTION 'prescription % cannot be locked: it has no valid safety check for the current draft', NEW.prescription_id
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
     END IF;

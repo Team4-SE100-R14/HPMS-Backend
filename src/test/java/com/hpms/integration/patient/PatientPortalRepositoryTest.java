@@ -241,18 +241,21 @@ class PatientPortalRepositoryTest {
             + "cancelled one are left out, and a draft or cancelled replacement does not hide the one before it")
     void currentPrescriptions() {
         openEncounter("PK-1", "BN-1", "I10", SEPTEMBER);
+        openEncounter("PK-2", "BN-2", "I10", SEPTEMBER);
         prescription("P-OLD", "PK-1", "LOCKED", null, SEPTEMBER);                  // replaced below
         prescription("P-NEW", "PK-1", "LOCKED", "P-OLD", SEPTEMBER.plusSeconds(60));   // stands
         prescription("P-DRAFT", "PK-1", "DRAFT", "P-NEW", SEPTEMBER.plusSeconds(120));  // not issued yet
         prescription("P-CANCELLED", "PK-1", "CANCELLED", "P-NEW", SEPTEMBER.plusSeconds(180));
-        prescription("P-OTHER", "PK-1", "DRAFT", null, SEPTEMBER);
+        prescription("P-OTHER", "PK-2", "DRAFT", null, SEPTEMBER);
         complete("PK-1", SEPTEMBER.plusSeconds(3600));
+        complete("PK-2", SEPTEMBER.plusSeconds(3600));
 
         List<Prescription> current = prescriptions.findStandingByEncounterId("PK-1", "LOCKED");
 
         assertThat(current).extracting(Prescription::getPrescriptionId).containsExactly("P-NEW");
         assertThat(current.get(0).getPrescriptionCode()).isEqualTo("DT-P-NEW");
         assertThat(current.get(0).getDoctorInstructions()).isEqualTo("Hạn chế ăn mặn");
+        assertThat(prescriptions.findStandingByEncounterId("PK-2", "LOCKED")).isEmpty();
     }
 
     @Test

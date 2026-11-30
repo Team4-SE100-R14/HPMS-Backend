@@ -36,6 +36,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -53,6 +58,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class PrescriptionSafetyServiceImplTest {
 
     private static final String USER_ID = "usr_doctor";
@@ -80,6 +86,8 @@ class PrescriptionSafetyServiceImplTest {
         private CodeGenerator codeGenerator;
         @Mock
         private AccountAuditRecorder audit;
+        @Mock
+        private PlatformTransactionManager transactionManager;
 
         private final Clock clock = Clock.fixed(Instant.parse("2026-10-15T08:00:00Z"), ZoneOffset.UTC);
         private final ObjectMapper objectMapper = new ObjectMapper();
@@ -93,6 +101,7 @@ class PrescriptionSafetyServiceImplTest {
 
         @BeforeEach
         void setUp() {
+                when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
                 safetyService = new PrescriptionSafetyServiceImpl(
                                 prescriptionRepository,
                                 detailRepository,
@@ -104,7 +113,8 @@ class PrescriptionSafetyServiceImplTest {
                                 codeGenerator,
                                 audit,
                                 clock,
-                                objectMapper);
+                                objectMapper,
+                                transactionManager);
 
                 doctor = MedicalStaff.builder().staffId(STAFF_ID).fullName("BS. Trần Minh").build();
                 patient = Patient.builder().patientId(PATIENT_ID).fullName("Nguyễn Văn Bệnh").build();
@@ -366,4 +376,72 @@ class PrescriptionSafetyServiceImplTest {
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND.code()));
     }
+
+        @Test
+        @DisplayName("Patient has MILD allergy: WARNING decision, requires justification >= 5 chars to proceed")
+        void evaluateMildAllergyRequiresJustification() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0006");
+
+                PrescriptionDetail line = createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
+
+                DrugAllergyRow mildAllergy = new DrugAllergyRow("Paracetamol", "MILD", "Ngứa nhẹ", LocalDate.now());
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(mildAllergy));
+
+                SafetyCheckResponse withoutJustification = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+                assertThat(withoutJustification.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                assertThat(withoutJustification.canProceed()).isFalse();
+
+                SafetyCheckResponse withJustification = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest("Bệnh nhân chỉ ngứa nhẹ trước đây, cần hạ sốt"));
+                assertThat(withJustification.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                assertThat(withJustification.canProceed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("Cache persistence race failure does not abort saving the medication safety check snapshot")
+        void cacheFailureDoesNotAbortSafetyCheck() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0007");
+                when(codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX)).thenReturn("TT-26-0100");
+
+                PrescriptionDetail line1 = createLine("L1", "M1", "Metformin 500mg", "Metformin");
+                PrescriptionDetail line2 = createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin");
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID)))
+                                .thenReturn(List.of(line1, line2));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
+                when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(Optional.of(
+                                new RxCheckInteractionResult(true, "moderate", 2, "M", "S", "G", List.of())));
+                when(interactionRepository.saveAndFlush(any(DrugInteraction.class)))
+                                .thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.checkId()).isEqualTo("KTAT-26-0007");
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                verify(safetyCheckRepository).save(any(MedicationSafetyCheck.class));
+        }
+
+        @Test
+        @DisplayName("Refusals during safety evaluation are recorded in the audit log")
+        void evaluateRefusalIsAudited() {
+                prescription.setStatus(ClinicalConstants.PRESCRIPTION_LOCKED);
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+
+                assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                                .isInstanceOf(AppException.class);
+
+                verify(audit).recordRefusal(eq(USER_ID), eq(AuditConstants.ACTION_ADD),
+                                eq(AuditConstants.ENTITY_SAFETY_CHECK), eq(PRESCRIPTION_ID), any());
+        }
 }
