@@ -123,4 +123,15 @@ class HttpRxCheckClientTest {
                 new RxCheckProperties("https://api.rxcheck.dev", "", 1000, 2000), objectMapper, httpClient);
         assertThat(noKeyClient.checkInteraction("warfarin", "aspirin")).isEmpty();
     }
+
+    @Test
+    @DisplayName("Base URL is blank or null: returns empty Optional without making HTTP request")
+    void missingBaseUrl() {
+        HttpRxCheckClient blankUrlClient = new HttpRxCheckClient(
+                new RxCheckProperties("  ", "test-key", 1000, 2000), objectMapper, httpClient);
+        HttpRxCheckClient nullUrlClient = new HttpRxCheckClient(
+                new RxCheckProperties(null, "test-key", 1000, 2000), objectMapper, httpClient);
+        assertThat(blankUrlClient.checkInteraction("warfarin", "aspirin")).isEmpty();
+        assertThat(nullUrlClient.checkInteraction("warfarin", "aspirin")).isEmpty();
+    }
 }
