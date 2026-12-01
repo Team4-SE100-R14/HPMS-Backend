@@ -34,6 +34,8 @@ import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.prescription.PrescriptionService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -161,6 +163,11 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         try {
             return transaction.execute(status ->
                     createDraftInTransaction(caller, encounterId, staffId, request, lineRequests, medicationMap));
+        } catch (DataIntegrityViolationException violation) {
+            // A concurrent request created the draft first; the unique index refused this one.
+            AppException refusal = refusalForUniqueViolation(violation);
+            recordRefusal(caller, AuditConstants.ACTION_ADD, encounterId, refusal);
+            throw refusal;
         } catch (AppException refusal) {
             recordRefusal(caller, AuditConstants.ACTION_ADD, encounterId, refusal);
             throw refusal;
@@ -426,6 +433,11 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         String staffId = staffIdOf(caller);
         try {
             return transaction.execute(status -> replaceInTransaction(caller, prescriptionId, staffId, request));
+        } catch (DataIntegrityViolationException violation) {
+            // A concurrent request created a replacement or a draft first; the unique index refused this one.
+            AppException refusal = refusalForUniqueViolation(violation);
+            recordRefusal(caller, AuditConstants.ACTION_ADD, prescriptionId, refusal);
+            throw refusal;
         } catch (AppException refusal) {
             recordRefusal(caller, AuditConstants.ACTION_ADD, prescriptionId, refusal);
             throw refusal;
@@ -513,6 +525,39 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         return prescriptionRepository.findByIdForUpdate(prescriptionId)
                 .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+    }
+
+    /**
+     * The checks before an insert make the common case fail with a clear code, but two requests can pass them at
+     * the same time; the partial unique indexes then refuse the second insert. That refusal is the same business
+     * conflict, so it gets the same 409 code instead of an internal error. Any other violation is a real fault and
+     * is rethrown unchanged.
+     */
+    private static AppException refusalForUniqueViolation(DataIntegrityViolationException violation) {
+        if (violatesConstraint(violation, PrescriptionConstants.UNIQUE_DRAFT_PER_ENCOUNTER)) {
+            return new AppException(PrescriptionErrorCode.ENCOUNTER_ALREADY_HAS_PRESCRIPTION);
+        }
+        if (violatesConstraint(violation, PrescriptionConstants.UNIQUE_PENDING_REPLACEMENT)) {
+            return new AppException(PrescriptionErrorCode.REPLACEMENT_ALREADY_EXISTS);
+        }
+        throw violation;
+    }
+
+    /**
+     * Whether the violation was raised by the named constraint. Hibernate reports the name when it can parse it;
+     * otherwise the PostgreSQL message, which quotes the name, is searched along the cause chain.
+     */
+    private static boolean violatesConstraint(Throwable violation, String constraintName) {
+        for (Throwable cause = violation; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException hibernateViolation
+                    && constraintName.equalsIgnoreCase(hibernateViolation.getConstraintName())) {
+                return true;
+            }
+            if (cause.getMessage() != null && cause.getMessage().contains(constraintName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void requireDoctorOf(String staffId, ClinicalEncounter encounter) {

@@ -1,5 +1,6 @@
 package com.hpms.service.prescription.impl;
 
+import com.hpms.constant.PrescriptionConstants;
 import com.hpms.dto.request.prescription.LockPrescriptionRequest;
 import com.hpms.dto.request.prescription.PrescriptionLineRequest;
 import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
@@ -27,6 +28,7 @@ import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,9 +39,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -691,6 +696,78 @@ class PrescriptionServiceImplWriteTest {
         verify(codeGenerator, never()).next("KTAT");
         verify(safetyCheckRepository, never()).saveAndFlush(any(MedicationSafetyCheck.class));
         verify(detailRepository, times(1)).findByPrescriptionIds(List.of("DT-26-0087"));
+    }
+
+    // ------------------------------------------------------------------
+    // Concurrent duplicates refused by the unique indexes
+    // ------------------------------------------------------------------
+
+    /** What Spring raises when PostgreSQL refuses an insert on {@code constraintName}, name parsed by Hibernate. */
+    private static DataIntegrityViolationException uniqueViolationNamed(String constraintName) {
+        return new DataIntegrityViolationException("could not execute statement",
+                new ConstraintViolationException("duplicate key", new SQLException("23505"), constraintName));
+    }
+
+    /** The same, when Hibernate could not parse the name and only the PostgreSQL message quotes it. */
+    private static DataIntegrityViolationException uniqueViolationInMessage(String constraintName) {
+        return new DataIntegrityViolationException("could not execute statement", new SQLException(
+                "ERROR: duplicate key value violates unique constraint \"" + constraintName + "\""));
+    }
+
+    @Test
+    @DisplayName("Two first saves racing: the index refusal of the second becomes RX_006 (409) and is audited")
+    void concurrentFirstSaveIsRefusedWithRx006() {
+        when(prescriptionRepository.saveAndFlush(any(Prescription.class)))
+                .thenThrow(uniqueViolationNamed(PrescriptionConstants.UNIQUE_DRAFT_PER_ENCOUNTER));
+
+        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, request(null, line(null, "TH-0001", 30))))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> {
+                    assertThat(((AppException) ex).getCode()).isEqualTo("RX_006");
+                    assertThat(((AppException) ex).getHttpStatus()).isEqualTo(HttpStatus.CONFLICT);
+                });
+        verify(audit).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("prescription"), eq(ENCOUNTER), anyString());
+    }
+
+    @Test
+    @DisplayName("Two replacements racing: the index refusal of the second becomes RX_015, found from the message")
+    void concurrentReplacementIsRefusedWithRx015() {
+        Prescription parent = draft();
+        parent.setStatus(PrescriptionStatus.LOCKED.name());
+        when(prescriptionRepository.saveAndFlush(any(Prescription.class)))
+                .thenThrow(uniqueViolationInMessage(PrescriptionConstants.UNIQUE_PENDING_REPLACEMENT));
+
+        assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
+                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng")))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_015"));
+        verify(audit).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("prescription"), eq("DT-26-0087"), anyString());
+    }
+
+    @Test
+    @DisplayName("A replacement racing with a new draft of the visit: the draft index refusal becomes RX_006")
+    void replacementRacingWithDraftIsRefusedWithRx006() {
+        Prescription parent = draft();
+        parent.setStatus(PrescriptionStatus.LOCKED.name());
+        when(prescriptionRepository.saveAndFlush(any(Prescription.class)))
+                .thenThrow(uniqueViolationNamed(PrescriptionConstants.UNIQUE_DRAFT_PER_ENCOUNTER));
+
+        assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
+                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng")))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_006"));
+    }
+
+    @Test
+    @DisplayName("Any other integrity violation is a real fault: rethrown unchanged, not disguised as a conflict")
+    void otherViolationIsRethrown() {
+        DataIntegrityViolationException notNullViolation = new DataIntegrityViolationException(
+                "could not execute statement", new SQLException("null value in column \"doctor_id\""));
+        when(prescriptionRepository.saveAndFlush(any(Prescription.class))).thenThrow(notNullViolation);
+
+        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, request(null, line(null, "TH-0001", 30))))
+                .isSameAs(notNullViolation);
+        verify(audit, never()).recordRefusal(any(), any(), any(), any(), any());
     }
 
     @Test

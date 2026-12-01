@@ -47,6 +47,13 @@ public final class PrescriptionConstants {
     public static final int JUSTIFICATION_MIN_LENGTH = 5;
     public static final int JUSTIFICATION_MAX_LENGTH = 1000;
 
+    /**
+     * Partial unique indexes of {@code prescription} (migration V20261128090000): one draft per encounter, and one
+     * replacement that is not cancelled per prescription. A violation of either is a concurrent duplicate request.
+     */
+    public static final String UNIQUE_DRAFT_PER_ENCOUNTER = "uq_prescription_one_draft_per_encounter";
+    public static final String UNIQUE_PENDING_REPLACEMENT = "uq_prescription_one_pending_replacement";
+
     /** Kinds of warning card a safety check shows, as stored in {@code medication_safety_check.warning_list_json}. */
     public static final String WARNING_TYPE_ALLERGY = "ALLERGY";
     public static final String WARNING_TYPE_INTERACTION = "INTERACTION";
