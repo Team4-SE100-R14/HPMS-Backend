@@ -16,6 +16,7 @@ import com.hpms.entity.prescription.DrugInteraction;
 import com.hpms.entity.prescription.MedicationSafetyCheck;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.entity.prescription.StoredSafetyWarning;
 import com.hpms.enums.AllergySeverity;
 import com.hpms.enums.DdiSeverity;
 import com.hpms.enums.PrescriptionStatus;
@@ -25,6 +26,7 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
 import com.hpms.exception.PrescriptionErrorCode;
+import com.hpms.mapper.PrescriptionMapper;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.prescription.DrugInteractionRepository;
@@ -294,7 +296,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         }
 
         List<StoredSafetyWarning> storedWarnings = buildStoredWarnings(allergyConflicts, ddiConflicts, unverifiedPairs);
-        List<SafetyWarningItem> warnings = toWarningItems(storedWarnings);
+        List<SafetyWarningItem> warnings = PrescriptionMapper.toWarningItems(storedWarnings);
         String warningListJson = serializeWarnings(storedWarnings);
 
         Instant now = clock.instant();
@@ -390,10 +392,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
 
         // Rebuild the warning cards and the structured conflicts from the snapshot, as the evaluation returned them.
         List<StoredSafetyWarning> storedWarnings = deserializeWarnings(latest.getWarningListJson());
-        List<AllergyConflictItem> allergyConflicts = storedWarnings.stream()
-                .filter(StoredSafetyWarning::isAllergyConflict).map(StoredSafetyWarning::toAllergyConflict).toList();
-        List<DdiConflictItem> ddiConflicts = storedWarnings.stream()
-                .filter(StoredSafetyWarning::isInteractionConflict).map(StoredSafetyWarning::toDdiConflict).toList();
+        List<AllergyConflictItem> allergyConflicts = PrescriptionMapper.toAllergyConflicts(storedWarnings);
+        List<DdiConflictItem> ddiConflicts = PrescriptionMapper.toDdiConflicts(storedWarnings);
 
         // The same rule lock() applies: a check older than the latest draft save cannot be used to lock it, so the
         // screen must not offer to proceed on it either.
@@ -403,7 +403,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 && latest.getClinicalJustification().strip().length() >= PrescriptionConstants.JUSTIFICATION_MIN_LENGTH;
         boolean canProceed = !stale && decision.canProceed(hasJustification);
 
-        return SafetyCheckResponse.from(latest, canProceed, stale, toWarningItems(storedWarnings),
+        return SafetyCheckResponse.from(latest, canProceed, stale, PrescriptionMapper.toWarningItems(storedWarnings),
                 allergyConflicts, ddiConflicts);
     }
 
@@ -572,19 +572,15 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         List<StoredSafetyWarning> warnings =
                 new ArrayList<>(allergyConflicts.size() + ddiConflicts.size() + unverifiedPairs.size());
         for (AllergyConflictItem allergy : allergyConflicts) {
-            warnings.add(StoredSafetyWarning.ofAllergy(allergy));
+            warnings.add(PrescriptionMapper.toStoredWarning(allergy));
         }
         for (DdiConflictItem ddi : ddiConflicts) {
-            warnings.add(StoredSafetyWarning.ofInteraction(ddi));
+            warnings.add(PrescriptionMapper.toStoredWarning(ddi));
         }
         for (IngredientPair pair : unverifiedPairs) {
-            warnings.add(StoredSafetyWarning.ofUnverifiedInteraction(pair.drugA(), pair.drugB()));
+            warnings.add(PrescriptionMapper.toUnverifiedInteractionWarning(pair.drugA(), pair.drugB()));
         }
         return warnings;
-    }
-
-    private static List<SafetyWarningItem> toWarningItems(List<StoredSafetyWarning> storedWarnings) {
-        return storedWarnings.stream().map(StoredSafetyWarning::toWarningItem).toList();
     }
 
     private String serializeWarnings(List<StoredSafetyWarning> warnings) {
