@@ -106,8 +106,7 @@ public class HttpRxCheckClient implements RxCheckClient {
             }
 
             String severity = interactionNode.path("severity").asString("moderate");
-            Integer severityScore = interactionNode.has("severity_score")
-                    ? interactionNode.path("severity_score").asInt() : null;
+            Integer severityScore = readOptionalInt(interactionNode, "severity_score");
             String mechanism = interactionNode.path("mechanism").asString("");
             String clinicalSignificance = interactionNode.path("clinical_significance").asString("");
             String management = interactionNode.path("management").asString("");
@@ -134,5 +133,15 @@ public class HttpRxCheckClient implements RxCheckClient {
                     drug1, drug2, exception.getMessage());
             return Optional.empty();
         }
+    }
+
+    /**
+     * Reads an optional integer field. A missing field, an explicit {@code null} or a non-numeric value all give
+     * {@code null}: the score is only informative, and a strict read (Jackson 3 {@code asInt()} throws on
+     * {@code null}) would make the whole interaction be dropped as if RxCheck had not reported it.
+     */
+    private static Integer readOptionalInt(JsonNode parent, String fieldName) {
+        JsonNode valueNode = parent.path(fieldName);
+        return valueNode.isNumber() ? valueNode.asInt() : null;
     }
 }

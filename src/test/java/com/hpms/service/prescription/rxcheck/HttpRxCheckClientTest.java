@@ -69,6 +69,73 @@ class HttpRxCheckClientTest {
     }
 
     @Test
+    @DisplayName("Interaction with \"severity_score\": null is still reported, with no score")
+    void interactionWithNullSeverityScore() throws Exception {
+        givenRxCheckAnswers(interactionJson("\"severity_score\": null,"));
+
+        Optional<RxCheckInteractionResult> result = client.checkInteraction("warfarin", "aspirin");
+
+        assertThat(result).isPresent();
+        assertThat(result.get().severity()).isEqualTo("major");
+        assertThat(result.get().severityScore()).isNull();
+    }
+
+    @Test
+    @DisplayName("Interaction without a \"severity_score\" field is reported, with no score")
+    void interactionWithoutSeverityScore() throws Exception {
+        givenRxCheckAnswers(interactionJson(""));
+
+        Optional<RxCheckInteractionResult> result = client.checkInteraction("warfarin", "aspirin");
+
+        assertThat(result).isPresent();
+        assertThat(result.get().severityScore()).isNull();
+    }
+
+    @Test
+    @DisplayName("Interaction with a non-numeric \"severity_score\" is reported, with no score")
+    void interactionWithTextSeverityScore() throws Exception {
+        givenRxCheckAnswers(interactionJson("\"severity_score\": \"high\","));
+
+        Optional<RxCheckInteractionResult> result = client.checkInteraction("warfarin", "aspirin");
+
+        assertThat(result).isPresent();
+        assertThat(result.get().severityScore()).isNull();
+    }
+
+    @Test
+    @DisplayName("Interaction with a numeric \"severity_score\" keeps the score")
+    void interactionWithNumericSeverityScore() throws Exception {
+        givenRxCheckAnswers(interactionJson("\"severity_score\": 3,"));
+
+        Optional<RxCheckInteractionResult> result = client.checkInteraction("warfarin", "aspirin");
+
+        assertThat(result).isPresent();
+        assertThat(result.get().severityScore()).isEqualTo(3);
+    }
+
+    /** A "major" interaction answer; {@code scoreField} is inserted as is, with its trailing comma. */
+    private static String interactionJson(String scoreField) {
+        return """
+                {
+                  "status": "success",
+                  "result_status": "interaction_found",
+                  "interaction": {
+                    "found": true,
+                    "severity": "major",
+                    %s
+                    "clinical_significance": "High bleeding risk"
+                  }
+                }
+                """.formatted(scoreField);
+    }
+
+    private void givenRxCheckAnswers(String json) throws Exception {
+        when(httpResponse.statusCode()).thenReturn(200);
+        when(httpResponse.body()).thenReturn(json);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(httpResponse);
+    }
+
+    @Test
     @DisplayName("No interaction found: returns empty Optional")
     void noInteractionFound() throws Exception {
         String json = """
