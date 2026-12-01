@@ -1,5 +1,6 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 
 /**
@@ -16,4 +17,12 @@ public interface EncounterQueueNotifier {
      * @throws RuntimeException when the message could not be handed over
      */
     void notifyEncounterQueued(QueueItemResponse item);
+
+    /**
+     * Tells the screens of a department that a doctor called a patient in, by queue number. Called after the call is
+     * committed, never inside its transaction, and a failure must not undo the call.
+     *
+     * @throws RuntimeException when the message could not be handed over
+     */
+    void notifyEncounterCalled(EncounterCalledEvent event);
 }

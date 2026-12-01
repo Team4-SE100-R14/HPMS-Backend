@@ -19,7 +19,19 @@ public enum EncounterErrorCode implements BaseErrorCode {
             "Hệ thống đang bận do nhiều lượt tiếp nhận cùng lúc. Vui lòng thử lại sau ít phút.",
             HttpStatus.SERVICE_UNAVAILABLE),
     QUEUE_DEPARTMENT_FORBIDDEN("ENC_005",
-            "Bạn không có quyền xem hàng đợi của khoa này.", HttpStatus.FORBIDDEN);
+            "Bạn không có quyền xem hàng đợi của khoa này.", HttpStatus.FORBIDDEN),
+    ENCOUNTER_ALREADY_TAKEN("ENC_006",
+            "Bệnh nhân này đã được bác sĩ khác tiếp nhận.", HttpStatus.CONFLICT),
+    ENCOUNTER_NOT_WAITING("ENC_007",
+            "Lượt khám này không còn ở trạng thái chờ khám.", HttpStatus.CONFLICT),
+    DOCTOR_ALREADY_EXAMINING("ENC_008",
+            "Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới.",
+            HttpStatus.CONFLICT),
+    DOCTOR_PROFILE_MISSING("ENC_009",
+            "Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh. Vui lòng liên hệ Quản trị viên.",
+            HttpStatus.FORBIDDEN),
+    HEALTH_RECORD_FORBIDDEN("ENC_010",
+            "Chỉ bác sĩ đang khám lượt này mới xem được hồ sơ sức khỏe của bệnh nhân.", HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;

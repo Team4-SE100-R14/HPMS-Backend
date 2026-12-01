@@ -1,5 +1,6 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
 import com.hpms.service.encounter.QueueEventBuffer;
@@ -67,6 +68,10 @@ class SseEncounterQueueBrokerTest {
     private static QueueItemResponse event(String encounterId, String department) {
         return new QueueItemResponse(encounterId, "BN-26-0001", "Nguyễn Văn An", 41, "MALE", "Sốt cao", 1, 4,
                 LocalDate.of(2026, 11, 16), department, "WAITING", NOW);
+    }
+
+    private static EncounterCalledEvent called(String encounterId, String department, int queueNumber) {
+        return new EncounterCalledEvent(encounterId, department, queueNumber, "Phan Huỳnh Hùng", NOW);
     }
 
     private Instant in(long seconds) {
@@ -228,6 +233,73 @@ class SseEncounterQueueBrokerTest {
         }
     }
 
+    // ---------------- a doctor calls a patient in ----------------
+
+    @Test
+    @DisplayName("A call is sent as ENCOUNTER_CALL with the queue number and the doctor, and with no name of the patient")
+    void callIsSentWithoutThePatientsName() {
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), in(900), null);
+
+        broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 3));
+
+        String frame = emitters.get(0).frames().stream().filter(f -> f.contains("ENCOUNTER_CALL")).findFirst()
+                .orElseThrow();
+        assertThat(frame).contains("PK-1", "DEP_OUTPATIENT", "queueNumber=3", "Phan Huỳnh Hùng");
+        assertThat(frame).doesNotContain("patientName", "Nguyễn Văn An", "BN-26-0001");
+    }
+
+    @Test
+    @DisplayName("A call reaches the screens of its department only, and a receptionist gets the calls of both queues")
+    void callGoesToItsDepartmentOnly() {
+        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), in(900), null);
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), in(900), null);
+        broker.openQueueStream(receptionist(), in(900), null);
+
+        broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 3));
+
+        assertThat(emitters.get(0).frames()).noneMatch(frame -> frame.contains("ENCOUNTER_CALL"));
+        assertThat(emitters.get(1).frames()).anyMatch(frame -> frame.contains("ENCOUNTER_CALL"));
+        assertThat(emitters.get(2).frames()).anyMatch(frame -> frame.contains("ENCOUNTER_CALL"));
+    }
+
+    @Test
+    @DisplayName("A call and a patient joining a queue are told apart by the name of the event, and share one numbering")
+    void callAndQueuedShareTheNumbering() {
+        broker.openQueueStream(receptionist(), in(900), null);
+
+        broker.notifyEncounterQueued(event("PK-1", "DEP_OUTPATIENT"));
+        broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 4));
+
+        List<String> frames = emitters.get(0).frames();
+        assertThat(frames).anyMatch(frame -> frame.contains("id:1") && frame.contains("ENCOUNTER_QUEUED"));
+        assertThat(frames).anyMatch(frame -> frame.contains("id:2") && frame.contains("ENCOUNTER_CALL"));
+    }
+
+    @Test
+    @DisplayName("A screen that reconnects is sent the calls it missed, still named ENCOUNTER_CALL")
+    void missedCallsAreReplayed() {
+        buffer.appendQueuedEvent(event("PK-1", "DEP_OUTPATIENT"));
+        buffer.appendCalledEvent(called("PK-1", "DEP_OUTPATIENT", 4));
+        buffer.appendCalledEvent(called("PK-2", "DEP_EMERGENCY", 1));
+
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), in(900), "1");
+
+        List<String> frames = emitters.get(0).frames();
+        assertThat(frames).anyMatch(frame -> frame.contains("id:2") && frame.contains("ENCOUNTER_CALL"));
+        assertThat(frames).noneMatch(frame -> frame.contains("PK-2"));
+    }
+
+    @Test
+    @DisplayName("When no id can be given to a call, the failure reaches the caller of the notifier")
+    void callFailsWhenNoIdCanBeGiven() {
+        broker.openQueueStream(receptionist(), in(900), null);
+        buffer.failToAppend();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 3)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     // ---------------- test doubles ----------------
 
     /** An emitter that records what is sent to it and can be told to fail like a connection the client closed. */
@@ -286,9 +358,19 @@ class SseEncounterQueueBrokerTest {
         }
 
         @Override
+        public QueueStreamEvent appendCalledEvent(EncounterCalledEvent event) {
+            if (failing) {
+                throw new IllegalStateException("no id");
+            }
+            QueueStreamEvent streamEvent = new QueueStreamEvent(next++, NOW, null, event);
+            kept.add(streamEvent);
+            return streamEvent;
+        }
+
+        @Override
         public List<QueueStreamEvent> findEventsAfter(Collection<String> departmentCodes, long afterId) {
             return kept.stream()
-                    .filter(e -> e.id() > afterId && departmentCodes.contains(e.event().departmentCode()))
+                    .filter(e -> e.id() > afterId && departmentCodes.contains(e.departmentCode()))
                     .toList();
         }
     }

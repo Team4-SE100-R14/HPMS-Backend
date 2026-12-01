@@ -33,6 +33,9 @@ public final class AuditConstants {
     /** What a patient reads of their own record through the portal. */
     public static final String ENTITY_PATIENT_PORTAL = "patient.portal";
 
+    /** The lifetime health record of a patient, read by the doctor who is examining the patient. */
+    public static final String ENTITY_HEALTH_RECORD = "health_record";
+
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";

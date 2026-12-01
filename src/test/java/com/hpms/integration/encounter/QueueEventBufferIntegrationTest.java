@@ -1,5 +1,6 @@
 package com.hpms.integration.encounter;
 
+import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.service.encounter.QueueEventBuffer;
@@ -66,5 +67,24 @@ class QueueEventBufferIntegrationTest extends AbstractIntegrationTest {
         assertThat(kept).hasSize(500);
         assertThat(kept.get(0).event().encounterId()).isEqualTo("PK-6");
         assertThat(kept.get(kept.size() - 1).event().encounterId()).isEqualTo("PK-505");
+    }
+
+    @Test
+    @DisplayName("A call is kept with the events of its department and replayed after the id, named as a call")
+    void callsAreKeptAndReplayed() {
+        QueueStreamEvent queued = buffer.appendQueuedEvent(event("PK-1", "DEP_OUTPATIENT"));
+        QueueStreamEvent called = buffer.appendCalledEvent(new EncounterCalledEvent("PK-1", "DEP_OUTPATIENT", 4,
+                "Phan Huỳnh Hùng", java.time.Instant.now()));
+        buffer.appendCalledEvent(new EncounterCalledEvent("PK-2", "DEP_EMERGENCY", 1, "Bác sĩ khác",
+                java.time.Instant.now()));
+
+        List<QueueStreamEvent> replayed = buffer.findEventsAfter(List.of("DEP_OUTPATIENT"), queued.id());
+
+        assertThat(called.id()).isGreaterThan(queued.id());
+        assertThat(replayed).hasSize(1);
+        assertThat(replayed.get(0).id()).isEqualTo(called.id());
+        assertThat(replayed.get(0).sseName()).isEqualTo("ENCOUNTER_CALL");
+        assertThat(replayed.get(0).called().queueNumber()).isEqualTo(4);
+        assertThat(replayed.get(0).called().doctorName()).isEqualTo("Phan Huỳnh Hùng");
     }
 }
