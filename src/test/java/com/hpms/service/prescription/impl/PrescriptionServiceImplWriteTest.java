@@ -32,6 +32,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -53,7 +54,9 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -646,5 +649,62 @@ class PrescriptionServiceImplWriteTest {
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).record(eq("usr_doctor"), eq("LOCK"), eq("prescription"), eq("DT-26-0087"), diff.capture());
         assertThat(diff.getValue()).contains("KTAT-26-0002").doesNotContain("KTAT-26-0001");
+    }
+
+    @Test
+    @DisplayName("Lock with a new justification reloads the prescription and its lines after drawing the code")
+    void lockOverrideReloadsEntitiesAfterCodeGeneration() {
+        Prescription draft = draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").prescription(draft)
+                .medication(amlodipine).quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(
+                MedicationSafetyCheck.builder().checkId("KTAT-26-0001").prescription(draft)
+                        .systemDecision(SafetyDecision.WARNING.name()).evaluationDateTime(NOW).build()));
+        when(codeGenerator.next("KTAT")).thenReturn("KTAT-26-0002");
+
+        service.lock(caller, "DT-26-0087", new LockPrescriptionRequest("Đã cân nhắc lợi ích điều trị"));
+
+        // CodeGenerator clears the persistence context: everything used afterwards must be loaded again.
+        InOrder order = inOrder(codeGenerator, prescriptionRepository, detailRepository, safetyCheckRepository);
+        order.verify(codeGenerator).next("KTAT");
+        order.verify(prescriptionRepository).findByIdForUpdate("DT-26-0087");
+        order.verify(detailRepository).findByPrescriptionIds(List.of("DT-26-0087"));
+        order.verify(safetyCheckRepository).saveAndFlush(any(MedicationSafetyCheck.class));
+    }
+
+    @Test
+    @DisplayName("Lock without a new justification draws no code and loads nothing twice")
+    void lockWithoutOverrideDrawsNoCode() {
+        Prescription draft = draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").prescription(draft)
+                .medication(amlodipine).quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(
+                MedicationSafetyCheck.builder().checkId("KTAT-26-0001").prescription(draft)
+                        .systemDecision(SafetyDecision.WARNING.name())
+                        .clinicalJustification("Đã cân nhắc lợi ích điều trị").evaluationDateTime(NOW).build()));
+
+        // Same justification as the one already recorded, with whitespace the request trims away.
+        service.lock(caller, "DT-26-0087", new LockPrescriptionRequest("  Đã cân nhắc lợi ích điều trị  "));
+
+        verify(codeGenerator, never()).next("KTAT");
+        verify(safetyCheckRepository, never()).saveAndFlush(any(MedicationSafetyCheck.class));
+        verify(detailRepository, times(1)).findByPrescriptionIds(List.of("DT-26-0087"));
+    }
+
+    @Test
+    @DisplayName("Lock refuses a WARNING whose justification is only whitespace (RX_013)")
+    void lockRefusesBlankJustification() {
+        draft();
+        PrescriptionDetail line = PrescriptionDetail.builder().detailId("CTDT-0001").quantity(30).durationDays(30).build();
+        when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
+        when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(
+                MedicationSafetyCheck.builder().checkId("KTAT-26-0001")
+                        .systemDecision(SafetyDecision.WARNING.name()).evaluationDateTime(NOW).build()));
+
+        assertThatThrownBy(() -> service.lock(caller, "DT-26-0087", new LockPrescriptionRequest("          ")))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_013"));
     }
 }

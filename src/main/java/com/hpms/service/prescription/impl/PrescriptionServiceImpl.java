@@ -365,22 +365,30 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             throw new AppException(PrescriptionErrorCode.DRUG_INTERACTION_CONFLICT);
         }
 
+        // The request is already trimmed (blank means none); the stored one may predate that rule.
         String existingJustification = latestCheck.getClinicalJustification();
-        String requestJustification = request != null && request.clinicalJustification() != null
-                ? request.clinicalJustification().trim() : null;
-        String effectiveJustification = (requestJustification != null && !requestJustification.isBlank())
+        String requestJustification = request != null ? request.clinicalJustification() : null;
+        String effectiveJustification = requestJustification != null
                 ? requestJustification
-                : (existingJustification != null ? existingJustification.trim() : null);
+                : (existingJustification != null ? existingJustification.strip() : null);
 
         String recordedCheckId = latestCheck.getCheckId();
         if (decision.isWarning()) {
             if (effectiveJustification == null || effectiveJustification.length() < PrescriptionConstants.JUSTIFICATION_MIN_LENGTH) {
                 throw new AppException(PrescriptionErrorCode.JUSTIFICATION_REQUIRED);
             }
-            if (requestJustification != null && !requestJustification.isBlank()
-                    && !requestJustification.equals(existingJustification)) {
+            if (requestJustification != null && !requestJustification.equals(existingJustification)) {
+                // Draw the code before building anything: CodeGenerator clears the persistence context, which
+                // detaches every entity loaded so far. Reload them afterwards (the row locks stay held, they belong
+                // to the transaction) so that nothing used below is a detached proxy.
+                String overrideCheckId = codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX);
+                prescription = prescriptionRepository.findByIdForUpdate(prescriptionId)
+                        .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+                encounter = prescription.getEncounter();
+                lines = detailRepository.findByPrescriptionIds(List.of(prescriptionId));
+
                 MedicationSafetyCheck overrideSnapshot = MedicationSafetyCheck.builder()
-                        .checkId(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX))
+                        .checkId(overrideCheckId)
                         .prescription(prescription)
                         .doctor(encounter.getDoctor())
                         .evaluationDateTime(clock.instant())
@@ -395,9 +403,6 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .build();
                 safetyCheckRepository.saveAndFlush(overrideSnapshot);
                 recordedCheckId = overrideSnapshot.getCheckId();
-                // CodeGenerator.next clears the persistence context; reload prescription so lazy proxies remain attached.
-                prescription = prescriptionRepository.findByIdForUpdate(prescriptionId)
-                        .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
             }
         }
 
