@@ -58,7 +58,7 @@ class PrescriptionControllerTest {
             Instant.parse("2026-10-11T02:15:00Z"), new PrescriptionResponse.Doctor("NV-26-0002", "Trần Minh Khoa"),
             "Tái khám sau 1 tháng, theo dõi huyết áp tại nhà.", null, null,
             List.of(new PrescriptionResponse.Line("CTDT-DT-26-0087-0001",
-                    new PrescriptionResponse.Medication("TH-0001", "TH-0001", "Amlodipine 5mg", "Amlodipine", "5", "mg",
+                    new PrescriptionResponse.MedicationSummary("TH-0001", "TH-0001", "Amlodipine 5mg", "Amlodipine", "5", "mg",
                             "Viên nén"),
                     30, "1 viên/lần", "Uống", "Sáng 1 viên sau ăn", 30)));
 

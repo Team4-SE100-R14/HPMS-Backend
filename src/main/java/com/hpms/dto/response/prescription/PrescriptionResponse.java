@@ -41,7 +41,7 @@ public record PrescriptionResponse(
      */
     public record Line(
             String detailId,
-            Medication medication,
+            MedicationSummary medication,
             Integer quantity,
             String dosageInstructions,
             String administrationRoute,
@@ -51,7 +51,7 @@ public record PrescriptionResponse(
         public static Line from(PrescriptionDetail line) {
             return new Line(
                     line.getDetailId(),
-                    Medication.from(line.getMedication()),
+                    MedicationSummary.from(line.getMedication()),
                     line.getQuantity(),
                     line.getDosageInstructions(),
                     line.getAdministrationRoute(),
@@ -61,8 +61,11 @@ public record PrescriptionResponse(
         }
     }
 
-    /** The medication of a line as the formulary describes it; the active ingredient is what the safety checks use. */
-    public record Medication(
+    /**
+     * The medication of a line as the formulary describes it; the active ingredient is what the safety checks use.
+     * Named apart from the {@link Medication} entity it is built from, so that both can be used here by simple name.
+     */
+    public record MedicationSummary(
             String medicationId,
             String medicationCode,
             String commercialName,
@@ -71,11 +74,11 @@ public record PrescriptionResponse(
             String unitOfMeasure,
             String dosageForm
     ) {
-        public static Medication from(com.hpms.entity.prescription.Medication row) {
+        public static MedicationSummary from(Medication row) {
             if (row == null) {
                 return null;
             }
-            return new Medication(
+            return new MedicationSummary(
                     row.getMedicationId(),
                     row.getMedicationCode(),
                     row.getCommercialName(),

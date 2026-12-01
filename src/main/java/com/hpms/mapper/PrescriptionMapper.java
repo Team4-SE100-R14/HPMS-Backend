@@ -29,8 +29,8 @@ public final class PrescriptionMapper {
         return PrescriptionResponse.Line.from(line);
     }
 
-    public static PrescriptionResponse.Medication toMedication(Medication medication) {
-        return PrescriptionResponse.Medication.from(medication);
+    public static PrescriptionResponse.MedicationSummary toMedication(Medication medication) {
+        return PrescriptionResponse.MedicationSummary.from(medication);
     }
 
     // ------------------------------------------------------------------
