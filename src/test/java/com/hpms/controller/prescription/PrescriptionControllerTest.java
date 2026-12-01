@@ -312,6 +312,7 @@ class PrescriptionControllerTest {
                 Instant.parse("2026-10-11T02:16:00Z"),
                 "ALLOW",
                 true,
+                false,
                 null,
                 "PASSED",
                 null,
@@ -345,6 +346,7 @@ class PrescriptionControllerTest {
                 Instant.parse("2026-10-11T02:17:00Z"),
                 "WARNING",
                 true,
+                false,
                 "Bệnh nhân dùng quen liều, theo dõi chỉ số INR hàng tuần.",
                 "PASSED",
                 null,
@@ -373,7 +375,7 @@ class PrescriptionControllerTest {
     @DisplayName("Reading latest safety check: 200 OK when exists, 404 when missing")
     void getLatestSafetyCheck() throws Exception {
         SafetyCheckResponse response = new SafetyCheckResponse(
-                "KTAT-26-0001", "DT-26-0087", Instant.now(), "ALLOW", true, null,
+                "KTAT-26-0001", "DT-26-0087", Instant.now(), "ALLOW", true, false, null,
                 "PASSED", null, "PASSED", null, "internal / cache", List.of(), List.of(), List.of()
         );
         when(safetyService.getLatest(any(), eq("DT-26-0087"))).thenReturn(response);
@@ -382,7 +384,8 @@ class PrescriptionControllerTest {
 
         mockMvc.perform(get(UPDATE_URL + "/safety-check").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.checkId").value("KTAT-26-0001"));
+                .andExpect(jsonPath("$.data.checkId").value("KTAT-26-0001"))
+                .andExpect(jsonPath("$.data.stale").value(false));
 
         mockMvc.perform(get("/api/v1/prescriptions/DT-NONE/safety-check").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isNotFound())

@@ -285,8 +285,9 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             canProceed = true;
         }
 
-        List<SafetyWarningItem> warnings = buildWarningList(allergyConflicts, ddiConflicts);
-        String warningListJson = serializeWarnings(warnings);
+        List<StoredSafetyWarning> storedWarnings = buildStoredWarnings(allergyConflicts, ddiConflicts);
+        List<SafetyWarningItem> warnings = toWarningItems(storedWarnings);
+        String warningListJson = serializeWarnings(storedWarnings);
 
         Instant now = clock.instant();
         String clinicalJustification = request != null ? request.clinicalJustification() : null;
@@ -321,7 +322,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                         .put("ddiConflictsCount", String.valueOf(ddiConflicts.size()))
                         .build());
 
-        return SafetyCheckResponse.from(safetyCheck, canProceed, warnings, allergyConflicts, ddiConflicts);
+        // Just recorded under the row lock for the current draft version, so it cannot be stale.
+        return SafetyCheckResponse.from(safetyCheck, canProceed, false, warnings, allergyConflicts, ddiConflicts);
     }
 
     private Prescription findPrescription(String prescriptionId) {
@@ -378,13 +380,37 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         MedicationSafetyCheck latest = safetyCheckRepository.findLatestByPrescriptionId(prescriptionId)
                 .orElseThrow(() -> new AppException(PrescriptionErrorCode.SAFETY_CHECK_NOT_FOUND));
 
-        List<SafetyWarningItem> warnings = deserializeWarnings(latest.getWarningListJson());
+        // Rebuild the warning cards and the structured conflicts from the snapshot, as the evaluation returned them.
+        List<StoredSafetyWarning> storedWarnings = deserializeWarnings(latest.getWarningListJson());
+        List<AllergyConflictItem> allergyConflicts = storedWarnings.stream()
+                .filter(StoredSafetyWarning::isAllergyConflict).map(StoredSafetyWarning::toAllergyConflict).toList();
+        List<DdiConflictItem> ddiConflicts = storedWarnings.stream()
+                .filter(StoredSafetyWarning::isInteractionConflict).map(StoredSafetyWarning::toDdiConflict).toList();
+
+        // The same rule lock() applies: a check older than the latest draft save cannot be used to lock it, so the
+        // screen must not offer to proceed on it either.
+        boolean stale = isStaleForDraft(latest, prescription);
         SafetyDecision decision = SafetyDecision.from(latest.getSystemDecision());
         boolean hasJustification = latest.getClinicalJustification() != null
-                && latest.getClinicalJustification().length() >= PrescriptionConstants.JUSTIFICATION_MIN_LENGTH;
-        boolean canProceed = decision.canProceed(hasJustification);
+                && latest.getClinicalJustification().strip().length() >= PrescriptionConstants.JUSTIFICATION_MIN_LENGTH;
+        boolean canProceed = !stale && decision.canProceed(hasJustification);
 
-        return SafetyCheckResponse.from(latest, canProceed, warnings, Collections.emptyList(), Collections.emptyList());
+        return SafetyCheckResponse.from(latest, canProceed, stale, toWarningItems(storedWarnings),
+                allergyConflicts, ddiConflicts);
+    }
+
+    /**
+     * Whether the draft was saved after the check ran, so that the check judged lines that may no longer exist.
+     * Only a draft can go stale: locking or cancelling also moves {@code updated_at}, but those prescriptions are
+     * final and their last check is the one they were closed with.
+     */
+    private static boolean isStaleForDraft(MedicationSafetyCheck check, Prescription prescription) {
+        if (!PrescriptionStatus.from(prescription.getStatus()).isDraft()) {
+            return false;
+        }
+        Instant evaluatedAt = check.getEvaluationDateTime();
+        Instant draftSavedAt = prescription.getUpdatedAt();
+        return evaluatedAt == null || (draftSavedAt != null && evaluatedAt.isBefore(draftSavedAt));
     }
 
     // ------------------------------------------------------------------
@@ -528,27 +554,24 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         return highest;
     }
 
-    private static List<SafetyWarningItem> buildWarningList(List<AllergyConflictItem> allergyConflicts,
+    /** One snapshot entry per conflict: the allergies first, then the interactions. */
+    private static List<StoredSafetyWarning> buildStoredWarnings(List<AllergyConflictItem> allergyConflicts,
             List<DdiConflictItem> ddiConflicts) {
-        List<SafetyWarningItem> warnings = new ArrayList<>();
+        List<StoredSafetyWarning> warnings = new ArrayList<>(allergyConflicts.size() + ddiConflicts.size());
         for (AllergyConflictItem allergy : allergyConflicts) {
-            warnings.add(new SafetyWarningItem(
-                    "ALLERGY",
-                    allergy.severity(),
-                    "Dị ứng hoạt chất: " + allergy.activeIngredient(),
-                    allergy.explanation()));
+            warnings.add(StoredSafetyWarning.ofAllergy(allergy));
         }
         for (DdiConflictItem ddi : ddiConflicts) {
-            warnings.add(new SafetyWarningItem(
-                    "INTERACTION",
-                    ddi.severity(),
-                    "Tương tác: %s + %s [%s]".formatted(ddi.ingredientA(), ddi.ingredientB(), ddi.severity()),
-                    ddi.description()));
+            warnings.add(StoredSafetyWarning.ofInteraction(ddi));
         }
         return warnings;
     }
 
-    private String serializeWarnings(List<SafetyWarningItem> warnings) {
+    private static List<SafetyWarningItem> toWarningItems(List<StoredSafetyWarning> storedWarnings) {
+        return storedWarnings.stream().map(StoredSafetyWarning::toWarningItem).toList();
+    }
+
+    private String serializeWarnings(List<StoredSafetyWarning> warnings) {
         try {
             return objectMapper.writeValueAsString(warnings);
         } catch (JacksonException exception) {
@@ -557,12 +580,12 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         }
     }
 
-    private List<SafetyWarningItem> deserializeWarnings(String json) {
+    private List<StoredSafetyWarning> deserializeWarnings(String json) {
         if (json == null || json.isBlank() || "[]".equals(json.trim())) {
             return Collections.emptyList();
         }
         try {
-            return objectMapper.readValue(json, new TypeReference<List<SafetyWarningItem>>() {
+            return objectMapper.readValue(json, new TypeReference<List<StoredSafetyWarning>>() {
             });
         } catch (JacksonException exception) {
             log.warn("Failed to parse safety warnings JSON: {}", exception.getMessage());

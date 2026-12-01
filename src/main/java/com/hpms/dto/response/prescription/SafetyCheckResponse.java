@@ -13,7 +13,10 @@ import java.util.List;
  * @param prescriptionId        associated prescription identifier
  * @param evaluationDateTime    timestamp when the safety evaluation completed
  * @param systemDecision        governing outcome: {@code ALLOW}, {@code WARNING}, or {@code BLOCK}
- * @param canProceed            whether the prescription can be locked (true when ALLOW, or justified WARNING)
+ * @param canProceed            whether the prescription can be locked (true when ALLOW, or justified WARNING, and
+ *                              the check is not {@code stale})
+ * @param stale                 true when the draft was saved after this check ran: the check no longer describes the
+ *                              current lines, cannot be used to lock, and must be run again
  * @param clinicalJustification clinical rationale entered by the examining doctor
  * @param allergyCheckResult    status of the allergy cross-check: {@code PASSED} or {@code CONFLICT}
  * @param allergySeverity       highest allergy severity found (e.g., NONE, MILD, MODERATE, SEVERE, ANAPHYLAXIS)
@@ -30,6 +33,7 @@ public record SafetyCheckResponse(
         Instant evaluationDateTime,
         String systemDecision,
         boolean canProceed,
+        boolean stale,
         String clinicalJustification,
         String allergyCheckResult,
         String allergySeverity,
@@ -68,6 +72,7 @@ public record SafetyCheckResponse(
 
     public static SafetyCheckResponse from(MedicationSafetyCheck entity,
                                            boolean canProceed,
+                                           boolean stale,
                                            List<SafetyWarningItem> warnings,
                                            List<AllergyConflictItem> allergyConflicts,
                                            List<DdiConflictItem> ddiConflicts) {
@@ -77,6 +82,7 @@ public record SafetyCheckResponse(
                 entity.getEvaluationDateTime(),
                 entity.getSystemDecision(),
                 canProceed,
+                stale,
                 entity.getClinicalJustification(),
                 entity.getAllergyCheckResult(),
                 entity.getAllergySeverity(),

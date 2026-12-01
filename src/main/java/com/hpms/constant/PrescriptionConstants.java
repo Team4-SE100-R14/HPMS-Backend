@@ -47,6 +47,10 @@ public final class PrescriptionConstants {
     public static final int JUSTIFICATION_MIN_LENGTH = 5;
     public static final int JUSTIFICATION_MAX_LENGTH = 1000;
 
+    /** Kinds of warning card a safety check shows, as stored in {@code medication_safety_check.warning_list_json}. */
+    public static final String WARNING_TYPE_ALLERGY = "ALLERGY";
+    public static final String WARNING_TYPE_INTERACTION = "INTERACTION";
+
     /** System decisions for medication safety evaluation. */
     public static final String DECISION_ALLOW = com.hpms.enums.SafetyDecision.ALLOW.name();
     public static final String DECISION_WARNING = com.hpms.enums.SafetyDecision.WARNING.name();

@@ -154,6 +154,14 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("RX_012"));
 
+        // 5b. Reading the check back says the same: it is stale and cannot be used to proceed
+        mockMvc.perform(get("/api/v1/prescriptions/" + prescriptionId + "/safety-check")
+                        .header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.systemDecision").value("ALLOW"))
+                .andExpect(jsonPath("$.data.stale").value(true))
+                .andExpect(jsonPath("$.data.canProceed").value(false));
+
         // 6. Re-evaluate safety -> BLOCK due to Warfarin + Aspirin
         mockMvc.perform(post("/api/v1/prescriptions/" + prescriptionId + "/safety-check")
                         .header("Authorization", "Bearer " + doctor.token()))
@@ -195,7 +203,10 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + doctor.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.systemDecision").value("WARNING"))
-                .andExpect(jsonPath("$.data.warnings.length()").value(1));
+                .andExpect(jsonPath("$.data.stale").value(false))
+                .andExpect(jsonPath("$.data.warnings.length()").value(1))
+                .andExpect(jsonPath("$.data.allergyConflicts.length()").value(1))
+                .andExpect(jsonPath("$.data.allergyConflicts[0].activeIngredient").value("Paracetamol"));
 
         // Lock without justification refused (RX_013)
         mockMvc.perform(post("/api/v1/prescriptions/" + prescriptionId + "/lock")

@@ -471,6 +471,164 @@ class PrescriptionSafetyServiceImplTest {
         }
 
         // ------------------------------------------------------------------
+        // Reading the latest check back
+        // ------------------------------------------------------------------
+
+        /** The doctor owns the encounter and the latest check of the prescription is {@code snapshot}. */
+        private void givenLatestCheck(MedicationSafetyCheck snapshot) {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(safetyCheckRepository.findLatestByPrescriptionId(PRESCRIPTION_ID)).thenReturn(Optional.of(snapshot));
+        }
+
+        private MedicationSafetyCheck snapshotEvaluatedAt(Instant evaluatedAt, String decision, String justification,
+                        String warningListJson) {
+                return MedicationSafetyCheck.builder()
+                                .checkId("KTAT-26-0020")
+                                .prescription(prescription)
+                                .doctor(doctor)
+                                .evaluationDateTime(evaluatedAt)
+                                .systemDecision(decision)
+                                .clinicalJustification(justification)
+                                .allergyCheckResult(PrescriptionConstants.RESULT_PASSED)
+                                .ddiCheckResult(PrescriptionConstants.RESULT_PASSED)
+                                .warningListJson(warningListJson)
+                                .build();
+        }
+
+        @Test
+        @DisplayName("Latest ALLOW check older than the last draft save: stale, canProceed false")
+        void getLatestReportsStaleCheck() {
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT.minusSeconds(60),
+                                PrescriptionConstants.DECISION_ALLOW, null, "[]"));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(response.stale()).isTrue();
+                assertThat(response.canProceed()).isFalse();
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_ALLOW);
+        }
+
+        @Test
+        @DisplayName("Latest check run exactly when the draft was saved, or later: not stale, canProceed true")
+        void getLatestFreshCheckAtBoundary() {
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT, PrescriptionConstants.DECISION_ALLOW, null, "[]"));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(response.stale()).isFalse();
+                assertThat(response.canProceed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("Justified WARNING check that went stale: canProceed false even with the justification")
+        void getLatestStaleWarningCannotProceed() {
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT.minusSeconds(1),
+                                PrescriptionConstants.DECISION_WARNING, "Đã cân nhắc lợi ích điều trị", "[]"));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(response.stale()).isTrue();
+                assertThat(response.canProceed()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Locked prescription: its closing check is never reported stale, although locking moved updated_at")
+        void getLatestOfLockedPrescriptionIsNotStale() {
+                prescription.setStatus(ClinicalConstants.PRESCRIPTION_LOCKED);
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT.minusSeconds(60),
+                                PrescriptionConstants.DECISION_ALLOW, null, "[]"));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(response.stale()).isFalse();
+        }
+
+        @Test
+        @DisplayName("WARNING check whose justification is only blanks: canProceed false")
+        void getLatestBlankJustificationCannotProceed() {
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT.plusSeconds(1),
+                                PrescriptionConstants.DECISION_WARNING, "        ", "[]"));
+
+                assertThat(safetyService.getLatest(CALLER, PRESCRIPTION_ID).canProceed()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Allergy and interaction conflicts returned by evaluate() are read back the same by getLatest()")
+        void getLatestRebuildsConflictsRecordedByEvaluate() {
+                givenDraftOfAssignedDoctor(
+                                createLine("L1", "M1", "Warfarin 5mg", "Warfarin"),
+                                createLine("L2", "M2", "Aspirin 100mg", "Aspirin"));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
+                                new DrugAllergyRow("Aspirin", "MILD", "Mề đay", LocalDate.of(2025, 3, 1))));
+                when(interactionRepository.findByPair("Warfarin", "Aspirin")).thenReturn(Optional.of(
+                                DrugInteraction.builder().interactionId("TT-0001").ingredientA("Warfarin")
+                                                .ingredientB("Aspirin").severity("MODERATE")
+                                                .description("Tăng nguy cơ chảy máu").build()));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0021");
+
+                SafetyCheckResponse evaluated = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+                ArgumentCaptor<MedicationSafetyCheck> recorded = ArgumentCaptor.forClass(MedicationSafetyCheck.class);
+                verify(safetyCheckRepository).save(recorded.capture());
+                when(safetyCheckRepository.findLatestByPrescriptionId(PRESCRIPTION_ID))
+                                .thenReturn(Optional.of(recorded.getValue()));
+
+                SafetyCheckResponse readBack = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(readBack.allergyConflicts()).isEqualTo(evaluated.allergyConflicts()).hasSize(1);
+                assertThat(readBack.ddiConflicts()).isEqualTo(evaluated.ddiConflicts()).hasSize(1);
+                assertThat(readBack.warnings()).isEqualTo(evaluated.warnings()).hasSize(2);
+                assertThat(readBack.ddiConflicts().get(0).source()).isEqualTo("internal / cache");
+        }
+
+        @Test
+        @DisplayName("Snapshot written before conflicts were stored: warnings still read, no structured conflicts")
+        void getLatestReadsLegacyWarningJson() {
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT, PrescriptionConstants.DECISION_WARNING,
+                                "Đã cân nhắc lợi ích điều trị", """
+                                [{"warningType":"ALLERGY","severity":"MILD","title":"Dị ứng hoạt chất: Aspirin",
+                                  "message":"Bệnh nhân có tiền sử dị ứng"},
+                                 {"warningType":"INTERACTION","severity":"MODERATE","title":"Tương tác",
+                                  "message":"Tăng nguy cơ chảy máu"}]
+                                """));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(response.warnings()).hasSize(2);
+                assertThat(response.warnings().get(0).title()).isEqualTo("Dị ứng hoạt chất: Aspirin");
+                assertThat(response.allergyConflicts()).isEmpty();
+                assertThat(response.ddiConflicts()).isEmpty();
+                assertThat(response.canProceed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("Unreadable warning JSON in a snapshot: no warnings rather than a failed read")
+        void getLatestToleratesCorruptWarningJson() {
+                givenLatestCheck(snapshotEvaluatedAt(DRAFT_SAVED_AT, PrescriptionConstants.DECISION_ALLOW, null,
+                                "{not json"));
+
+                SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(response.warnings()).isEmpty();
+                assertThat(response.allergyConflicts()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Reading the latest check of someone else's encounter: DOCTOR_NOT_ASSIGNED")
+        void getLatestRefusesOtherDoctor() {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(false);
+
+                assertThatThrownBy(() -> safetyService.getLatest(CALLER, PRESCRIPTION_ID))
+                                .isInstanceOf(AppException.class)
+                                .satisfies(ex -> assertThat(((AppException) ex).getCode())
+                                                .isEqualTo(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED.code()));
+        }
+
+        // ------------------------------------------------------------------
         // Draft edited while the evaluation is running
         // ------------------------------------------------------------------
 
