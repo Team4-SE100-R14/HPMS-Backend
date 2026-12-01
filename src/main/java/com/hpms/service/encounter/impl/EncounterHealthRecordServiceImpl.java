@@ -35,7 +35,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Lets the doctor who is examining a visit read the health record of its patient. The visit decides which patient is
@@ -50,9 +49,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
 
     private static final Logger log = LoggerFactory.getLogger(EncounterHealthRecordServiceImpl.class);
 
-    /** The visits a doctor is examining: in progress, or waiting for the results of the tests the doctor ordered. */
-    private static final Set<String> EXAMINING = Set.of(
-            EncounterStatus.IN_PROGRESS.name(), EncounterStatus.AWAITING_LAB.name());
+
 
     private final ClinicalEncounterRepository encounterRepository;
     private final HealthRecordRepository healthRecordRepository;
@@ -112,8 +109,8 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
     private RecordReadResult readInTransaction(Caller caller, String encounterId, String staffId) {
         ClinicalEncounter encounter = encounterRepository.findById(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
-        if (!isExaminedBy(encounter, staffId)) {
-            throw new AppException(EncounterErrorCode.HEALTH_RECORD_FORBIDDEN);
+        if (!accessPolicy.mayReadExamination(staffId, encounter)) {
+            throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
         String patientId = encounter.getPatient().getPatientId();
         HealthRecord record = healthRecordRepository.findByPatient_PatientId(patientId).orElse(null);
@@ -145,14 +142,6 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                         .build());
         return RecordReadResult.found(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
                 allergies, chronicConditions, history));
-    }
-
-    /** The doctor of the visit, while it is in progress or waiting for results and has not been locked. */
-    private static boolean isExaminedBy(ClinicalEncounter encounter, String staffId) {
-        return encounter.getDoctor() != null
-                && staffId.equals(encounter.getDoctor().getStaffId())
-                && EXAMINING.contains(encounter.getStatus())
-                && !Boolean.TRUE.equals(encounter.getIsLocked());
     }
 
     /**

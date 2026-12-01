@@ -39,6 +39,8 @@ public final class AuditConstants {
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";
+    /** The visits a doctor has open (in progress or awaiting results), read by that doctor. */
+    public static final String ENTITY_MY_ENCOUNTERS = "clinical_encounter.mine";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
 
     // data_entity: paraclinical orders and results

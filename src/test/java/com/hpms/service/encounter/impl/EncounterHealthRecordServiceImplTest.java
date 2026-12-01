@@ -5,6 +5,7 @@ import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
+import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.exception.AppException;
 import com.hpms.repository.consultation.ChronicConditionRow;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
@@ -64,11 +65,12 @@ class EncounterHealthRecordServiceImplTest {
     @Mock private DrugAllergyHistoryRepository allergyRepository;
     @Mock private MedicalHistoryRepository historyRepository;
     @Mock private PatientRepository patientRepository;
-    @Mock private EncounterAccessPolicy accessPolicy;
+    @Mock private MedicalStaffRepository medicalStaffRepository;
     @Mock private AccountAuditRecorder audit;
     @Mock private CodeGenerator codeGenerator;
     @Mock private PlatformTransactionManager transactionManager;
 
+    private EncounterAccessPolicy accessPolicy;
     private EncounterHealthRecordServiceImpl service;
     private ClinicalEncounter encounter;
     private HealthRecord record;
@@ -82,7 +84,7 @@ class EncounterHealthRecordServiceImplTest {
                 .status("IN_PROGRESS").isLocked(false).build();
         record = HealthRecord.builder().recordId(RECORD).patient(patient).build();
 
-        when(accessPolicy.staffIdOf("usr_doctor")).thenReturn(Optional.of("NV-26-0002"));
+        when(medicalStaffRepository.findStaffIdByAccountId("usr_doctor")).thenReturn(Optional.of("NV-26-0002"));
         when(encounterRepository.findById(ENCOUNTER)).thenReturn(Optional.of(encounter));
         when(healthRecordRepository.findByPatient_PatientId(PATIENT)).thenReturn(Optional.of(record));
         when(allergyRepository.findActiveByPatientId(PATIENT)).thenReturn(List.of());
@@ -90,6 +92,8 @@ class EncounterHealthRecordServiceImplTest {
         when(historyRepository.findRowsByRecordId(RECORD)).thenReturn(List.of());
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
 
+        // the real policy: who may read is decided there, and this test checks that the service asks it
+        accessPolicy = new EncounterAccessPolicy(medicalStaffRepository, encounterRepository);
         service = new EncounterHealthRecordServiceImpl(encounterRepository, healthRecordRepository, allergyRepository,
                 historyRepository, patientRepository, accessPolicy, audit, codeGenerator,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
@@ -186,31 +190,31 @@ class EncounterHealthRecordServiceImplTest {
     void anotherDoctorIsRefused() {
         encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").fullName("Bác sĩ khác").build());
 
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         verifyNothingOfThePatientWasRead();
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).recordRefusal(eq("usr_doctor"), eq("VIEW"), eq("health_record"), eq(ENCOUNTER), diff.capture());
-        assertThat(diff.getValue()).contains("ENC_010");
+        assertThat(diff.getValue()).contains("CLI_004");
     }
 
     @Test
     @DisplayName("A visit still waiting, one with no doctor, a completed one and a locked one are refused")
     void visitsThatAreNotBeingExamined() {
         encounter.setStatus("WAITING");
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         encounter.setStatus("IN_PROGRESS");
         encounter.setDoctor(null);
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0002").build());
         encounter.setStatus("COMPLETED");
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         encounter.setStatus("IN_PROGRESS");
         encounter.setIsLocked(true);
-        assertRefusedWith("ENC_010");
+        assertRefusedWith("CLI_004");
 
         verifyNothingOfThePatientWasRead();
     }
@@ -218,7 +222,7 @@ class EncounterHealthRecordServiceImplTest {
     @Test
     @DisplayName("An account without a staff profile is refused with ENC_009, and the visit is not even looked up")
     void accountWithoutStaffProfile() {
-        when(accessPolicy.staffIdOf("usr_doctor")).thenReturn(Optional.empty());
+        when(medicalStaffRepository.findStaffIdByAccountId("usr_doctor")).thenReturn(Optional.empty());
 
         assertRefusedWith("ENC_009");
 
