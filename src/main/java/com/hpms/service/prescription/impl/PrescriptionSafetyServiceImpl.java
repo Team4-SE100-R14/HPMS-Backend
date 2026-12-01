@@ -37,6 +37,7 @@ import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.prescription.PrescriptionSafetyService;
 import com.hpms.service.prescription.rxcheck.RxCheckClient;
 import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
+import com.hpms.service.prescription.rxcheck.RxCheckLookup;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import com.hpms.util.VietnameseText;
@@ -161,13 +162,18 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             // 1. Read snapshot inputs and local DDI cache in a short read-only transaction.
             LoadedSafetyContext context = readTransaction.execute(status -> loadSafetyContext(staffId, prescriptionId));
 
-            // 2. Query external RxCheck API outside any database transaction.
+            // 2. Query external RxCheck API outside any database transaction. A pair RxCheck could not answer for
+            //    is kept apart: it is not a conflict, but it is not a verified "no interaction" either.
             List<DdiConflictItem> externalDdiConflicts = new ArrayList<>();
             List<DiscoveredInteraction> discoveredInteractions = new ArrayList<>();
+            List<IngredientPair> unverifiedPairs = new ArrayList<>();
             for (IngredientPair pair : context.cacheMissPairs()) {
-                Optional<RxCheckInteractionResult> apiResult = rxCheckClient.checkInteraction(pair.drugA(), pair.drugB());
-                if (apiResult.isPresent() && apiResult.get().found()) {
-                    RxCheckInteractionResult interactionResult = apiResult.get();
+                RxCheckLookup lookup = rxCheckClient.checkInteraction(pair.drugA(), pair.drugB());
+                // A client breaking its never-null contract is treated as the lookup failing, never as a pass.
+                if (lookup == null || lookup.isUnavailable()) {
+                    unverifiedPairs.add(pair);
+                } else if (lookup.isInteractionFound()) {
+                    RxCheckInteractionResult interactionResult = lookup.interaction();
                     String mappedSeverity = mapRxCheckSeverity(interactionResult.severity());
                     String description = buildInteractionDescription(pair.drugA(), pair.drugB(), interactionResult);
                     discoveredInteractions.add(new DiscoveredInteraction(pair.drugA(), pair.drugB(), mappedSeverity, description));
@@ -188,7 +194,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             // 4. Compute governing decision and persist append-only safety check snapshot, provided the draft is
             //    still the version that was evaluated.
             return writeTransaction.execute(status -> persistSafetyCheck(caller, staffId, prescriptionId, request,
-                    context.draftVersion(), context.allergyConflicts(), ddiConflicts));
+                    context.draftVersion(), context.allergyConflicts(), ddiConflicts, unverifiedPairs));
         } catch (AppException refusal) {
             recordRefusal(caller, prescriptionId, refusal);
             throw refusal;
@@ -237,12 +243,14 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
      * Records the safety check result. Runs inside the write transaction of step 4.
      *
      * @param evaluatedDraftVersion the {@code updated_at} the draft had when its lines were read in step 1
+     * @param unverifiedPairs       ingredient pairs neither the cache nor RxCheck could answer for
      */
     private SafetyCheckResponse persistSafetyCheck(Caller caller, String staffId, String prescriptionId,
                                                    SafetyCheckRequest request,
                                                    Instant evaluatedDraftVersion,
                                                    List<AllergyConflictItem> allergyConflicts,
-                                                   List<DdiConflictItem> ddiConflicts) {
+                                                   List<DdiConflictItem> ddiConflicts,
+                                                   List<IngredientPair> unverifiedPairs) {
         // The code is drawn first: CodeGenerator clears the persistence context, which would detach anything
         // loaded before it.
         String checkId = codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX);
@@ -285,7 +293,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             canProceed = true;
         }
 
-        List<StoredSafetyWarning> storedWarnings = buildStoredWarnings(allergyConflicts, ddiConflicts);
+        List<StoredSafetyWarning> storedWarnings = buildStoredWarnings(allergyConflicts, ddiConflicts, unverifiedPairs);
         List<SafetyWarningItem> warnings = toWarningItems(storedWarnings);
         String warningListJson = serializeWarnings(storedWarnings);
 
@@ -300,8 +308,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .allergyCheckResult(allergyConflicts.isEmpty() ? SafetyCheckResult.PASSED.name()
                         : SafetyCheckResult.CONFLICT.name())
                 .allergySeverity(highestAllergySeverity != null ? highestAllergySeverity.name() : null)
-                .ddiCheckResult(
-                        ddiConflicts.isEmpty() ? SafetyCheckResult.PASSED.name() : SafetyCheckResult.CONFLICT.name())
+                .ddiCheckResult(resolveDdiCheckResult(ddiConflicts, unverifiedPairs).name())
                 .ddiSeverity(highestDdiSeverity != null ? highestDdiSeverity.name() : null)
                 .warningListJson(warningListJson)
                 .systemDecision(systemDecision.name())
@@ -320,6 +327,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                         .put("canProceed", canProceed)
                         .put("allergyConflictsCount", String.valueOf(allergyConflicts.size()))
                         .put("ddiConflictsCount", String.valueOf(ddiConflicts.size()))
+                        .put("unverifiedPairsCount", String.valueOf(unverifiedPairs.size()))
                         .build());
 
         // Just recorded under the row lock for the current draft version, so it cannot be stale.
@@ -554,15 +562,31 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         return highest;
     }
 
-    /** One snapshot entry per conflict: the allergies first, then the interactions. */
+    /**
+     * A conflict outranks an unverified pair: the interaction check already found something to act on. Without a
+     * conflict, a single unverified pair is enough to keep the result from reading as a verified pass.
+     */
+    private static SafetyCheckResult resolveDdiCheckResult(List<DdiConflictItem> ddiConflicts,
+            List<IngredientPair> unverifiedPairs) {
+        if (!ddiConflicts.isEmpty()) {
+            return SafetyCheckResult.CONFLICT;
+        }
+        return unverifiedPairs.isEmpty() ? SafetyCheckResult.PASSED : SafetyCheckResult.UNVERIFIED;
+    }
+
+    /** One snapshot entry per finding: the allergies, then the interactions, then the pairs left unverified. */
     private static List<StoredSafetyWarning> buildStoredWarnings(List<AllergyConflictItem> allergyConflicts,
-            List<DdiConflictItem> ddiConflicts) {
-        List<StoredSafetyWarning> warnings = new ArrayList<>(allergyConflicts.size() + ddiConflicts.size());
+            List<DdiConflictItem> ddiConflicts, List<IngredientPair> unverifiedPairs) {
+        List<StoredSafetyWarning> warnings =
+                new ArrayList<>(allergyConflicts.size() + ddiConflicts.size() + unverifiedPairs.size());
         for (AllergyConflictItem allergy : allergyConflicts) {
             warnings.add(StoredSafetyWarning.ofAllergy(allergy));
         }
         for (DdiConflictItem ddi : ddiConflicts) {
             warnings.add(StoredSafetyWarning.ofInteraction(ddi));
+        }
+        for (IngredientPair pair : unverifiedPairs) {
+            warnings.add(StoredSafetyWarning.ofUnverifiedInteraction(pair.drugA(), pair.drugB()));
         }
         return warnings;
     }

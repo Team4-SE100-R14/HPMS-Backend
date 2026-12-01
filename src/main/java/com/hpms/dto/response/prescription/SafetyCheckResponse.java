@@ -20,7 +20,9 @@ import java.util.List;
  * @param clinicalJustification clinical rationale entered by the examining doctor
  * @param allergyCheckResult    status of the allergy cross-check: {@code PASSED} or {@code CONFLICT}
  * @param allergySeverity       highest allergy severity found (e.g., NONE, MILD, MODERATE, SEVERE, ANAPHYLAXIS)
- * @param ddiCheckResult        status of the DDI evaluation: {@code PASSED} or {@code CONFLICT}
+ * @param ddiCheckResult        status of the DDI evaluation: {@code PASSED}, {@code CONFLICT}, or {@code UNVERIFIED}
+ *                              when no conflict was found but some ingredient pairs could not be looked up (each
+ *                              such pair also gets an {@code INTERACTION_UNVERIFIED} card in {@code warnings})
  * @param ddiSeverity           highest interaction severity (e.g., NONE, MILD, MODERATE, SEVERE)
  * @param interactionSource     origin of the DDI data (e.g., "rxcheck / internal")
  * @param warnings              list of formatted clinical warnings presented to the clinician

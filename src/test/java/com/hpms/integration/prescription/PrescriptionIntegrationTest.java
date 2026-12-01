@@ -167,7 +167,9 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + doctor.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.systemDecision").value("BLOCK"))
-                .andExpect(jsonPath("$.data.canProceed").value(false));
+                .andExpect(jsonPath("$.data.canProceed").value(false))
+                // The cached Warfarin + Aspirin conflict wins over pairs RxCheck could not verify in this test.
+                .andExpect(jsonPath("$.data.ddiCheckResult").value("CONFLICT"));
 
         // 7. Edit back to Paracetamol only, add MILD allergy -> WARNING requiring justification
         jdbc.update("INSERT INTO drug_allergy_history (allergy_id, patient_id, active_ingredient, severity, "

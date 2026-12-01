@@ -28,6 +28,7 @@ import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.prescription.rxcheck.RxCheckClient;
 import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
+import com.hpms.service.prescription.rxcheck.RxCheckLookup;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -191,7 +192,7 @@ class PrescriptionSafetyServiceImplTest {
                                 .thenReturn(List.of(line1, line2));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
                 when(interactionRepository.findByPair("Paracetamol", "Amoxicillin")).thenReturn(Optional.empty());
-                when(rxCheckClient.checkInteraction("Paracetamol", "Amoxicillin")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Paracetamol", "Amoxicillin")).thenReturn(RxCheckLookup.noInteraction());
 
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
                                 new SafetyCheckRequest(null));
@@ -313,7 +314,8 @@ class PrescriptionSafetyServiceImplTest {
                 RxCheckInteractionResult rxResult = new RxCheckInteractionResult(
                                 true, "moderate", 2, "Altered glycemic control",
                                 "May increase hypoglycemia risk", "Monitor blood glucose closely", List.of("DDInter"));
-                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(Optional.of(rxResult));
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin"))
+                                .thenReturn(RxCheckLookup.interactionFound(rxResult));
 
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
                                 new SafetyCheckRequest(null));
@@ -442,7 +444,7 @@ class PrescriptionSafetyServiceImplTest {
                                 .thenReturn(List.of(line1, line2));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
                 when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
-                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(Optional.of(
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(RxCheckLookup.interactionFound(
                                 new RxCheckInteractionResult(true, "moderate", 2, "M", "S", "G", List.of())));
                 when(interactionRepository.saveAndFlush(any(DrugInteraction.class)))
                                 .thenThrow(new DataIntegrityViolationException("duplicate key"));
@@ -468,6 +470,102 @@ class PrescriptionSafetyServiceImplTest {
 
                 verify(audit).recordRefusal(eq(USER_ID), eq(AuditConstants.ACTION_ADD),
                                 eq(AuditConstants.ENTITY_SAFETY_CHECK), eq(PRESCRIPTION_ID), any());
+        }
+
+        // ------------------------------------------------------------------
+        // Interaction pairs RxCheck could not verify
+        // ------------------------------------------------------------------
+
+        @Test
+        @DisplayName("RxCheck unavailable for a pair: ALLOW stays, but DDI result is UNVERIFIED with an INFO card")
+        void unavailableRxCheckIsReportedAsUnverified() {
+                givenDraftOfAssignedDoctor(
+                                createLine("L1", "M1", "Metformin 500mg", "Metformin"),
+                                createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0030");
+                when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(RxCheckLookup.unavailable());
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_ALLOW);
+                assertThat(response.canProceed()).isTrue();
+                assertThat(response.ddiCheckResult()).isEqualTo(PrescriptionConstants.RESULT_UNVERIFIED);
+                assertThat(response.ddiConflicts()).isEmpty();
+                assertThat(response.warnings()).singleElement().satisfies(card -> {
+                        assertThat(card.warningType()).isEqualTo(PrescriptionConstants.WARNING_TYPE_INTERACTION_UNVERIFIED);
+                        assertThat(card.severity()).isEqualTo(PrescriptionConstants.WARNING_SEVERITY_INFO);
+                        assertThat(card.title()).contains("Metformin").contains("Ciprofloxacin");
+                });
+                // Nothing was learned, so nothing is cached: the next check asks RxCheck again.
+                verify(interactionRepository, never()).saveAndFlush(any(DrugInteraction.class));
+        }
+
+        @Test
+        @DisplayName("Client returning null for a pair: treated as unverified, never as a verified pass")
+        void nullLookupIsTreatedAsUnverified() {
+                givenDraftOfAssignedDoctor(
+                                createLine("L1", "M1", "Metformin 500mg", "Metformin"),
+                                createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0031");
+                when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(null);
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.ddiCheckResult()).isEqualTo(PrescriptionConstants.RESULT_UNVERIFIED);
+        }
+
+        @Test
+        @DisplayName("One cached conflict and one unverified pair: DDI result is CONFLICT and both cards are shown")
+        void conflictOutranksUnverifiedPair() {
+                givenDraftOfAssignedDoctor(
+                                createLine("L1", "M1", "Warfarin 5mg", "Warfarin"),
+                                createLine("L2", "M2", "Aspirin 100mg", "Aspirin"),
+                                createLine("L3", "M3", "Omeprazole 20mg", "Omeprazole"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0032");
+                when(interactionRepository.findByPair("Warfarin", "Aspirin")).thenReturn(Optional.of(
+                                DrugInteraction.builder().interactionId("TT-0001").ingredientA("Warfarin")
+                                                .ingredientB("Aspirin").severity("MODERATE")
+                                                .description("Tăng nguy cơ chảy máu").build()));
+                when(interactionRepository.findByPair("Warfarin", "Omeprazole")).thenReturn(Optional.empty());
+                when(interactionRepository.findByPair("Aspirin", "Omeprazole")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Warfarin", "Omeprazole")).thenReturn(RxCheckLookup.unavailable());
+                when(rxCheckClient.checkInteraction("Aspirin", "Omeprazole")).thenReturn(RxCheckLookup.noInteraction());
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
+                assertThat(response.ddiCheckResult()).isEqualTo(PrescriptionConstants.RESULT_CONFLICT);
+                assertThat(response.warnings()).extracting(SafetyCheckResponse.SafetyWarningItem::warningType)
+                                .containsExactly(PrescriptionConstants.WARNING_TYPE_INTERACTION,
+                                                PrescriptionConstants.WARNING_TYPE_INTERACTION_UNVERIFIED);
+        }
+
+        @Test
+        @DisplayName("Unverified pair read back by getLatest(): the INFO card stays, it is not an interaction conflict")
+        void getLatestKeepsUnverifiedCardOutOfConflicts() {
+                givenDraftOfAssignedDoctor(
+                                createLine("L1", "M1", "Metformin 500mg", "Metformin"),
+                                createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0033");
+                when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(RxCheckLookup.unavailable());
+                safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null));
+                ArgumentCaptor<MedicationSafetyCheck> recorded = ArgumentCaptor.forClass(MedicationSafetyCheck.class);
+                verify(safetyCheckRepository).save(recorded.capture());
+                when(safetyCheckRepository.findLatestByPrescriptionId(PRESCRIPTION_ID))
+                                .thenReturn(Optional.of(recorded.getValue()));
+
+                SafetyCheckResponse readBack = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
+
+                assertThat(readBack.ddiCheckResult()).isEqualTo(PrescriptionConstants.RESULT_UNVERIFIED);
+                assertThat(readBack.warnings()).singleElement().extracting(SafetyCheckResponse.SafetyWarningItem::warningType)
+                                .isEqualTo(PrescriptionConstants.WARNING_TYPE_INTERACTION_UNVERIFIED);
+                assertThat(readBack.ddiConflicts()).isEmpty();
         }
 
         // ------------------------------------------------------------------
@@ -644,7 +742,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenAnswer(call -> {
                         when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID))
                                         .thenReturn(Optional.of(draftSavedAgainAt(DRAFT_SAVED_AT.plusSeconds(30))));
-                        return Optional.empty();
+                        return RxCheckLookup.noInteraction();
                 });
 
                 assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))

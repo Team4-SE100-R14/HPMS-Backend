@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.hpms.service.prescription.rxcheck.RxCheckClient;
 import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
+import com.hpms.service.prescription.rxcheck.RxCheckLookup;
 import com.hpms.service.prescription.rxcheck.RxCheckProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,18 +20,22 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * HTTP implementation of the RxCheck drug-drug interaction client (UC-PRES-04.4).
- * Communicates with the external RxCheck REST API using Java 21 HttpClient.
- * Gracefully handles timeouts and outages by returning empty results instead of breaking the clinical prescribing workflow.
+ * Communicates with the external RxCheck REST API using the JDK HttpClient.
+ * Never breaks the prescribing workflow: timeouts, outages, HTTP errors, unexpected answers and missing configuration
+ * are all reported as {@link RxCheckLookup#unavailable()}, which the safety check surfaces as an unverified pair
+ * instead of mistaking it for a verified "no interaction".
  */
 @Service
 public class HttpRxCheckClient implements RxCheckClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpRxCheckClient.class);
+
+    /** {@code result_status} values of the RxCheck answer this client understands; any other one is unverified. */
     private static final String STATUS_INTERACTION_FOUND = "interaction_found";
+    private static final String STATUS_NO_RECORD_FOUND = "no_record_found";
 
     private final RxCheckProperties properties;
     private final ObjectMapper objectMapper;
@@ -53,86 +58,96 @@ public class HttpRxCheckClient implements RxCheckClient {
     }
 
     @Override
-    public Optional<RxCheckInteractionResult> checkInteraction(String drug1, String drug2) {
+    public RxCheckLookup checkInteraction(String drug1, String drug2) {
         if (drug1 == null || drug2 == null || drug1.isBlank() || drug2.isBlank()) {
-            return Optional.empty();
+            // Nothing to look up: a blank ingredient cannot interact with anything.
+            return RxCheckLookup.noInteraction();
         }
         if (properties.baseUrl() == null || properties.baseUrl().isBlank()) {
-            log.info("RxCheck base URL is not configured; skipping external interaction lookup for '{}' and '{}'",
-                    drug1, drug2);
-            return Optional.empty();
+            log.warn("RxCheck base URL is not configured; interaction of '{}' and '{}' is unverified", drug1, drug2);
+            return RxCheckLookup.unavailable();
         }
         if (properties.apiKey() == null || properties.apiKey().isBlank()) {
-            log.info("RxCheck API key is not configured; skipping external interaction lookup for '{}' and '{}'",
-                    drug1, drug2);
-            return Optional.empty();
+            log.warn("RxCheck API key is not configured; interaction of '{}' and '{}' is unverified", drug1, drug2);
+            return RxCheckLookup.unavailable();
         }
         try {
-            String encodedDrug1 = URLEncoder.encode(drug1.trim(), StandardCharsets.UTF_8);
-            String encodedDrug2 = URLEncoder.encode(drug2.trim(), StandardCharsets.UTF_8);
-            String endpointUrl = "%s/v1/interactions?drug1=%s&drug2=%s".formatted(
-                    properties.baseUrl().strip().replaceAll("/+$", ""), encodedDrug1, encodedDrug2);
-
-            int timeoutMs = properties.readTimeoutMs() <= 0 ? 5000 : properties.readTimeoutMs();
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpointUrl))
-                    .header("X-API-Key", properties.apiKey())
-                    .header("Accept", "application/json")
-                    .timeout(Duration.ofMillis(timeoutMs))
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = httpClient.send(buildRequest(drug1, drug2),
+                    HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
                 log.warn("RxCheck API returned HTTP status {} for drugs '{}' and '{}'",
                         response.statusCode(), drug1, drug2);
-                return Optional.empty();
+                return RxCheckLookup.unavailable();
             }
-
-            JsonNode rootNode = objectMapper.readTree(response.body());
-            String resultStatus = rootNode.path("result_status").asString("");
-            if (!STATUS_INTERACTION_FOUND.equalsIgnoreCase(resultStatus)) {
-                return Optional.empty();
-            }
-
-            JsonNode interactionNode = rootNode.path("interaction");
-            if (interactionNode.isMissingNode() || interactionNode.isNull()) {
-                return Optional.empty();
-            }
-
-            boolean isFound = interactionNode.path("found").asBoolean(true);
-            if (!isFound) {
-                return Optional.empty();
-            }
-
-            String severity = interactionNode.path("severity").asString("moderate");
-            Integer severityScore = readOptionalInt(interactionNode, "severity_score");
-            String mechanism = interactionNode.path("mechanism").asString("");
-            String clinicalSignificance = interactionNode.path("clinical_significance").asString("");
-            String management = interactionNode.path("management").asString("");
-
-            List<String> sourcesList = new ArrayList<>();
-            JsonNode sourcesNode = interactionNode.path("sources");
-            if (sourcesNode.isArray()) {
-                for (JsonNode sourceItem : sourcesNode) {
-                    sourcesList.add(sourceItem.asString(""));
-                }
-            }
-
-            return Optional.of(new RxCheckInteractionResult(
-                    true,
-                    severity,
-                    severityScore,
-                    mechanism,
-                    clinicalSignificance,
-                    management,
-                    sourcesList
-            ));
+            return parseAnswer(objectMapper.readTree(response.body()), drug1, drug2);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            log.warn("RxCheck lookup for drugs '{}' and '{}' was interrupted", drug1, drug2);
+            return RxCheckLookup.unavailable();
         } catch (Exception exception) {
             log.warn("Failed to check interaction with RxCheck for drugs '{}' and '{}': {}",
                     drug1, drug2, exception.getMessage());
-            return Optional.empty();
+            return RxCheckLookup.unavailable();
         }
+    }
+
+    private HttpRequest buildRequest(String drug1, String drug2) {
+        String encodedDrug1 = URLEncoder.encode(drug1.trim(), StandardCharsets.UTF_8);
+        String encodedDrug2 = URLEncoder.encode(drug2.trim(), StandardCharsets.UTF_8);
+        String endpointUrl = "%s/v1/interactions?drug1=%s&drug2=%s".formatted(
+                properties.baseUrl().strip().replaceAll("/+$", ""), encodedDrug1, encodedDrug2);
+
+        int timeoutMs = properties.readTimeoutMs() <= 0 ? 5000 : properties.readTimeoutMs();
+        return HttpRequest.newBuilder()
+                .uri(URI.create(endpointUrl))
+                .header("X-API-Key", properties.apiKey())
+                .header("Accept", "application/json")
+                .timeout(Duration.ofMillis(timeoutMs))
+                .GET()
+                .build();
+    }
+
+    /**
+     * Turns a 200 answer into a lookup result. Only the two answers RxCheck documents are trusted: "no record"
+     * is a verified absence, "interaction found" with its details is a hit. Anything else (an unknown status, for
+     * example a drug RxCheck does not know, or a hit without details) leaves the pair unverified.
+     */
+    private RxCheckLookup parseAnswer(JsonNode rootNode, String drug1, String drug2) {
+        String resultStatus = rootNode.path("result_status").asString("");
+        if (STATUS_NO_RECORD_FOUND.equalsIgnoreCase(resultStatus)) {
+            return RxCheckLookup.noInteraction();
+        }
+        if (!STATUS_INTERACTION_FOUND.equalsIgnoreCase(resultStatus)) {
+            log.warn("RxCheck answered '{}' for drugs '{}' and '{}'; the pair is unverified",
+                    resultStatus, drug1, drug2);
+            return RxCheckLookup.unavailable();
+        }
+
+        JsonNode interactionNode = rootNode.path("interaction");
+        if (interactionNode.isMissingNode() || interactionNode.isNull()) {
+            log.warn("RxCheck reported an interaction for drugs '{}' and '{}' without its details", drug1, drug2);
+            return RxCheckLookup.unavailable();
+        }
+        if (!interactionNode.path("found").asBoolean(true)) {
+            return RxCheckLookup.noInteraction();
+        }
+
+        List<String> sourcesList = new ArrayList<>();
+        JsonNode sourcesNode = interactionNode.path("sources");
+        if (sourcesNode.isArray()) {
+            for (JsonNode sourceItem : sourcesNode) {
+                sourcesList.add(sourceItem.asString(""));
+            }
+        }
+
+        return RxCheckLookup.interactionFound(new RxCheckInteractionResult(
+                true,
+                interactionNode.path("severity").asString("moderate"),
+                readOptionalInt(interactionNode, "severity_score"),
+                interactionNode.path("mechanism").asString(""),
+                interactionNode.path("clinical_significance").asString(""),
+                interactionNode.path("management").asString(""),
+                sourcesList));
     }
 
     /**

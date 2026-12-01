@@ -50,6 +50,10 @@ public final class PrescriptionConstants {
     /** Kinds of warning card a safety check shows, as stored in {@code medication_safety_check.warning_list_json}. */
     public static final String WARNING_TYPE_ALLERGY = "ALLERGY";
     public static final String WARNING_TYPE_INTERACTION = "INTERACTION";
+    /** A pair of ingredients whose interaction could not be looked up: informational, it does not block. */
+    public static final String WARNING_TYPE_INTERACTION_UNVERIFIED = "INTERACTION_UNVERIFIED";
+    /** Severity shown on an informational card, one that asks for attention but does not need a justification. */
+    public static final String WARNING_SEVERITY_INFO = "INFO";
 
     /** System decisions for medication safety evaluation. */
     public static final String DECISION_ALLOW = com.hpms.enums.SafetyDecision.ALLOW.name();
@@ -59,6 +63,7 @@ public final class PrescriptionConstants {
     /** Result and severity values for allergy and DDI checks. */
     public static final String RESULT_PASSED = com.hpms.enums.SafetyCheckResult.PASSED.name();
     public static final String RESULT_CONFLICT = com.hpms.enums.SafetyCheckResult.CONFLICT.name();
+    public static final String RESULT_UNVERIFIED = com.hpms.enums.SafetyCheckResult.UNVERIFIED.name();
     public static final String SEVERITY_MILD = com.hpms.enums.DdiSeverity.MILD.name();
     public static final String SEVERITY_MODERATE = com.hpms.enums.DdiSeverity.MODERATE.name();
     public static final String SEVERITY_SEVERE = com.hpms.enums.DdiSeverity.SEVERE.name();

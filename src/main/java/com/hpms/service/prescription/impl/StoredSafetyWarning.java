@@ -22,7 +22,8 @@ import com.hpms.dto.response.prescription.SafetyCheckResponse.SafetyWarningItem;
  * @param clinicalManifestation allergy only: the recorded reaction
  * @param ingredientA           interaction only: first ingredient of the pair
  * @param ingredientB           interaction only: second ingredient of the pair
- * @param source                interaction only: where the interaction came from (local cache or RxCheck)
+ * @param source                interaction only: where the interaction came from (local cache or RxCheck);
+ *                              absent on an unverified pair
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record StoredSafetyWarning(
@@ -61,6 +62,24 @@ record StoredSafetyWarning(
                 interaction.ingredientA(),
                 interaction.ingredientB(),
                 interaction.source());
+    }
+
+    /**
+     * The informational card for a pair of ingredients the interaction service could not check. It keeps the pair
+     * but is not an interaction conflict: nothing was found, the pair is simply unverified.
+     */
+    static StoredSafetyWarning ofUnverifiedInteraction(String ingredientA, String ingredientB) {
+        return new StoredSafetyWarning(
+                PrescriptionConstants.WARNING_TYPE_INTERACTION_UNVERIFIED,
+                PrescriptionConstants.WARNING_SEVERITY_INFO,
+                "Chưa xác minh tương tác: %s + %s".formatted(ingredientA, ingredientB),
+                ("Không tra cứu được tương tác giữa %s và %s từ RxCheck (dịch vụ không phản hồi hoặc chưa được "
+                        + "cấu hình). Vui lòng tự kiểm tra tương tác trước khi khóa đơn.")
+                        .formatted(ingredientA, ingredientB),
+                null, null,
+                ingredientA,
+                ingredientB,
+                null);
     }
 
     /** The card as the API shows it. */

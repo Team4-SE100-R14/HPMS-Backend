@@ -1,7 +1,5 @@
 package com.hpms.service.prescription.rxcheck;
 
-import java.util.Optional;
-
 /**
  * Client interface for interacting with the external RxCheck Drug-Drug Interaction service (UC-PRES-04.4).
  */
@@ -9,10 +7,12 @@ public interface RxCheckClient {
 
     /**
      * Checks for known drug-drug interactions between two active pharmacological substances.
+     * Never throws: a lookup that fails or is skipped is reported as {@link RxCheckLookup#unavailable()}, so the
+     * prescribing workflow keeps going while the clinician is told that the pair could not be verified.
      *
      * @param drug1 active ingredient name of the first drug
      * @param drug2 active ingredient name of the second drug
-     * @return interaction details if a record exists in the active dataset, or empty if no interaction or API failure
+     * @return the interaction when one is on record, a verified "no interaction", or "unavailable"
      */
-    Optional<RxCheckInteractionResult> checkInteraction(String drug1, String drug2);
+    RxCheckLookup checkInteraction(String drug1, String drug2);
 }
