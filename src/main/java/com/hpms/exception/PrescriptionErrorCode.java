@@ -28,7 +28,14 @@ public enum PrescriptionErrorCode implements BaseErrorCode {
             "Đơn thuốc có cảnh báo lâm sàng. Vui lòng nhập lý do chuyên môn (tối thiểu 5 ký tự) để tiếp tục.",
             HttpStatus.BAD_REQUEST),
     PRESCRIPTION_NOT_LOCKED("RX_014", "Chỉ có thể tạo đơn thay thế cho đơn thuốc đã khóa.", HttpStatus.CONFLICT),
-    REPLACEMENT_ALREADY_EXISTS("RX_015", "Đơn thuốc này đã có đơn thay thế đang hiệu lực.", HttpStatus.CONFLICT);
+    REPLACEMENT_ALREADY_EXISTS("RX_015", "Đơn thuốc này đã có đơn thay thế đang hiệu lực.", HttpStatus.CONFLICT),
+    /**
+     * The draft was saved again while its safety check was running, so the result describes lines that no longer
+     * exist; it is discarded and the doctor runs the check again.
+     */
+    SAFETY_CHECK_OUTDATED("RX_016",
+            "Đơn thuốc vừa được chỉnh sửa trong lúc kiểm tra an toàn. Vui lòng chạy lại kiểm tra an toàn.",
+            HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

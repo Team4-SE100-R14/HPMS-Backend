@@ -67,6 +67,8 @@ class PrescriptionSafetyServiceImplTest {
     private static final String PATIENT_ID = "BN-26-0001";
     private static final String PRESCRIPTION_ID = "DT-26-0087";
     private static final Caller CALLER = new Caller(USER_ID, "DOCTOR", List.of("DEP_OUTPATIENT"));
+    /** When the draft was last saved, before every test starts; the fixed clock reads a later instant. */
+    private static final Instant DRAFT_SAVED_AT = Instant.parse("2026-10-15T07:55:00Z");
 
         @Mock
         private PrescriptionRepository prescriptionRepository;
@@ -129,7 +131,30 @@ class PrescriptionSafetyServiceImplTest {
                                 .encounter(encounter)
                                 .doctor(doctor)
                                 .status(ClinicalConstants.PRESCRIPTION_DRAFT)
+                                .updatedAt(DRAFT_SAVED_AT)
                                 .build();
+                // Step 4 of the evaluation reloads the draft under a row lock; by default nobody edited it meanwhile.
+                when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+        }
+
+        /** A copy of the draft as another request left it: same prescription, saved again at {@code savedAt}. */
+        private Prescription draftSavedAgainAt(Instant savedAt) {
+                return Prescription.builder()
+                                .prescriptionId(PRESCRIPTION_ID)
+                                .encounter(encounter)
+                                .doctor(doctor)
+                                .status(ClinicalConstants.PRESCRIPTION_DRAFT)
+                                .updatedAt(savedAt)
+                                .build();
+        }
+
+        /** The doctor owns the encounter, the draft has the given lines and the patient has no allergy. */
+        private void givenDraftOfAssignedDoctor(PrescriptionDetail... lines) {
+                when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
+                when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
+                when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
+                when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(lines));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of());
         }
 
         private PrescriptionDetail createLine(String detailId, String medicationId, String name,
@@ -443,5 +468,84 @@ class PrescriptionSafetyServiceImplTest {
 
                 verify(audit).recordRefusal(eq(USER_ID), eq(AuditConstants.ACTION_ADD),
                                 eq(AuditConstants.ENTITY_SAFETY_CHECK), eq(PRESCRIPTION_ID), any());
+        }
+
+        // ------------------------------------------------------------------
+        // Draft edited while the evaluation is running
+        // ------------------------------------------------------------------
+
+        @Test
+        @DisplayName("Draft saved again while RxCheck was being called: result is discarded with RX_016 and never recorded")
+        void draftEditedDuringEvaluationIsRefused() {
+                givenDraftOfAssignedDoctor(
+                                createLine("L1", "M1", "Metformin 500mg", "Metformin"),
+                                createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0010");
+                when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
+                // The doctor saves the draft (for example adding a dangerous drug) while RxCheck is answering.
+                when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenAnswer(call -> {
+                        when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID))
+                                        .thenReturn(Optional.of(draftSavedAgainAt(DRAFT_SAVED_AT.plusSeconds(30))));
+                        return Optional.empty();
+                });
+
+                assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                                .isInstanceOf(AppException.class)
+                                .satisfies(ex -> assertThat(((AppException) ex).getCode())
+                                                .isEqualTo(PrescriptionErrorCode.SAFETY_CHECK_OUTDATED.code()));
+
+                verify(safetyCheckRepository, never()).save(any(MedicationSafetyCheck.class));
+                verify(audit, never()).record(any(), any(), any(), any(), any());
+                verify(audit).recordRefusal(eq(USER_ID), eq(AuditConstants.ACTION_ADD),
+                                eq(AuditConstants.ENTITY_SAFETY_CHECK), eq(PRESCRIPTION_ID), any());
+        }
+
+        @Test
+        @DisplayName("Draft unchanged during the evaluation: the result is recorded after re-reading the row under a lock")
+        void unchangedDraftIsRecordedUnderRowLock() {
+                givenDraftOfAssignedDoctor(createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0011");
+                // A different instance with the same version: what a fresh read in the write transaction returns.
+                when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID))
+                                .thenReturn(Optional.of(draftSavedAgainAt(DRAFT_SAVED_AT)));
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_ALLOW);
+                verify(prescriptionRepository).findByIdForUpdate(PRESCRIPTION_ID);
+                ArgumentCaptor<MedicationSafetyCheck> recorded = ArgumentCaptor.forClass(MedicationSafetyCheck.class);
+                verify(safetyCheckRepository).save(recorded.capture());
+                assertThat(recorded.getValue().getEvaluationDateTime()).isAfterOrEqualTo(DRAFT_SAVED_AT);
+        }
+
+        @Test
+        @DisplayName("Draft locked by another request during the evaluation: refused with RX_007, nothing recorded")
+        void draftLockedDuringEvaluationIsRefused() {
+                givenDraftOfAssignedDoctor(createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0012");
+                Prescription lockedMeanwhile = draftSavedAgainAt(DRAFT_SAVED_AT);
+                lockedMeanwhile.setStatus(ClinicalConstants.PRESCRIPTION_LOCKED);
+                when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID)).thenReturn(Optional.of(lockedMeanwhile));
+
+                assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                                .isInstanceOf(AppException.class)
+                                .satisfies(ex -> assertThat(((AppException) ex).getCode())
+                                                .isEqualTo(PrescriptionErrorCode.PRESCRIPTION_LOCKED.code()));
+                verify(safetyCheckRepository, never()).save(any(MedicationSafetyCheck.class));
+        }
+
+        @Test
+        @DisplayName("Prescription deleted during the evaluation: refused with RX_001, nothing recorded")
+        void prescriptionGoneDuringEvaluationIsRefused() {
+                givenDraftOfAssignedDoctor(createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol"));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0013");
+                when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID)).thenReturn(Optional.empty());
+
+                assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))
+                                .isInstanceOf(AppException.class)
+                                .satisfies(ex -> assertThat(((AppException) ex).getCode())
+                                                .isEqualTo(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND.code()));
+                verify(safetyCheckRepository, never()).save(any(MedicationSafetyCheck.class));
         }
 }

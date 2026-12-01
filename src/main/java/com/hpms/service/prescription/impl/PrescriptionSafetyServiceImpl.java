@@ -55,6 +55,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -126,12 +127,32 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
 
     private record DiscoveredInteraction(String drugA, String drugB, String severity, String description) {}
 
+    /**
+     * Everything the evaluation learned from the database in step 1.
+     *
+     * @param draftVersion the {@code updated_at} of the draft whose lines were evaluated; step 4 only records the
+     *                     result if the draft still has this version, so a result never outlives the lines it judged
+     */
     private record LoadedSafetyContext(
+            Instant draftVersion,
             List<AllergyConflictItem> allergyConflicts,
             List<DdiConflictItem> cachedDdiConflicts,
             List<IngredientPair> cacheMissPairs
     ) {}
 
+    /**
+     * Runs the safety check in four steps so that no database transaction stays open while RxCheck is called:
+     * <ol>
+     *   <li>read the draft lines, the patient's allergies and the local interaction cache (read-only transaction);</li>
+     *   <li>ask RxCheck about the ingredient pairs the cache does not know (no transaction);</li>
+     *   <li>cache what RxCheck found, each pair in its own transaction;</li>
+     *   <li>lock the prescription row, make sure the draft was not saved again since step 1, and record the result.</li>
+     * </ol>
+     * Step 4 is what keeps a slow RxCheck call from approving a draft that the doctor changed in the meantime: the
+     * draft save also locks this row and moves {@code updated_at}, so either the save waits for the result to be
+     * recorded (and the newer {@code updated_at} then makes that result stale), or the result sees the new version
+     * and is refused with {@code RX_016}.
+     */
     @Override
     public SafetyCheckResponse evaluate(Caller caller, String prescriptionId, SafetyCheckRequest request) {
         try {
@@ -164,9 +185,10 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             ddiConflicts.addAll(context.cachedDdiConflicts());
             ddiConflicts.addAll(externalDdiConflicts);
 
-            // 4. Compute governing decision and persist append-only safety check snapshot.
-            return writeTransaction.execute(status ->
-                    persistSafetyCheck(caller, staffId, prescriptionId, request, context.allergyConflicts(), ddiConflicts));
+            // 4. Compute governing decision and persist append-only safety check snapshot, provided the draft is
+            //    still the version that was evaluated.
+            return writeTransaction.execute(status -> persistSafetyCheck(caller, staffId, prescriptionId, request,
+                    context.draftVersion(), context.allergyConflicts(), ddiConflicts));
         } catch (AppException refusal) {
             recordRefusal(caller, prescriptionId, refusal);
             throw refusal;
@@ -174,7 +196,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     }
 
     private LoadedSafetyContext loadSafetyContext(String staffId, String prescriptionId) {
-        Prescription prescription = requireEditablePrescription(staffId, prescriptionId);
+        Prescription prescription = requireEditablePrescription(staffId, findPrescription(prescriptionId));
+        Instant draftVersion = prescription.getUpdatedAt();
         List<PrescriptionDetail> lines = detailRepository.findByPrescriptionIds(List.of(prescriptionId));
         if (lines.isEmpty()) {
             throw new AppException(PrescriptionErrorCode.EMPTY_PRESCRIPTION);
@@ -207,15 +230,31 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             }
         }
 
-        return new LoadedSafetyContext(allergyConflicts, cachedDdiConflicts, cacheMissPairs);
+        return new LoadedSafetyContext(draftVersion, allergyConflicts, cachedDdiConflicts, cacheMissPairs);
     }
 
+    /**
+     * Records the safety check result. Runs inside the write transaction of step 4.
+     *
+     * @param evaluatedDraftVersion the {@code updated_at} the draft had when its lines were read in step 1
+     */
     private SafetyCheckResponse persistSafetyCheck(Caller caller, String staffId, String prescriptionId,
                                                    SafetyCheckRequest request,
+                                                   Instant evaluatedDraftVersion,
                                                    List<AllergyConflictItem> allergyConflicts,
                                                    List<DdiConflictItem> ddiConflicts) {
+        // The code is drawn first: CodeGenerator clears the persistence context, which would detach anything
+        // loaded before it.
         String checkId = codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX);
-        Prescription prescription = requireEditablePrescription(staffId, prescriptionId);
+
+        // Lock the row the draft save also locks, then refuse to record a result for lines that changed since
+        // step 1. Without the lock a save could slip in between this check and the insert below.
+        Prescription prescription = requireEditablePrescription(staffId, findPrescriptionForUpdate(prescriptionId));
+        if (!Objects.equals(prescription.getUpdatedAt(), evaluatedDraftVersion)) {
+            log.info("Safety check of prescription {} discarded: the draft was saved while it was being evaluated",
+                    prescriptionId);
+            throw new AppException(PrescriptionErrorCode.SAFETY_CHECK_OUTDATED);
+        }
         ClinicalEncounter encounter = prescription.getEncounter();
 
         AllergySeverity highestAllergySeverity = resolveHighestAllergySeverity(allergyConflicts);
@@ -285,9 +324,19 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         return SafetyCheckResponse.from(safetyCheck, canProceed, warnings, allergyConflicts, ddiConflicts);
     }
 
-    private Prescription requireEditablePrescription(String staffId, String prescriptionId) {
-        Prescription prescription = prescriptionRepository.findById(prescriptionId)
+    private Prescription findPrescription(String prescriptionId) {
+        return prescriptionRepository.findById(prescriptionId)
                 .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+    }
+
+    /** Loads the prescription and holds its row lock until the surrounding transaction ends. */
+    private Prescription findPrescriptionForUpdate(String prescriptionId) {
+        return prescriptionRepository.findByIdForUpdate(prescriptionId)
+                .orElseThrow(() -> new AppException(PrescriptionErrorCode.PRESCRIPTION_NOT_FOUND));
+    }
+
+    /** Only the doctor of the encounter may check a prescription, and only while it is still a draft. */
+    private Prescription requireEditablePrescription(String staffId, Prescription prescription) {
         if (!accessPolicy.isDoctorOfEncounter(staffId, prescription.getEncounter())) {
             throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }

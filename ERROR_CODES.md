@@ -237,6 +237,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | JUSTIFICATION_REQUIRED | RX_013 | Đơn thuốc có cảnh báo lâm sàng. Vui lòng nhập lý do chuyên môn (tối thiểu 5 ký tự) để tiếp tục. |
 | PRESCRIPTION_NOT_LOCKED | RX_014 | Chỉ có thể tạo đơn thay thế cho đơn thuốc đã khóa. |
 | REPLACEMENT_ALREADY_EXISTS | RX_015 | Đơn thuốc này đã có đơn thay thế đang hiệu lực. |
+| SAFETY_CHECK_OUTDATED | RX_016 | Đơn thuốc vừa được chỉnh sửa trong lúc kiểm tra an toàn. Vui lòng chạy lại kiểm tra an toàn. (HTTP 409) |
 
 ## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 
