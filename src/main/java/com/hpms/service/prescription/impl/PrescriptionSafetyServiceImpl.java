@@ -40,7 +40,7 @@ import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
 import com.hpms.service.prescription.rxcheck.RxCheckLookup;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
-import com.hpms.util.VietnameseText;
+import com.hpms.util.IngredientMatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -450,10 +450,9 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         }
 
         for (String ingredient : activeIngredients) {
-            String normalizedPrescriptionIngredient = VietnameseText.toSearchForm(ingredient);
             for (DrugAllergyRow allergy : patientAllergies) {
-                String normalizedAllergy = VietnameseText.toSearchForm(allergy.activeIngredient());
-                if (matchesAllergen(normalizedPrescriptionIngredient, normalizedAllergy)) {
+                // Whole-word match, so that a penicillin allergy does not flag penicillamine.
+                if (IngredientMatcher.matchesAllergen(ingredient, allergy.activeIngredient())) {
                     String explanation = "Bệnh nhân có tiền sử dị ứng với hoạt chất %s (Mức độ: %s)".formatted(
                             ingredient, allergy.severity());
                     conflicts.add(new AllergyConflictItem(
@@ -465,13 +464,6 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             }
         }
         return conflicts;
-    }
-
-    private static boolean matchesAllergen(String drug, String allergen) {
-        if (drug == null || allergen == null || drug.isEmpty() || allergen.isEmpty()) {
-            return false;
-        }
-        return drug.equals(allergen) || drug.contains(allergen) || allergen.contains(drug);
     }
 
     private void persistInteractionCache(String drugA, String drugB, String severity, String description) {

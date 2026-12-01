@@ -472,6 +472,38 @@ class PrescriptionSafetyServiceImplTest {
                                 eq(AuditConstants.ENTITY_SAFETY_CHECK), eq(PRESCRIPTION_ID), any());
         }
 
+        @Test
+        @DisplayName("Penicillin allergy and a penicillamine prescription: no allergy conflict, ALLOW")
+        void allergenMatchUsesWholeWords() {
+                givenDraftOfAssignedDoctor(createLine("L1", "M1", "Cuprimine 250mg", "Penicillamine"));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
+                                new DrugAllergyRow("Penicillin", "SEVERE", "Sốc phản vệ", LocalDate.of(2024, 5, 2))));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0040");
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.allergyConflicts()).isEmpty();
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_ALLOW);
+        }
+
+        @Test
+        @DisplayName("Amoxicillin allergy and an amoxicillin trihydrate prescription: SEVERE conflict, BLOCK")
+        void allergenMatchesIngredientWithSalt() {
+                givenDraftOfAssignedDoctor(createLine("L1", "M1", "Amoxicillin 500mg", "Amoxicillin trihydrate"));
+                when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
+                                new DrugAllergyRow("Amoxicillin", "SEVERE", "Phù mạch", LocalDate.of(2024, 5, 2))));
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0041");
+
+                SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
+                                new SafetyCheckRequest(null));
+
+                assertThat(response.allergyConflicts()).singleElement()
+                                .extracting(SafetyCheckResponse.AllergyConflictItem::activeIngredient)
+                                .isEqualTo("Amoxicillin trihydrate");
+                assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_BLOCK);
+        }
+
         // ------------------------------------------------------------------
         // Interaction pairs RxCheck could not verify
         // ------------------------------------------------------------------
