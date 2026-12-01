@@ -1,5 +1,7 @@
 package com.hpms.integration.monitoring;
 
+import java.util.ArrayList;
+import com.hpms.support.MonitoringConfigFixture;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.repository.analytics.SystemAuditLogRepository;
@@ -27,6 +29,9 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -49,7 +54,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fixture = new InpatientFixture(jdbc);
-        com.hpms.support.MonitoringConfigFixture.seed(jdbc);
+        MonitoringConfigFixture.seed(jdbc);
     }
 
     private record Caller(String userId, String staffId, String token) {
@@ -85,7 +90,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
 
         save(nurse, sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.vitalsCode").value(org.hamcrest.Matchers.matchesPattern("SH-\\d{2}-0001")))
+                .andExpect(jsonPath("$.data.vitalsCode").value(matchesPattern("SH-\\d{2}-0001")))
                 .andExpect(jsonPath("$.data.completeness").value("COMPLETE"))
                 .andExpect(jsonPath("$.data.missingParameters").isEmpty())
                 .andExpect(jsonPath("$.data.recordedByStaffId").value(nurse.staffId()));
@@ -111,7 +116,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
         save(caller("DOCTOR", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(2), ALL_SIX)).andExpect(status().isCreated());
         save(caller("NURSE", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.vitalsCode").value(org.hamcrest.Matchers.endsWith("-0002")));
+                .andExpect(jsonPath("$.data.vitalsCode").value(endsWith("-0002")));
     }
 
     @Test
@@ -122,7 +127,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
         save(caller("NURSE", InpatientFixture.WARD), sheet(admission.inpatientId(), minutesAgo(1), ",\"spo2\":93,\"pulseRate\":110"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.completeness").value("INCOMPLETE_VITAL_SIGNS"))
-                .andExpect(jsonPath("$.data.missingParameters").value(org.hamcrest.Matchers.contains(
+                .andExpect(jsonPath("$.data.missingParameters").value(contains(
                         "RESPIRATORY_RATE", "SYSTOLIC_BP", "DIASTOLIC_BP", "TEMPERATURE")));
 
         // the missing values are NULL in the table, not zero or a default
@@ -292,7 +297,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
         try {
             CountDownLatch ready = new CountDownLatch(count);
             CountDownLatch go = new CountDownLatch(1);
-            List<Future<T>> futures = new java.util.ArrayList<>();
+            List<Future<T>> futures = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 futures.add(pool.submit(() -> {
                     ready.countDown();
@@ -302,7 +307,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
             }
             ready.await();
             go.countDown();
-            List<T> results = new java.util.ArrayList<>();
+            List<T> results = new ArrayList<>();
             for (Future<T> future : futures) {
                 results.add(future.get());
             }

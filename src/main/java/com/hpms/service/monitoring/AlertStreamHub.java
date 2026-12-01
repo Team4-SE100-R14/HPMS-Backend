@@ -59,12 +59,12 @@ public class AlertStreamHub {
     }
 
     private final Map<String, Deque<Subscription>> streamsByUser = new ConcurrentHashMap<>();
-    private final AlertReplayBuffer buffer;
+    private final AlertReplayBuffer replayBuffer;
     private final TokenRevocationStore revocationStore;
     private final Clock clock;
 
-    public AlertStreamHub(AlertReplayBuffer buffer, TokenRevocationStore revocationStore, Clock clock) {
-        this.buffer = buffer;
+    public AlertStreamHub(AlertReplayBuffer replayBuffer, TokenRevocationStore revocationStore, Clock clock) {
+        this.replayBuffer = replayBuffer;
         this.revocationStore = revocationStore;
         this.clock = clock;
     }
@@ -75,17 +75,22 @@ public class AlertStreamHub {
      */
     public SseEmitter subscribe(String userId, String sessionId, Collection<String> wards, Instant tokenExpiresAt,
                                 Long lastEventId) {
+        // 1. The connection lives as long as the token it was opened with: when that time is up, the emitter times out
+        //    and the client must refresh its token and connect again (with Last-Event-ID).
         Instant now = clock.instant();
         Instant expiresAt = tokenExpiresAt != null ? tokenExpiresAt : now.plus(AuthConstants.ACCESS_TOKEN_TTL);
         SseEmitter emitter = new SseEmitter(Math.max(1, Duration.between(now, expiresAt).toMillis()));
+        // lastSent is the highest event id this client has already been sent; it is how duplicates are skipped below
         Subscription subscription = new Subscription(userId, sessionId, Set.copyOf(wards), expiresAt, emitter,
                 lastEventId == null ? -1 : lastEventId);
 
+        // 2. Register the connection BEFORE reading the replay, so an alert that arrives meanwhile is not lost.
         Deque<Subscription> streams = streamsByUser.computeIfAbsent(userId, key -> new ConcurrentLinkedDeque<>());
         streams.add(subscription);
         emitter.onCompletion(() -> remove(subscription));
         emitter.onTimeout(emitter::complete);
         emitter.onError(error -> remove(subscription));
+        // 3. One user may keep a few screens open; beyond that the oldest connection is closed.
         while (streams.size() > MonitoringConstants.MAX_STREAMS_PER_USER) {
             Subscription oldest = streams.pollFirst();
             if (oldest != null) {
@@ -93,6 +98,8 @@ public class AlertStreamHub {
             }
         }
 
+        // 4. Replay and live events of one connection are sent one at a time (the lock), so the client sees every
+        //    alert once and in order.
         synchronized (subscription) {
             send(subscription, SseEmitter.event().comment("connected"));
             if (lastEventId != null) {
@@ -113,6 +120,7 @@ public class AlertStreamHub {
                     continue;
                 }
                 synchronized (subscription) {
+                    // already sent to this client (for example while it was being replayed): do not send it twice
                     if (id != null && id <= subscription.lastSent) {
                         continue;
                     }
@@ -155,7 +163,7 @@ public class AlertStreamHub {
 
     private void replay(Subscription subscription, long lastEventId, Instant now) {
         try {
-            AlertReplayBuffer.Replay replay = buffer.replay(subscription.wards, lastEventId, now);
+            AlertReplayBuffer.Replay replay = replayBuffer.replay(subscription.wards, lastEventId, now);
             for (AlertReplayBuffer.BufferedEvent event : replay.events()) {
                 if (event.sequence() > subscription.lastSent
                         && send(subscription, frame(event.sequence(), MonitoringConstants.EVENT_CLINICAL_ALERT,
@@ -167,8 +175,8 @@ public class AlertStreamHub {
                 send(subscription, frame(null, MonitoringConstants.EVENT_RESYNC, MonitoringConstants.RESYNC_DATA));
             }
         } catch (RuntimeException e) {
-            // the buffer is unreachable: tell the client to catch up from the database instead
-            log.error("Could not replay the alert buffer", e);
+            // the replay buffer is unreachable: tell the client to catch up from the database instead
+            log.error("Could not replay the alert replay buffer", e);
             send(subscription, frame(null, MonitoringConstants.EVENT_RESYNC, MonitoringConstants.RESYNC_DATA));
         }
     }

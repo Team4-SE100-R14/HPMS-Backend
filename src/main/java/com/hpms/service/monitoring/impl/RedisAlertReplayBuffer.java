@@ -26,21 +26,27 @@ import java.util.Set;
 @Component
 public class RedisAlertReplayBuffer implements AlertReplayBuffer {
 
+    // What is stored in Redis, with an example (ward DEP_INPATIENT, the 7th alert broadcast so far):
+    //   hpms:alert-sequence                     = 7    the counter: the id of the last alert broadcast
+    //   hpms:alert-buffer:DEP_INPATIENT         = a sorted set; one member "1764000000000|{...alert json...}", score 7
+    //   hpms:alert-buffer-trimmed:DEP_INPATIENT = 3    the highest id that already left the buffer
+    // A client that comes back with Last-Event-ID = 5 asks for the scores above 5. If that id is below the trimmed
+    // value, some events may be missing, and the caller tells the client to read the unacknowledged alerts instead.
     private static final char SEPARATOR = '|';
 
     private final StringRedisTemplate redis;
-    private final MedicalAlertRepository alerts;
+    private final MedicalAlertRepository alertRepository;
 
-    public RedisAlertReplayBuffer(StringRedisTemplate redis, MedicalAlertRepository alerts) {
+    public RedisAlertReplayBuffer(StringRedisTemplate redis, MedicalAlertRepository alertRepository) {
         this.redis = redis;
-        this.alerts = alerts;
+        this.alertRepository = alertRepository;
     }
 
     @Override
     public long nextSequence() {
         if (!Boolean.TRUE.equals(redis.hasKey(RedisKeys.ALERT_SEQUENCE))) {
             // Redis lost its data: carry on after the highest number ever handed out, never from 1 again
-            Long highest = alerts.maxEventSequence();
+            Long highest = alertRepository.maxEventSequence();
             redis.opsForValue().setIfAbsent(RedisKeys.ALERT_SEQUENCE, String.valueOf(highest == null ? 0 : highest));
         }
         Long next = redis.opsForValue().increment(RedisKeys.ALERT_SEQUENCE);
@@ -94,7 +100,7 @@ public class RedisAlertReplayBuffer implements AlertReplayBuffer {
             }
         }
         // the client's last alert must be inside the window, or alerts between it and the buffer may be gone
-        return alerts.findDetectedTimeByEventSequence(lastEventId)
+        return alertRepository.findDetectedTimeByEventSequence(lastEventId)
                 .map(detected -> !detected.isBefore(now.minus(MonitoringConstants.REPLAY_MAX_AGE)))
                 .orElse(false);
     }

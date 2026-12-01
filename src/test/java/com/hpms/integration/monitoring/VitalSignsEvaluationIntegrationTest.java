@@ -1,5 +1,8 @@
 package com.hpms.integration.monitoring;
 
+import java.util.Objects;
+import java.util.LinkedHashMap;
+import java.util.HashMap;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.service.monitoring.EvaluationOutcome;
 import com.hpms.service.monitoring.EvaluationOutcome.Disposition;
@@ -67,10 +70,10 @@ class VitalSignsEvaluationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String chart(Admission admission, int minute, Map<String, Object> overrides) throws Exception {
-        Map<String, Object> values = new java.util.LinkedHashMap<>(Map.of("pulseRate", 80, "temperature", 37.0,
+        Map<String, Object> values = new LinkedHashMap<>(Map.of("pulseRate", 80, "temperature", 37.0,
                 "systolicBp", 120, "diastolicBp", 80, "respiratoryRate", 16, "spo2", 97));
         values.putAll(overrides);
-        values.values().removeIf(java.util.Objects::isNull);
+        values.values().removeIf(Objects::isNull);
         StringBuilder body = new StringBuilder("{\"inpatientId\":\"" + admission.inpatientId()
                 + "\",\"measuredAt\":\"" + base.plus(minute, ChronoUnit.MINUTES) + "\"");
         values.forEach((name, value) -> body.append(",\"").append(name).append("\":").append(value));
@@ -152,7 +155,7 @@ class VitalSignsEvaluationIntegrationTest extends AbstractIntegrationTest {
     void levelsAreStoredForEveryParameter() throws Exception {
         String partial = postRaw(patient, 0, "\"spo2\":93");
 
-        Map<String, String> levels = new java.util.HashMap<>();
+        Map<String, String> levels = new HashMap<>();
         jdbc.queryForList("SELECT parameter_name, threshold_level FROM vital_parameter_result WHERE vitals_id = ?", partial)
                 .forEach(row -> levels.put((String) row.get("parameter_name"), (String) row.get("threshold_level")));
         assertThat(levels).containsEntry("SPO2", "YELLOW").containsEntry("PULSE_RATE", "MISSING")

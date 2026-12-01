@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -120,8 +121,8 @@ class AlertSuppressionImplTest {
     @Test
     @DisplayName("Resetting and releasing should survive an outage of the store")
     void resetAndReleaseSwallowOutages() {
-        org.mockito.Mockito.doThrow(new IllegalStateException("redis down")).when(store).clear(any(), any());
-        org.mockito.Mockito.doThrow(new IllegalStateException("redis down")).when(store).release(any(), any(), any());
+        doThrow(new IllegalStateException("redis down")).when(store).clear(any(), any());
+        doThrow(new IllegalStateException("redis down")).when(store).release(any(), any(), any());
 
         suppression.reset(INPATIENT, VitalParameter.SPO2);
         suppression.release(INPATIENT, VitalParameter.SPO2, VitalLevel.RED);

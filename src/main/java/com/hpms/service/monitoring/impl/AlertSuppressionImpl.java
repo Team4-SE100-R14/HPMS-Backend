@@ -26,30 +26,39 @@ public class AlertSuppressionImpl implements AlertSuppression {
 
     private static final Logger log = LoggerFactory.getLogger(AlertSuppressionImpl.class);
 
-    private final AlertCooldownStore store;
-    private final MonitoringConfigProvider config;
-    private final MedicalAlertParameterRepository alertParameters;
-    private final VitalParameterResultRepository results;
+    private final AlertCooldownStore cooldownStore;
+    private final MonitoringConfigProvider monitoringConfig;
+    private final MedicalAlertParameterRepository alertParameterRepository;
+    private final VitalParameterResultRepository resultRepository;
     private final Clock clock;
 
-    public AlertSuppressionImpl(AlertCooldownStore store, MonitoringConfigProvider config,
-                                MedicalAlertParameterRepository alertParameters,
-                                VitalParameterResultRepository results, Clock clock) {
-        this.store = store;
-        this.config = config;
-        this.alertParameters = alertParameters;
-        this.results = results;
+    public AlertSuppressionImpl(AlertCooldownStore cooldownStore, MonitoringConfigProvider monitoringConfig,
+                                MedicalAlertParameterRepository alertParameterRepository,
+                                VitalParameterResultRepository resultRepository, Clock clock) {
+        this.cooldownStore = cooldownStore;
+        this.monitoringConfig = monitoringConfig;
+        this.alertParameterRepository = alertParameterRepository;
+        this.resultRepository = resultRepository;
         this.clock = clock;
     }
 
+    /**
+     * The rule, per parameter. A "key" is one inpatient + parameter + level, kept 15 minutes by default:
+     * <ul>
+     *   <li>RED: alert unless a RED key exists. A YELLOW key never blocks it, because the patient got worse.</li>
+     *   <li>YELLOW: alert unless a YELLOW key exists, or a RED key exists (the patient is better than what was
+     *       already reported).</li>
+     * </ul>
+     * Taking the key and checking it is one atomic Redis command, so two evaluations cannot both alert.
+     */
     @Override
     public boolean admit(String inpatientId, VitalParameter parameter, VitalLevel level) {
-        Duration window = config.suppressionWindow();
+        Duration window = monitoringConfig.suppressionWindow();
         try {
-            if (level == VitalLevel.YELLOW && store.isActive(inpatientId, parameter, VitalLevel.RED)) {
+            if (level == VitalLevel.YELLOW && cooldownStore.isActive(inpatientId, parameter, VitalLevel.RED)) {
                 return false;
             }
-            return store.acquire(inpatientId, parameter, level, window);
+            return cooldownStore.acquire(inpatientId, parameter, level, window);
         } catch (RuntimeException e) {
             log.warn("Cooldown store unavailable, deciding from the database: {}", e.toString());
             return !alertedWithinWindow(inpatientId, parameter, level, window);
@@ -59,7 +68,7 @@ public class AlertSuppressionImpl implements AlertSuppression {
     @Override
     public void release(String inpatientId, VitalParameter parameter, VitalLevel level) {
         try {
-            store.release(inpatientId, parameter, level);
+            cooldownStore.release(inpatientId, parameter, level);
         } catch (RuntimeException e) {
             log.warn("Could not release the cooldown of {} {}: {}", parameter, level, e.toString());
         }
@@ -68,7 +77,7 @@ public class AlertSuppressionImpl implements AlertSuppression {
     @Override
     public void reset(String inpatientId, VitalParameter parameter) {
         try {
-            store.clear(inpatientId, parameter);
+            cooldownStore.clear(inpatientId, parameter);
         } catch (RuntimeException e) {
             // the sheet's own Normal result is stored, and the database fallback reads it
             log.warn("Could not clear the cooldown of {}: {}", parameter, e.toString());
@@ -81,9 +90,9 @@ public class AlertSuppressionImpl implements AlertSuppression {
         List<String> levels = level == VitalLevel.YELLOW
                 ? List.of(VitalLevel.YELLOW.name(), VitalLevel.RED.name())
                 : List.of(VitalLevel.RED.name());
-        Instant lastAlert = alertParameters.lastAlertedSince(inpatientId, parameter.name(), levels,
+        Instant lastAlert = alertParameterRepository.lastAlertedSince(inpatientId, parameter.name(), levels,
                 clock.instant().minus(window));
-        return lastAlert != null && !results.existsLiveResultAfter(
+        return lastAlert != null && !resultRepository.existsLiveResultAfter(
                 inpatientId, parameter.name(), VitalLevel.NORMAL.name(), lastAlert);
     }
 }

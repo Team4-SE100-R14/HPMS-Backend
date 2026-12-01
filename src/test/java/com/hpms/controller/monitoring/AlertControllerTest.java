@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.time.Instant;
 import java.util.List;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,7 +44,7 @@ class AlertControllerTest {
             Instant.parse("2026-11-24T03:00:00Z"), 7L, Instant.parse("2026-11-24T03:01:00Z"), "stf_1", List.of(), false);
 
     @Autowired private MockMvc mockMvc;
-    @MockitoBean private AlertStreamHub hub;
+    @MockitoBean private AlertStreamHub alertStreamHub;
     @MockitoBean private MedicalAlertService alertService;
 
     @ParameterizedTest
@@ -57,7 +58,7 @@ class AlertControllerTest {
         mockMvc.perform(post(ALERTS + "/alr_1/acknowledge").with(TestTokens.access(role, "DEP_INPATIENT")))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(hub, alertService);
+        verifyNoInteractions(alertStreamHub, alertService);
     }
 
     @Test
@@ -72,28 +73,28 @@ class AlertControllerTest {
     @EnumSource(value = Role.class, names = {"NURSE", "DOCTOR"})
     @DisplayName("A stream should open for the wards of the token, with Last-Event-ID, without caching or proxy buffering")
     void opensStream(Role role) throws Exception {
-        when(hub.subscribe(any(), any(), anyCollection(), any(), any())).thenReturn(new SseEmitter());
+        when(alertStreamHub.subscribe(any(), any(), anyCollection(), any(), any())).thenReturn(new SseEmitter());
 
         mockMvc.perform(get(ALERTS + "/stream").header("Last-Event-ID", "41")
                         .with(TestTokens.access(role, "DEP_A", "DEP_B")))
                 .andExpect(request().asyncStarted())
                 .andExpect(header().string("X-Accel-Buffering", "no"))
-                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
 
-        verify(hub).subscribe(eq(TestTokens.USER_ID), eq(TestTokens.SESSION_ID), eq(List.of("DEP_A", "DEP_B")), any(),
+        verify(alertStreamHub).subscribe(eq(TestTokens.USER_ID), eq(TestTokens.SESSION_ID), eq(List.of("DEP_A", "DEP_B")), any(),
                 eq(41L));
     }
 
     @Test
     @DisplayName("A Last-Event-ID that is not a number should be taken as none")
     void ignoresMalformedLastEventId() throws Exception {
-        when(hub.subscribe(any(), any(), anyCollection(), any(), any())).thenReturn(new SseEmitter());
+        when(alertStreamHub.subscribe(any(), any(), anyCollection(), any(), any())).thenReturn(new SseEmitter());
 
         mockMvc.perform(get(ALERTS + "/stream").header("Last-Event-ID", "abc")
                         .with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(request().asyncStarted());
 
-        verify(hub).subscribe(any(), any(), anyCollection(), any(), isNull());
+        verify(alertStreamHub).subscribe(any(), any(), anyCollection(), any(), isNull());
     }
 
     @Test
@@ -102,7 +103,7 @@ class AlertControllerTest {
         mockMvc.perform(get(ALERTS + "/stream").with(TestTokens.access(Role.NURSE)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(hub);
+        verifyNoInteractions(alertStreamHub);
     }
 
     @Test
@@ -112,7 +113,7 @@ class AlertControllerTest {
 
         mockMvc.perform(get(ALERTS + "/unacknowledged").with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.data[0].alertCode").value("CB-26-0001"));
     }
 

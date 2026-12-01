@@ -1,5 +1,6 @@
 package com.hpms.integration.monitoring;
 
+import org.springframework.data.redis.core.StringRedisTemplate;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.service.monitoring.MonitoringConfigProvider;
 import com.hpms.service.security.token.JwtTokenService;
@@ -282,7 +283,7 @@ class AlertStreamIntegrationTest extends AbstractIntegrationTest {
         assertThat(ids(content(stream))).containsExactly(41L);
     }
 
-    @Autowired private org.springframework.data.redis.core.StringRedisTemplate redis;
+    @Autowired private StringRedisTemplate redis;
 
     private void redisFlush() {
         var keys = redis.keys("hpms:*");

@@ -1,5 +1,6 @@
 package com.hpms.repository.monitoring;
 
+import java.time.Instant;
 import com.hpms.entity.monitoring.VitalSignsRecord;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -32,7 +33,7 @@ public interface VitalSignsRecordRepository extends JpaRepository<VitalSignsReco
     @Query("select count(v) > 0 from VitalSignsRecord v where v.inpatientRecord.inpatientId = :inpatientId "
             + "and v.voidedAt is null and v.vitalsId <> :vitalsId and v.recordedDateTime > :measuredAt")
     boolean existsValidMeasuredAfter(@Param("inpatientId") String inpatientId, @Param("vitalsId") String vitalsId,
-                                     @Param("measuredAt") java.time.Instant measuredAt);
+                                     @Param("measuredAt") Instant measuredAt);
 
     /** Loads a sheet and locks its row until the transaction ends, so two voids of it cannot both succeed. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

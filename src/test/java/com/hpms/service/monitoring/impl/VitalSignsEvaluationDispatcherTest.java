@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -137,7 +138,7 @@ class VitalSignsEvaluationDispatcherTest {
     @DisplayName("A failing alert broadcast should not hold back the silent update or be taken for a failed evaluation")
     void publisherFailureIsContained() {
         when(evaluator.evaluate("vit_1")).thenReturn(outcome(Disposition.EVALUATED, ALERT, List.of()));
-        org.mockito.Mockito.doThrow(new IllegalStateException("broker down")).when(publisher).publish(any());
+        doThrow(new IllegalStateException("broker down")).when(publisher).publish(any());
 
         dispatcher(Duration.ofSeconds(5)).onSheetRecorded(EVENT);
 

@@ -93,6 +93,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
     @Override
     @Transactional
     public EvaluationOutcome evaluate(String vitalsId) {
+        // Step 1: skip a sheet that is gone, is not an inpatient sheet, was voided, or was already evaluated.
         VitalSignsRecord sheet = vitalsRepository.findById(vitalsId).orElse(null);
         if (sheet == null || sheet.getInpatientRecord() == null || sheet.getVoidedAt() != null
                 || resultRepository.existsByVitalsRecordVitalsId(vitalsId)) {
@@ -105,36 +106,47 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
         BedLocation location = new BedLocation(ward.getDepartmentCode(), bed == null ? null : bed.getRoomNumber(),
                 bed == null ? null : bed.getBedId());
 
+        // Step 2: classify each of the six parameters as NORMAL, YELLOW, RED or MISSING and store the levels.
         List<ParameterReading> readings = classify(sheet);
         storeResults(sheet, inpatientId, readings);
 
+        // Step 3: a patient who is no longer under treatment gets no alert (the levels above are still kept).
         if (!InpatientStatus.UNDER_TREATMENT.is(inpatient.getStatus())) {
             return EvaluationOutcome.skipped(vitalsId, inpatientId);
         }
+        // Step 4: a sheet measured before one already charted is a back-fill. Its levels are kept, but it raises no
+        // alert and leaves the cooldown alone, because an old reading says nothing about the patient now.
         if (vitalsRepository.existsValidMeasuredAfter(inpatientId, vitalsId, sheet.getRecordedDateTime())) {
             // an older reading entered late says nothing about how the patient is now
             log.info("Sheet {} was measured before a sheet already charted: levels stored, no alert", vitalsId);
             return outcome(sheet, Disposition.BACKFILLED, null, null, List.of(), location, readings);
         }
 
+        // Step 5: a parameter that is normal again ends its cooldown, so the next breach alerts at once.
+        // A parameter that was not measured (MISSING) does not.
         readings.stream().filter(reading -> reading.level() == VitalLevel.NORMAL)
                 .forEach(reading -> suppression.reset(inpatientId, reading.parameter()));
 
+        // Step 6: apply the rules R1/R2/R3 to the six levels (no score is computed).
         Assessment assessment = ruleEngine.assess(readings);
         if (assessment.verdict() != VitalAssessment.RED_ALERT && assessment.verdict() != VitalAssessment.YELLOW_ALERT) {
             return outcome(sheet, Disposition.EVALUATED, assessment.verdict(), null, List.of(), location, readings);
         }
 
+        // Step 7: a red verdict alerts as RED, a yellow verdict as YELLOW. The cooldown is then taken per parameter.
         VitalLevel severity = assessment.verdict() == VitalAssessment.RED_ALERT ? VitalLevel.RED : VitalLevel.YELLOW;
         List<ParameterReading> admitted = new ArrayList<>();
         List<ParameterReading> held = new ArrayList<>();
         giveCooldownBackUnlessCommitted(inpatientId, admitted);
+        // Step 8: every parameter of the verdict asks the cooldown "may I alert?". Those told no are only reported
+        // as suppressed (silent update); if all are told no, nothing is stored.
         for (ParameterReading cause : assessment.causes()) {
             (suppression.admit(inpatientId, cause.parameter(), cause.level()) ? admitted : held).add(cause);
         }
         if (admitted.isEmpty()) {
             return outcome(sheet, Disposition.EVALUATED, assessment.verdict(), null, held, location, readings);
         }
+        // Step 9: at least one parameter is allowed to alert, so store the alert and its parameters, then audit it.
         // read before storeAlert: taking the alert code clears the persistence context, which detaches lazy proxies
         var patient = inpatient.getHealthRecord().getPatient();
         AlertNotification alert = storeAlert(sheet, inpatient, ward, location, severity, admitted,

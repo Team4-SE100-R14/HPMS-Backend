@@ -92,25 +92,31 @@ public class VitalSignsVoidServiceImpl implements VitalSignsVoidService {
                                         Collection<String> wards) {
         String staffId = staffRepository.findStaffIdByAccountId(actorUserId)
                 .orElseThrow(() -> new AppException(SystemErrorCode.FORBIDDEN));
+        // Step 1: the reason is required (5 to 255 characters once the surrounding blanks are removed).
         String reason = request.reason().strip();
         if (reason.length() < MonitoringConstants.MIN_VOID_REASON_LENGTH) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Lý do hủy phải có ít nhất " + MonitoringConstants.MIN_VOID_REASON_LENGTH + " ký tự");
         }
 
+        // Step 2a: lock the sheet row, so two people voiding it at the same moment cannot both succeed. A sheet of
+        // another ward is answered "not found" so nothing is revealed about it.
         VitalSignsRecord sheet = vitalsRepository.findByIdForUpdate(vitalsId)
                 .orElseThrow(() -> new AppException(VitalSignErrorCode.VITAL_SIGN_NOT_FOUND));
         InpatientRecord inpatient = sheet.getInpatientRecord();
         if (inpatient == null || !WardScope.isVisible(inpatient, wards)) {
             throw new AppException(VitalSignErrorCode.VITAL_SIGN_NOT_FOUND);
         }
+        // Step 2b: a sheet can be voided only once.
         if (sheet.getVoidedAt() != null) {
             throw new AppException(VitalSignErrorCode.VITAL_SIGN_ALREADY_VOIDED);
         }
+        // Step 2c: the record is locked once the patient is discharged.
         if (!InpatientStatus.UNDER_TREATMENT.is(inpatient.getStatus())) {
             throw new AppException(VitalSignErrorCode.VITAL_SIGN_VOID_NOT_ALLOWED);
         }
 
+        // Step 3: mark the sheet. It is never edited or deleted; a database trigger allows only these three columns.
         Instant now = clock.instant();
         sheet.setVoidedAt(now);
         sheet.setVoidedBy(staffRepository.getReferenceById(staffId));
@@ -118,9 +124,11 @@ public class VitalSignsVoidServiceImpl implements VitalSignsVoidService {
         vitalsRepository.saveAndFlush(sheet);
 
         String inpatientId = inpatient.getInpatientId();
+        // Step 4: the alerts of this sheet stay open, but a cooldown they started ends if no later alert owns it.
         List<MedicalAlert> alerts = alertRepository.findByVitalsRecordVitalsId(vitalsId);
         Set<VitalParameter> parametersToReset = parametersWhoseCooldownEnds(inpatientId, alerts);
 
+        // Step 5: audit the void (who, which sheet, why). The measured values are never written to the audit log.
         audit.record(actorUserId, AuditConstants.ACTION_CANCEL, AuditConstants.ENTITY_VITAL_SIGNS, vitalsId,
                 AuditJson.object()
                         .put("vitalsCode", sheet.getVitalsCode())
@@ -129,7 +137,10 @@ public class VitalSignsVoidServiceImpl implements VitalSignsVoidService {
                         .put("alertCodes", alerts.stream().map(MedicalAlert::getAlertCode).toList())
                         .build());
 
+        // Step 6: work out what the dashboard must show now (the newest valid sheet, or nothing).
         SheetVoidedNotification notification = notification(sheet, inpatient, alerts, now);
+        // Step 7: only after the commit: end the cooldowns and tell the ward, so a rollback leaves nothing changed
+        // outside the database.
         afterCommit(() -> {
             parametersToReset.forEach(parameter -> suppression.reset(inpatientId, parameter));
             try {

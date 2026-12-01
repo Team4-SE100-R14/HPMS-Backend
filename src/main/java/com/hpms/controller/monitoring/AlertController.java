@@ -37,11 +37,11 @@ import java.util.List;
 @PreAuthorize(MonitoringConstants.BEDSIDE_STAFF)
 public class AlertController {
 
-    private final AlertStreamHub hub;
+    private final AlertStreamHub alertStreamHub;
     private final MedicalAlertService alertService;
 
-    public AlertController(AlertStreamHub hub, MedicalAlertService alertService) {
-        this.hub = hub;
+    public AlertController(AlertStreamHub alertStreamHub, MedicalAlertService alertService) {
+        this.alertStreamHub = alertStreamHub;
         this.alertService = alertService;
     }
 
@@ -50,13 +50,19 @@ public class AlertController {
     public ResponseEntity<SseEmitter> stream(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = MonitoringConstants.LAST_EVENT_ID_HEADER, required = false) String lastEventId) {
+        // 1. The wards to listen to come from the token, never from the URL.
         List<String> wards = wardsOf(jwt);
         if (wards.isEmpty()) {
             // a stream with nothing to deliver would look healthy and stay silent: say so instead
             throw new AppException(SystemErrorCode.FORBIDDEN);
         }
-        SseEmitter emitter = hub.subscribe(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID),
-                wards, jwt.getExpiresAt(), parseEventId(lastEventId));
+        // 2. Register the connection. The hub replays what the client missed (when it sent Last-Event-ID), then keeps
+        //    the connection open and pushes new events. The session id and the token expiry let the hub close the
+        //    stream when the user logs out or the token runs out.
+        SseEmitter emitter = alertStreamHub.subscribe(
+                jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), wards, jwt.getExpiresAt(),
+                parseEventId(lastEventId));
+        // 3. "no-store" and X-Accel-Buffering keep browsers, caches and Nginx from holding the events back.
         return NoStoreResponses.of(ResponseEntity.ok().header("X-Accel-Buffering", "no"))
                 .contentType(MediaType.TEXT_EVENT_STREAM)
                 .body(emitter);

@@ -56,10 +56,14 @@ public class VitalSignsEvaluationDispatcher {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onSheetRecorded(VitalSignsRecordedEvent event) {
+        // 1. The sheet is already committed. Start its evaluation on a worker thread.
         Future<?> running = executor.submit(() -> run(event.vitalsId()));
         try {
+            // 2. Wait for it, but only up to the budget (200 ms by default), so saving a sheet never hangs on the engine.
             running.get(budget.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
+            // 3. Too slow: stop waiting and let the response go out. The evaluation carries on in the pool, and run()
+            //    writes a SYSTEM_WARNING audit entry when it finishes.
             log.debug("Evaluation of sheet {} outlasts the budget and carries on in the pool", event.vitalsId());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

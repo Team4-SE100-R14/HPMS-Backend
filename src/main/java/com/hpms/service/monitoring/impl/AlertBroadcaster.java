@@ -28,17 +28,17 @@ public class AlertBroadcaster implements AlertPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(AlertBroadcaster.class);
 
-    private final AlertReplayBuffer buffer;
-    private final AlertStreamHub hub;
-    private final MedicalAlertRepository alerts;
+    private final AlertReplayBuffer replayBuffer;
+    private final AlertStreamHub alertStreamHub;
+    private final MedicalAlertRepository alertRepository;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    public AlertBroadcaster(AlertReplayBuffer buffer, AlertStreamHub hub, MedicalAlertRepository alerts,
+    public AlertBroadcaster(AlertReplayBuffer replayBuffer, AlertStreamHub alertStreamHub, MedicalAlertRepository alertRepository,
                             ObjectMapper objectMapper, Clock clock) {
-        this.buffer = buffer;
-        this.hub = hub;
-        this.alerts = alerts;
+        this.replayBuffer = replayBuffer;
+        this.alertStreamHub = alertStreamHub;
+        this.alertRepository = alertRepository;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -48,37 +48,37 @@ public class AlertBroadcaster implements AlertPublisher {
         String ward = alert.location().departmentCode();
         Long sequence = null;
         try {
-            sequence = buffer.nextSequence();
+            sequence = replayBuffer.nextSequence();
         } catch (RuntimeException e) {
             log.error("Could not number alert {}: it is sent without an id", alert.alertCode(), e);
         }
         String json = objectMapper.writeValueAsString(AlertEvent.Alert.of(alert, sequence));
         if (sequence != null) {
             try {
-                buffer.append(ward, sequence, json, clock.instant());
-                alerts.assignEventSequence(alert.alertId(), sequence);
+                replayBuffer.append(ward, sequence, json, clock.instant());
+                alertRepository.assignEventSequence(alert.alertId(), sequence);
             } catch (RuntimeException e) {
                 log.error("Could not keep alert {} for replay", alert.alertCode(), e);
             }
         }
-        hub.broadcast(ward, sequence, MonitoringConstants.EVENT_CLINICAL_ALERT, json);
+        alertStreamHub.broadcast(ward, sequence, MonitoringConstants.EVENT_CLINICAL_ALERT, json);
     }
 
     @Override
     public void publishTelemetry(VitalsTelemetry telemetry) {
-        hub.broadcast(telemetry.location().departmentCode(), null, MonitoringConstants.EVENT_VITALS_UPDATED,
+        alertStreamHub.broadcast(telemetry.location().departmentCode(), null, MonitoringConstants.EVENT_VITALS_UPDATED,
                 objectMapper.writeValueAsString(AlertEvent.Telemetry.of(telemetry)));
     }
 
     @Override
     public void publishAcknowledged(AlertAcknowledgement acknowledgement) {
-        hub.broadcast(acknowledgement.departmentCode(), null, MonitoringConstants.EVENT_ALERT_ACKNOWLEDGED,
+        alertStreamHub.broadcast(acknowledgement.departmentCode(), null, MonitoringConstants.EVENT_ALERT_ACKNOWLEDGED,
                 objectMapper.writeValueAsString(AlertEvent.Acknowledged.of(acknowledgement)));
     }
 
     @Override
     public void publishVoided(SheetVoidedNotification voided) {
-        hub.broadcast(voided.location().departmentCode(), null, MonitoringConstants.EVENT_VITALS_VOIDED,
+        alertStreamHub.broadcast(voided.location().departmentCode(), null, MonitoringConstants.EVENT_VITALS_VOIDED,
                 objectMapper.writeValueAsString(AlertEvent.Voided.of(voided)));
     }
 }

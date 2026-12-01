@@ -130,18 +130,23 @@ public class VitalSignsServiceImpl implements VitalSignsService {
     public VitalSignsResponse record(RecordVitalsRequest request, String actorUserId, Collection<String> wards) {
         String staffId = staffRepository.findStaffIdByAccountId(actorUserId)
                 .orElseThrow(() -> new AppException(SystemErrorCode.FORBIDDEN));
+        // Step 1: cheap checks first: at least one value, diastolic below systolic.
         requireAtLeastOneValue(request);
         requireDiastolicBelowSystolic(request);
+        // Step 2: the time of measurement cannot be in the future.
         Instant now = clock.instant();
         if (request.measuredAt().isAfter(now)) {
             throw new AppException(VitalSignErrorCode.MEASUREMENT_TIME_IN_FUTURE);
         }
 
+        // Step 3: lock the patient record against a discharge happening at the same time, then check the ward and the
+        // status (only a patient under treatment can be charted).
         InpatientRecord record = inpatientRepository.findByIdForShare(request.inpatientId())
                 .orElseThrow(() -> new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
         requireInWards(record, wards);
         requireUnderTreatment(record);
 
+        // Step 4: build the sheet. Its code SH-YY-xxxx comes from a counter in this same transaction (no gaps).
         VitalSignsRecord sheet = VitalSignsRecord.builder()
                 .vitalsId("vit_" + UUID.randomUUID())
                 .vitalsCode(codeGenerator.next(MonitoringConstants.VITALS_CODE_PREFIX))
@@ -159,18 +164,21 @@ public class VitalSignsServiceImpl implements VitalSignsService {
                 .recordedBy(staffRepository.getReferenceById(staffId))
                 .createdAt(now)
                 .build();
+        // Step 5: a sheet with all six values is COMPLETE; otherwise it is INCOMPLETE_VITAL_SIGNS (never "normal").
         boolean complete = VitalSignsMapper.missingParameters(sheet).isEmpty();
         sheet.setCompletenessStatus((complete ? VitalCompleteness.COMPLETE
                 : VitalCompleteness.INCOMPLETE_VITAL_SIGNS).name());
         vitalsRepository.save(sheet);
 
-        // the audit trail keeps who charted what sheet, never the measured values
+        // Step 6: audit who charted which sheet; the measured values are not written to the audit log.
         audit.record(actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_VITAL_SIGNS, sheet.getVitalsId(),
                 AuditJson.object()
                         .put("vitalsCode", sheet.getVitalsCode())
                         .put("inpatientId", record.getInpatientId())
                         .put("completeness", sheet.getCompletenessStatus())
                         .build());
+        // Step 7: tell the rule engine. It reacts only after this transaction commits, so a rolled-back sheet is
+        // never evaluated.
         events.publishEvent(new VitalSignsRecordedEvent(sheet.getVitalsId(), record.getInpatientId()));
         return VitalSignsMapper.toResponse(sheet);
     }

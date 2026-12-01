@@ -24,6 +24,7 @@ import java.util.List;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -63,7 +64,7 @@ class VitalSignsControllerTest {
                 .andExpect(jsonPath("$.data.vitalsCode").value("SH-26-0001"))
                 .andExpect(jsonPath("$.data.completeness").value("COMPLETE"));
 
-        verify(vitalSignsService).record(any(RecordVitalsRequest.class), org.mockito.ArgumentMatchers.eq(TestTokens.USER_ID), any());
+        verify(vitalSignsService).record(any(RecordVitalsRequest.class), eq(TestTokens.USER_ID), any());
     }
 
     @ParameterizedTest
@@ -127,7 +128,7 @@ class VitalSignsControllerTest {
     @Test
     @DisplayName("The form context should be read for the inpatient in the path")
     void context() throws Exception {
-        when(vitalSignsService.context(org.mockito.ArgumentMatchers.eq("inp_1"), any()))
+        when(vitalSignsService.context(eq("inp_1"), any()))
                 .thenThrow(new AppException(VitalSignErrorCode.INPATIENT_NOT_FOUND));
 
         mockMvc.perform(get("/api/v1/monitoring/inpatients/inp_1/vitals-context").with(TestTokens.access(Role.NURSE)))
@@ -147,7 +148,7 @@ class VitalSignsControllerTest {
                         .param("page", "1").param("size", "5")
                         .with(TestTokens.access(Role.NURSE, "DEP_A")))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.data[0].vitalsCode").value("SH-26-0001"))
                 .andExpect(jsonPath("$.pagination.totalElements").value(11))
                 .andExpect(jsonPath("$.pagination.hasNext").value(true));
@@ -184,7 +185,7 @@ class VitalSignsControllerTest {
         mockMvc.perform(post(VITALS + "/vit_1/void").with(TestTokens.access(Role.DOCTOR, "DEP_A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Wrong patient\"}"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.data.voided").value(true))
                 .andExpect(jsonPath("$.data.voidReason").value("Wrong patient"))
                 .andExpect(jsonPath("$.data.voidedByStaffId").value("stf_2"));
