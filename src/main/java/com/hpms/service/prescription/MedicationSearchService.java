@@ -1,6 +1,7 @@
 package com.hpms.service.prescription;
 
 import com.hpms.dto.response.prescription.MedicationSuggestionResponse;
+import com.hpms.exception.AppException;
 
 import java.util.List;
 
@@ -18,7 +19,7 @@ public interface MedicationSearchService {
      * @param query the search text
      * @param limit how many to return at most; a value below 1 means the default, one above the maximum means the maximum
      * @return the matches, empty when nothing in the formulary matches
-     * @throws com.hpms.exception.AppException {@code SYS_006} when the text has fewer than two letters or digits
+     * @throws AppException {@code SYS_006} when the text has fewer than two letters or digits
      */
     List<MedicationSuggestionResponse> search(String query, int limit);
 }

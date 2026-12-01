@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /**
  * One element of {@code medication_safety_check.warning_list_json}, the append-only snapshot of a safety check
  * (see {@link MedicationSafetyCheck#getWarningListJson()}). Pure data: building it from a conflict and turning it
- * back into what the API returns is done by {@code com.hpms.mapper.PrescriptionMapper}.
+ * back into what the API returns is done by {@code PrescriptionMapper}.
  * <p>
  * Besides the warning card shown to the doctor, it keeps the structured conflict behind the card (the allergen, or
  * the two interacting ingredients), so that reading the snapshot back gives the same allergy and interaction details

@@ -1,5 +1,9 @@
 package com.hpms.constant;
 
+import com.hpms.enums.DdiSeverity;
+import com.hpms.enums.SafetyCheckResult;
+import com.hpms.enums.SafetyDecision;
+
 import java.time.Duration;
 
 /**
@@ -63,15 +67,15 @@ public final class PrescriptionConstants {
     public static final String WARNING_SEVERITY_INFO = "INFO";
 
     /** System decisions for medication safety evaluation. */
-    public static final String DECISION_ALLOW = com.hpms.enums.SafetyDecision.ALLOW.name();
-    public static final String DECISION_WARNING = com.hpms.enums.SafetyDecision.WARNING.name();
-    public static final String DECISION_BLOCK = com.hpms.enums.SafetyDecision.BLOCK.name();
+    public static final String DECISION_ALLOW = SafetyDecision.ALLOW.name();
+    public static final String DECISION_WARNING = SafetyDecision.WARNING.name();
+    public static final String DECISION_BLOCK = SafetyDecision.BLOCK.name();
 
     /** Result and severity values for allergy and DDI checks. */
-    public static final String RESULT_PASSED = com.hpms.enums.SafetyCheckResult.PASSED.name();
-    public static final String RESULT_CONFLICT = com.hpms.enums.SafetyCheckResult.CONFLICT.name();
-    public static final String RESULT_UNVERIFIED = com.hpms.enums.SafetyCheckResult.UNVERIFIED.name();
-    public static final String SEVERITY_MILD = com.hpms.enums.DdiSeverity.MILD.name();
-    public static final String SEVERITY_MODERATE = com.hpms.enums.DdiSeverity.MODERATE.name();
-    public static final String SEVERITY_SEVERE = com.hpms.enums.DdiSeverity.SEVERE.name();
+    public static final String RESULT_PASSED = SafetyCheckResult.PASSED.name();
+    public static final String RESULT_CONFLICT = SafetyCheckResult.CONFLICT.name();
+    public static final String RESULT_UNVERIFIED = SafetyCheckResult.UNVERIFIED.name();
+    public static final String SEVERITY_MILD = DdiSeverity.MILD.name();
+    public static final String SEVERITY_MODERATE = DdiSeverity.MODERATE.name();
+    public static final String SEVERITY_SEVERE = DdiSeverity.SEVERE.name();
 }

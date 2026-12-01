@@ -366,7 +366,7 @@ class PrescriptionServiceImplWriteTest {
 
         service.saveDraft(caller, "DT-26-0087", request("Lời dặn mới", line(null, "TH-0001", 5)));
 
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(encounterRepository, prescriptionRepository);
+        InOrder order = inOrder(encounterRepository, prescriptionRepository);
         order.verify(encounterRepository).findByIdForUpdate(ENCOUNTER);
         order.verify(prescriptionRepository).findByIdForUpdate("DT-26-0087");
         assertThat(draft.getDoctorInstructions()).isEqualTo("Lời dặn mới");
@@ -417,7 +417,7 @@ class PrescriptionServiceImplWriteTest {
 
         assertThat(draft.getStatus()).isEqualTo("CANCELLED");
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
-        verify(audit, org.mockito.Mockito.times(2)).recordRefusal(eq("usr_doctor"), eq("CANCEL"), eq("prescription"),
+        verify(audit, times(2)).recordRefusal(eq("usr_doctor"), eq("CANCEL"), eq("prescription"),
                 eq("DT-26-0087"), diff.capture());
         assertThat(diff.getValue()).contains("RX_008");
     }

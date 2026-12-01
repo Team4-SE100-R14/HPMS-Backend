@@ -5,6 +5,7 @@ import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
 import com.hpms.dto.response.prescription.PrescriptionWorkspaceResponse;
+import com.hpms.exception.AppException;
 import com.hpms.service.encounter.Caller;
 
 /**
@@ -22,7 +23,7 @@ public interface PrescriptionService {
      * @param caller the authenticated user context
      * @param encounterId the encounter identifier
      * @return workspace state including draft and effective prescription
-     * @throws com.hpms.exception.AppException {@code ENC_009} when the account has no staff profile, {@code CLI_001}
+     * @throws AppException {@code ENC_009} when the account has no staff profile, {@code CLI_001}
      *         when the visit does not exist, {@code CLI_004} when the caller is not its doctor or it is not in a status
      *         the doctor reads
      */
@@ -36,7 +37,7 @@ public interface PrescriptionService {
      * @param encounterId the encounter identifier
      * @param request the draft payload
      * @return the created prescription
-     * @throws com.hpms.exception.AppException {@code RX_009} no line, {@code RX_010} a medication that is not in the
+     * @throws AppException {@code RX_009} no line, {@code RX_010} a medication that is not in the
      *         formulary or is out of use, {@code RX_006} the visit already has a prescription, {@code CLI_001} no such
      *         visit, {@code CLI_004} not the doctor of the visit, {@code CLI_002} the visit is signed, {@code CLI_006}
      *         it is not in progress
@@ -51,7 +52,7 @@ public interface PrescriptionService {
      * @param prescriptionId the prescription identifier
      * @param request the updated draft payload
      * @return the saved prescription
-     * @throws com.hpms.exception.AppException as for {@link #createDraft}, and {@code RX_001} no such prescription,
+     * @throws AppException as for {@link #createDraft}, and {@code RX_001} no such prescription,
      *         {@code RX_007} it is locked, {@code RX_008} it is cancelled, {@code RX_011} a line that is not its own
      */
     PrescriptionResponse saveDraft(Caller caller, String prescriptionId, SavePrescriptionRequest request);
@@ -63,7 +64,7 @@ public interface PrescriptionService {
      * @param caller the authenticated doctor
      * @param prescriptionId the prescription identifier
      * @return the cancelled prescription
-     * @throws com.hpms.exception.AppException {@code RX_001} no such prescription, {@code CLI_004} not the doctor of the
+     * @throws AppException {@code RX_001} no such prescription, {@code CLI_004} not the doctor of the
      *         visit, {@code RX_007} it is locked, {@code RX_008} it is already cancelled
      */
     PrescriptionResponse cancel(Caller caller, String prescriptionId);

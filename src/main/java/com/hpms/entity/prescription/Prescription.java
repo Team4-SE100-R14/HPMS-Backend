@@ -3,6 +3,7 @@ package com.hpms.entity.prescription;
 import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.enums.PrescriptionStatus;
 import jakarta.persistence.*;
 import java.time.Instant;
 
@@ -39,7 +40,7 @@ public class Prescription {
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 30)
-    private String status = com.hpms.enums.PrescriptionStatus.DRAFT.name();
+    private String status = PrescriptionStatus.DRAFT.name();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_prescription_id")
