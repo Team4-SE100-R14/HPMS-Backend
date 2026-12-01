@@ -145,7 +145,7 @@ class PrescriptionServiceImplWriteTest {
     }
 
     private void assertCreateRefusedWith(String code, SavePrescriptionRequest req) {
-        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, req))
+        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, req, null))
                 .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo(code));
     }
 
@@ -169,7 +169,7 @@ class PrescriptionServiceImplWriteTest {
         SavePrescriptionRequest request = request("Tái khám sau 1 tháng",
                 line(null, "TH-0001", 30), line(null, "TH-0007", 20));
 
-        PrescriptionResponse response = service.createDraft(caller, ENCOUNTER, request);
+        PrescriptionResponse response = service.createDraft(caller, ENCOUNTER, request, null).body();
 
         assertThat(response.prescriptionId()).isEqualTo("DT-26-0087");
         assertThat(response.prescriptionCode()).isEqualTo("DT-26-0087");
@@ -383,7 +383,7 @@ class PrescriptionServiceImplWriteTest {
         when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087")))
                 .thenReturn(List.of(saved(draft, "CTDT-DT-26-0087-0001", amlodipine)));
 
-        PrescriptionResponse response = service.cancel(caller, "DT-26-0087");
+        PrescriptionResponse response = service.cancel(caller, "DT-26-0087").body();
 
         assertThat(draft.getStatus()).isEqualTo("CANCELLED");
         assertThat(draft.getUpdatedAt()).isEqualTo(NOW);
@@ -406,20 +406,18 @@ class PrescriptionServiceImplWriteTest {
     }
 
     @Test
-    @DisplayName("A locked prescription is never cancelled (RX_007), a cancelled one is not cancelled twice (RX_008)")
+    @DisplayName("A locked prescription is never cancelled (RX_007), and the refusal is recorded")
     void cancelRefusals() {
         Prescription draft = draft();
 
         draft.setStatus("LOCKED");
         assertCancelRefusedWith("RX_007");
-        draft.setStatus("CANCELLED");
-        assertCancelRefusedWith("RX_008");
 
-        assertThat(draft.getStatus()).isEqualTo("CANCELLED");
+        assertThat(draft.getStatus()).isEqualTo("LOCKED");
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
-        verify(audit, times(2)).recordRefusal(eq("usr_doctor"), eq("CANCEL"), eq("prescription"),
+        verify(audit).recordRefusal(eq("usr_doctor"), eq("CANCEL"), eq("prescription"),
                 eq("DT-26-0087"), diff.capture());
-        assertThat(diff.getValue()).contains("RX_008");
+        assertThat(diff.getValue()).contains("RX_007");
     }
 
     @Test
@@ -450,7 +448,7 @@ class PrescriptionServiceImplWriteTest {
                 .build();
         when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(check));
 
-        PrescriptionResponse locked = service.lock(caller, "DT-26-0087", null);
+        PrescriptionResponse locked = service.lock(caller, "DT-26-0087", null).body();
 
         assertThat(locked.status()).isEqualTo("LOCKED");
         assertThat(draft.getStatus()).isEqualTo("LOCKED");
@@ -474,7 +472,7 @@ class PrescriptionServiceImplWriteTest {
                 .build();
         when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(check));
 
-        PrescriptionResponse locked = service.lock(caller, "DT-26-0087", null);
+        PrescriptionResponse locked = service.lock(caller, "DT-26-0087", null).body();
 
         assertThat(locked.status()).isEqualTo("LOCKED");
     }
@@ -552,7 +550,7 @@ class PrescriptionServiceImplWriteTest {
         when(codeGenerator.next("DT")).thenReturn("DT-26-0088");
 
         PrescriptionResponse replacement = service.replace(caller, "DT-26-0087",
-                new ReplacePrescriptionRequest("Đổi sang thuốc phối hợp liều thấp"));
+                new ReplacePrescriptionRequest("Đổi sang thuốc phối hợp liều thấp"), null).body();
 
         assertThat(replacement.prescriptionId()).isEqualTo("DT-26-0088");
         assertThat(replacement.status()).isEqualTo("DRAFT");
@@ -567,7 +565,7 @@ class PrescriptionServiceImplWriteTest {
         Prescription parent = draft(); // status is DRAFT
 
         assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
-                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng")))
+                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng"), null))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_014"));
     }
@@ -581,7 +579,7 @@ class PrescriptionServiceImplWriteTest {
                 .thenReturn(true);
 
         assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
-                new ReplacePrescriptionRequest("Đổi thuốc lần 2")))
+                new ReplacePrescriptionRequest("Đổi thuốc lần 2"), null))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_015"));
         verify(audit).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("prescription"), eq("DT-26-0087"), anyString());
@@ -647,7 +645,7 @@ class PrescriptionServiceImplWriteTest {
         when(codeGenerator.next("KTAT")).thenReturn("KTAT-26-0002");
 
         PrescriptionResponse locked = service.lock(caller, "DT-26-0087",
-                new LockPrescriptionRequest("Bệnh nhân dung nạp tốt và được theo dõi sát"));
+                new LockPrescriptionRequest("Bệnh nhân dung nạp tốt và được theo dõi sát")).body();
 
         assertThat(locked.status()).isEqualTo("LOCKED");
         verify(safetyCheckRepository).saveAndFlush(any(MedicationSafetyCheck.class));
@@ -720,7 +718,7 @@ class PrescriptionServiceImplWriteTest {
         when(prescriptionRepository.saveAndFlush(any(Prescription.class)))
                 .thenThrow(uniqueViolationNamed(PrescriptionConstants.UNIQUE_DRAFT_PER_ENCOUNTER));
 
-        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, request(null, line(null, "TH-0001", 30))))
+        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, request(null, line(null, "TH-0001", 30)), null))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> {
                     assertThat(((AppException) ex).getCode()).isEqualTo("RX_006");
@@ -738,7 +736,7 @@ class PrescriptionServiceImplWriteTest {
                 .thenThrow(uniqueViolationInMessage(PrescriptionConstants.UNIQUE_PENDING_REPLACEMENT));
 
         assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
-                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng")))
+                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng"), null))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_015"));
         verify(audit).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("prescription"), eq("DT-26-0087"), anyString());
@@ -753,7 +751,7 @@ class PrescriptionServiceImplWriteTest {
                 .thenThrow(uniqueViolationNamed(PrescriptionConstants.UNIQUE_DRAFT_PER_ENCOUNTER));
 
         assertThatThrownBy(() -> service.replace(caller, "DT-26-0087",
-                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng")))
+                new ReplacePrescriptionRequest("Đổi thuốc vì không đáp ứng"), null))
                 .isInstanceOf(AppException.class)
                 .satisfies(ex -> assertThat(((AppException) ex).getCode()).isEqualTo("RX_006"));
     }
@@ -765,7 +763,7 @@ class PrescriptionServiceImplWriteTest {
                 "could not execute statement", new SQLException("null value in column \"doctor_id\""));
         when(prescriptionRepository.saveAndFlush(any(Prescription.class))).thenThrow(notNullViolation);
 
-        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, request(null, line(null, "TH-0001", 30))))
+        assertThatThrownBy(() -> service.createDraft(caller, ENCOUNTER, request(null, line(null, "TH-0001", 30)), null))
                 .isSameAs(notNullViolation);
         verify(audit, never()).recordRefusal(any(), any(), any(), any(), any());
     }

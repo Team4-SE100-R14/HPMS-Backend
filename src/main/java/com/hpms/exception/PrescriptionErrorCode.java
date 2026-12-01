@@ -35,7 +35,10 @@ public enum PrescriptionErrorCode implements BaseErrorCode {
      */
     SAFETY_CHECK_OUTDATED("RX_016",
             "Đơn thuốc vừa được chỉnh sửa trong lúc kiểm tra an toàn. Vui lòng chạy lại kiểm tra an toàn.",
-            HttpStatus.CONFLICT);
+            HttpStatus.CONFLICT),
+    IDEMPOTENCY_KEY_REUSED("RX_017",
+            "Khóa chống gửi trùng (Idempotency-Key) này đã được dùng cho một yêu cầu đơn thuốc khác.",
+            HttpStatus.UNPROCESSABLE_ENTITY);
 
     private final String code;
     private final String message;

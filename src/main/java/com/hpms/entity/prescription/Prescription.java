@@ -52,6 +52,14 @@ public class Prescription {
     @Column(name = "prescription_code", length = 50)
     private String prescriptionCode;
 
+    /** The client's key of the request that created this prescription; {@code null} when it sent none. */
+    @Column(name = "idempotency_key", length = 64, updatable = false)
+    private String idempotencyKey;
+
+    /** SHA-256 of that request, so that the same key with a different request is told apart from a retry. */
+    @Column(name = "request_fingerprint", length = 64, updatable = false)
+    private String requestFingerprint;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

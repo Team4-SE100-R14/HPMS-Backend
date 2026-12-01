@@ -26,14 +26,15 @@ public class CorsConfig {
             "http://127.0.0.1:5173"
     );
 
-    @Value("${cors.allowed-headers:Origin,Content-Type,Accept,Authorization,X-Requested-With,Last-Event-ID}")
+    @Value("${cors.allowed-headers:Origin,Content-Type,Accept,Authorization,X-Requested-With,Last-Event-ID,Idempotency-Key}")
     private List<String> allowedHeaders = List.of(
             "Origin",
             "Content-Type",
             "Accept",
             "Authorization",
             "X-Requested-With",
-            "Last-Event-ID"
+            "Last-Event-ID",
+            "Idempotency-Key"
     );
 
     @Value("${cors.allowed-methods:GET,POST,PUT,PATCH,DELETE,OPTIONS}")

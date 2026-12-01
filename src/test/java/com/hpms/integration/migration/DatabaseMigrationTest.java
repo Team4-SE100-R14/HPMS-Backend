@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 27;
+    private static final int MIGRATION_COUNT = 28;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {

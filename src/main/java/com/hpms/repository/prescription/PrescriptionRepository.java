@@ -31,6 +31,9 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, Stri
     /** The draft of an encounter: the database allows at most one at a time. */
     Optional<Prescription> findByEncounter_EncounterIdAndStatus(String encounterId, String status);
 
+    /** The prescription an earlier request with this key created on the encounter. */
+    Optional<Prescription> findByEncounter_EncounterIdAndIdempotencyKey(String encounterId, String idempotencyKey);
+
     /** Whether the parent prescription already has an active (non-cancelled) replacement. */
     boolean existsByParentPrescription_PrescriptionIdAndStatusNot(String parentPrescriptionId, String status);
 

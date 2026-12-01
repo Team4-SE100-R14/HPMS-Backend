@@ -1,6 +1,8 @@
 package com.hpms.controller.prescription;
 
+import com.hpms.common.Idempotent;
 import com.hpms.constant.ClinicalConstants;
+import com.hpms.controller.IdempotentResponses;
 import com.hpms.controller.NoStoreResponses;
 import com.hpms.dto.request.prescription.LockPrescriptionRequest;
 import com.hpms.dto.request.prescription.ReplacePrescriptionRequest;
@@ -14,6 +16,7 @@ import com.hpms.service.encounter.Caller;
 import com.hpms.service.prescription.PrescriptionSafetyService;
 import com.hpms.service.prescription.PrescriptionService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -57,14 +61,22 @@ public class PrescriptionController {
         return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đơn thuốc của lượt khám", workspace));
     }
 
-    /** The first save of the draft (UC-PRES-04.1.e): creates the prescription, numbers it {@code DT-YY-xxxx} and stores lines. */
+    /**
+     * The first save of the draft: creates the prescription, numbers it {@code DT-YY-xxxx} and stores its lines. With
+     * an {@code Idempotency-Key}, the same request sent again gets that draft back with 200 and
+     * {@code Idempotent-Replayed: true}.
+     */
     @PostMapping("/encounters/{encounterId}/prescriptions")
     public ResponseEntity<BaseResponse<PrescriptionResponse>> createDraft(
-            Caller caller, @PathVariable String encounterId, @Valid @RequestBody SavePrescriptionRequest request
+            Caller caller, @PathVariable String encounterId,
+            @RequestHeader(name = ClinicalConstants.IDEMPOTENCY_HEADER, required = false) String idempotencyKey,
+            @Valid @RequestBody SavePrescriptionRequest request
     ) {
-        PrescriptionResponse created = prescriptionService.createDraft(caller, encounterId, request);
-        return NoStoreResponses.of(ResponseEntity.status(201))
-                .body(BaseResponse.created("Đã lưu đơn thuốc nháp", created));
+        Idempotent<PrescriptionResponse> created =
+                prescriptionService.createDraft(caller, encounterId, request, idempotencyKey);
+        return IdempotentResponses.of(created.replayed(), HttpStatus.CREATED).body(created.replayed()
+                ? BaseResponse.ok("Đơn thuốc nháp đã được lưu trước đó", created.body())
+                : BaseResponse.created("Đã lưu đơn thuốc nháp", created.body()));
     }
 
     /** Saves the draft again (UC-PRES-04.1.e): its instructions and lines become what the request specifies. */
@@ -81,8 +93,9 @@ public class PrescriptionController {
     public ResponseEntity<BaseResponse<PrescriptionResponse>> cancel(
             Caller caller, @PathVariable String prescriptionId
     ) {
-        PrescriptionResponse cancelled = prescriptionService.cancel(caller, prescriptionId);
-        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok("Đã hủy đơn thuốc nháp", cancelled));
+        Idempotent<PrescriptionResponse> cancelled = prescriptionService.cancel(caller, prescriptionId);
+        return IdempotentResponses.of(cancelled.replayed(), HttpStatus.OK)
+                .body(BaseResponse.ok("Đã hủy đơn thuốc nháp", cancelled.body()));
     }
 
     /**
@@ -121,9 +134,9 @@ public class PrescriptionController {
             @PathVariable String prescriptionId,
             @Valid @RequestBody(required = false) LockPrescriptionRequest request
     ) {
-        PrescriptionResponse locked = prescriptionService.lock(caller, prescriptionId, request);
-        return NoStoreResponses.of(ResponseEntity.ok())
-                .body(BaseResponse.ok("Đã ký và khóa đơn thuốc chính thức", locked));
+        Idempotent<PrescriptionResponse> locked = prescriptionService.lock(caller, prescriptionId, request);
+        return IdempotentResponses.of(locked.replayed(), HttpStatus.OK)
+                .body(BaseResponse.ok("Đã ký và khóa đơn thuốc chính thức", locked.body()));
     }
 
     /**
@@ -134,10 +147,13 @@ public class PrescriptionController {
     public ResponseEntity<BaseResponse<PrescriptionResponse>> replace(
             Caller caller,
             @PathVariable String prescriptionId,
+            @RequestHeader(name = ClinicalConstants.IDEMPOTENCY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody ReplacePrescriptionRequest request
     ) {
-        PrescriptionResponse replacement = prescriptionService.replace(caller, prescriptionId, request);
-        return NoStoreResponses.of(ResponseEntity.status(201))
-                .body(BaseResponse.created("Đã tạo đơn thuốc thay thế", replacement));
+        Idempotent<PrescriptionResponse> replacement =
+                prescriptionService.replace(caller, prescriptionId, request, idempotencyKey);
+        return IdempotentResponses.of(replacement.replayed(), HttpStatus.CREATED).body(replacement.replayed()
+                ? BaseResponse.ok("Đơn thuốc thay thế đã được tạo trước đó", replacement.body())
+                : BaseResponse.created("Đã tạo đơn thuốc thay thế", replacement.body()));
     }
 }

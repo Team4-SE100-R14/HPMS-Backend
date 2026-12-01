@@ -1,5 +1,6 @@
 package com.hpms.controller.prescription;
 
+import com.hpms.common.Idempotent;
 import com.hpms.dto.request.prescription.SafetyCheckRequest;
 import com.hpms.dto.request.prescription.SavePrescriptionRequest;
 import com.hpms.dto.response.prescription.PrescriptionResponse;
@@ -23,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
 import java.util.Collections;
@@ -31,6 +33,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -169,7 +172,7 @@ class PrescriptionControllerTest {
     @Test
     @DisplayName("The first save: 201 Created with the draft, nothing cacheable")
     void create() throws Exception {
-        when(prescriptionService.createDraft(any(), eq(ENCOUNTER), any())).thenReturn(DRAFT);
+        when(prescriptionService.createDraft(any(), eq(ENCOUNTER), any(), any())).thenReturn(Idempotent.fresh(DRAFT));
 
         mockMvc.perform(post(CREATE_URL).with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
                         .content(BODY))
@@ -180,7 +183,7 @@ class PrescriptionControllerTest {
                 .andExpect(jsonPath("$.data.status").value("DRAFT"));
 
         ArgumentCaptor<SavePrescriptionRequest> requestCaptor = ArgumentCaptor.forClass(SavePrescriptionRequest.class);
-        verify(prescriptionService).createDraft(any(), eq(ENCOUNTER), requestCaptor.capture());
+        verify(prescriptionService).createDraft(any(), eq(ENCOUNTER), requestCaptor.capture(), isNull());
         assertThat(requestCaptor.getValue().doctorInstructions()).isEqualTo("Tái khám sau 1 tháng");
         assertThat(requestCaptor.getValue().lines()).hasSize(1);
     }
@@ -234,8 +237,9 @@ class PrescriptionControllerTest {
     @Test
     @DisplayName("Cancelling: 200 with the prescription as cancelled")
     void cancel() throws Exception {
-        when(prescriptionService.cancel(any(), eq("DT-26-0087"))).thenReturn(new PrescriptionResponse("DT-26-0087",
-                "DT-26-0087", "CANCELLED", DRAFT.prescribedAt(), DRAFT.doctor(), null, null, null, DRAFT.lines()));
+        when(prescriptionService.cancel(any(), eq("DT-26-0087"))).thenReturn(Idempotent.fresh(new PrescriptionResponse(
+                "DT-26-0087", "DT-26-0087", "CANCELLED", DRAFT.prescribedAt(), DRAFT.doctor(), null, null, null,
+                DRAFT.lines())));
 
         mockMvc.perform(post(UPDATE_URL + "/cancel").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isOk())
@@ -247,11 +251,11 @@ class PrescriptionControllerTest {
     @Test
     @DisplayName("What the service refuses comes back with its code and status: no line, locked, already there, unavailable")
     void writeRefusals() throws Exception {
-        when(prescriptionService.createDraft(any(), eq("PK-1"), any()))
+        when(prescriptionService.createDraft(any(), eq("PK-1"), any(), any()))
                 .thenThrow(new AppException(PrescriptionErrorCode.EMPTY_PRESCRIPTION));
-        when(prescriptionService.createDraft(any(), eq("PK-2"), any()))
+        when(prescriptionService.createDraft(any(), eq("PK-2"), any(), any()))
                 .thenThrow(new AppException(PrescriptionErrorCode.ENCOUNTER_ALREADY_HAS_PRESCRIPTION));
-        when(prescriptionService.createDraft(any(), eq("PK-3"), any()))
+        when(prescriptionService.createDraft(any(), eq("PK-3"), any(), any()))
                 .thenThrow(new AppException(PrescriptionErrorCode.MEDICATION_UNAVAILABLE));
         when(prescriptionService.saveDraft(any(), eq("DT-LOCKED"), any()))
                 .thenThrow(new AppException(PrescriptionErrorCode.PRESCRIPTION_LOCKED));
@@ -400,7 +404,7 @@ class PrescriptionControllerTest {
                 new PrescriptionResponse.Doctor("NV-26-0002", "BS. Trần"),
                 "Uống đều đặn", null, null, List.of()
         );
-        when(prescriptionService.lock(any(), eq("DT-26-0087"), any())).thenReturn(locked);
+        when(prescriptionService.lock(any(), eq("DT-26-0087"), any())).thenReturn(Idempotent.fresh(locked));
 
         mockMvc.perform(post(UPDATE_URL + "/lock")
                         .with(TestTokens.access(Role.DOCTOR))
@@ -420,7 +424,8 @@ class PrescriptionControllerTest {
                 new PrescriptionResponse.Doctor("NV-26-0002", "BS. Trần"),
                 "Uống đều đặn", "DT-26-0087", "Đổi sang thuốc thế hệ mới", List.of()
         );
-        when(prescriptionService.replace(any(), eq("DT-26-0087"), any())).thenReturn(replacement);
+        when(prescriptionService.replace(any(), eq("DT-26-0087"), any(), any()))
+                .thenReturn(Idempotent.fresh(replacement));
 
         mockMvc.perform(post(UPDATE_URL + "/replace")
                         .with(TestTokens.access(Role.DOCTOR))
@@ -431,6 +436,64 @@ class PrescriptionControllerTest {
                 .andExpect(jsonPath("$.data.prescriptionId").value("DT-26-0088"))
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
                 .andExpect(jsonPath("$.data.replacesPrescriptionId").value("DT-26-0087"));
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key is passed to the service on the first save and on a replacement")
+    void idempotencyKeyReachesTheService() throws Exception {
+        when(prescriptionService.createDraft(any(), eq(ENCOUNTER), any(), any())).thenReturn(Idempotent.fresh(DRAFT));
+        when(prescriptionService.replace(any(), eq("DT-26-0087"), any(), any())).thenReturn(Idempotent.fresh(DRAFT));
+
+        mockMvc.perform(post(CREATE_URL).with(TestTokens.access(Role.DOCTOR))
+                        .header("Idempotency-Key", "0f8b2c4e-9a1d-4c7e")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        mockMvc.perform(post(UPDATE_URL + "/replace").with(TestTokens.access(Role.DOCTOR))
+                        .header("Idempotency-Key", "7c1e5a90-3b2f-4d11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replacementReason\":\"Đổi sang thuốc thế hệ mới\"}"))
+                .andExpect(status().isCreated());
+
+        verify(prescriptionService).createDraft(any(), eq(ENCOUNTER), any(), eq("0f8b2c4e-9a1d-4c7e"));
+        verify(prescriptionService).replace(any(), eq("DT-26-0087"), any(), eq("7c1e5a90-3b2f-4d11"));
+    }
+
+    @Test
+    @DisplayName("A replayed request answers 200 with Idempotent-Replayed: true on all four operations, never cached")
+    void replayedRequestsAnswerOk() throws Exception {
+        when(prescriptionService.createDraft(any(), eq(ENCOUNTER), any(), any())).thenReturn(Idempotent.replay(DRAFT));
+        when(prescriptionService.replace(any(), eq("DT-26-0087"), any(), any())).thenReturn(Idempotent.replay(DRAFT));
+        when(prescriptionService.cancel(any(), eq("DT-26-0087"))).thenReturn(Idempotent.replay(DRAFT));
+        when(prescriptionService.lock(any(), eq("DT-26-0087"), any())).thenReturn(Idempotent.replay(DRAFT));
+
+        List<MockHttpServletRequestBuilder> retries = List.of(
+                post(CREATE_URL).contentType(MediaType.APPLICATION_JSON).content(BODY),
+                post(UPDATE_URL + "/replace").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replacementReason\":\"Đổi sang thuốc thế hệ mới\"}"),
+                post(UPDATE_URL + "/cancel"),
+                post(UPDATE_URL + "/lock"));
+        for (MockHttpServletRequestBuilder retry : retries) {
+            mockMvc.perform(retry.with(TestTokens.access(Role.DOCTOR)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Idempotent-Replayed", "true"))
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.status").value(200))
+                    .andExpect(jsonPath("$.data.prescriptionId").value(DRAFT.prescriptionId()));
+        }
+    }
+
+    @Test
+    @DisplayName("A key reused for another request is answered 422 RX_017")
+    void reusedKeyIsUnprocessable() throws Exception {
+        when(prescriptionService.createDraft(any(), eq(ENCOUNTER), any(), any()))
+                .thenThrow(new AppException(PrescriptionErrorCode.IDEMPOTENCY_KEY_REUSED));
+
+        mockMvc.perform(post(CREATE_URL).with(TestTokens.access(Role.DOCTOR))
+                        .header("Idempotency-Key", "0f8b2c4e-9a1d-4c7e")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.errorCode").value("RX_017"));
     }
 
     @Test

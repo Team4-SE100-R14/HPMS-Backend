@@ -1,5 +1,6 @@
 package com.hpms.service.prescription.impl;
 
+import com.hpms.common.Idempotent;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.constant.PiiConstants;
@@ -34,23 +35,28 @@ import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.prescription.PrescriptionService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
+import com.hpms.util.SecretTokenUtil;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -59,12 +65,21 @@ import java.util.stream.Collectors;
  *
  * <p>Every write locks the visit's row first (pessimistic lock) before locking the prescription row, ensuring
  * deterministic ordering across saves, cancellations and examination sign-offs.
+ *
+ * <p><b>Safe retries.</b> A request that already succeeded can be sent again without doing anything twice. Creating a
+ * draft and creating a replacement recognise a retry by the client's {@code Idempotency-Key}; cancelling and locking
+ * recognise it from the state of the prescription; saving a draft changes nothing when the draft already holds what is
+ * sent. A replay writes no audit entry and spends no code.
  */
 @Service
 public class PrescriptionServiceImpl implements PrescriptionService {
 
     private static final String CARD_PRESCRIPTION = "prescription";
     private static final int LINE_NUMBER_DIGITS = 4;
+    private static final Pattern IDEMPOTENCY_KEY_FORMAT = Pattern.compile(ClinicalConstants.IDEMPOTENCY_KEY_PATTERN);
+    /** Part of each request fingerprint, so that one key cannot stand for two different operations. */
+    private static final String FINGERPRINT_CREATE = "CREATE";
+    private static final String FINGERPRINT_REPLACE = "REPLACE";
 
     private final PrescriptionRepository prescriptionRepository;
     private final PrescriptionDetailRepository detailRepository;
@@ -156,13 +171,31 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     // ------------------------------------------------------------------
 
     @Override
-    public PrescriptionResponse createDraft(Caller caller, String encounterId, SavePrescriptionRequest request) {
+    public Idempotent<PrescriptionResponse> createDraft(Caller caller, String encounterId,
+                                                        SavePrescriptionRequest request, String idempotencyKey) {
+        requireValidKey(idempotencyKey);
         String staffId = staffIdOf(caller);
         List<PrescriptionLineRequest> lineRequests = requireLines(request);
+        String fingerprint = idempotencyKey == null ? null
+                : fingerprintOfCreation(request.doctorInstructions(), lineRequests);
+        // A retry is answered before anything is validated again: a medication withdrawn since the first request
+        // must not turn the retry of a draft that was saved into a refusal.
+        if (idempotencyKey != null) {
+            try {
+                Optional<Idempotent<PrescriptionResponse>> earlier = transaction.execute(status ->
+                        replayOfKeyedRequest(staffId, encounterId, idempotencyKey, fingerprint));
+                if (earlier.isPresent()) {
+                    return earlier.get();
+                }
+            } catch (AppException refusal) {
+                recordRefusal(caller, AuditConstants.ACTION_ADD, encounterId, refusal);
+                throw refusal;
+            }
+        }
         Map<String, Medication> medicationMap = loadActiveMedications(lineRequests);
         try {
-            return transaction.execute(status ->
-                    createDraftInTransaction(caller, encounterId, staffId, request, lineRequests, medicationMap));
+            return transaction.execute(status -> createDraftInTransaction(status, caller, encounterId, staffId,
+                    request, lineRequests, medicationMap, idempotencyKey, fingerprint));
         } catch (DataIntegrityViolationException violation) {
             // A concurrent request created the draft first; the unique index refused this one.
             AppException refusal = refusalForUniqueViolation(violation);
@@ -174,13 +207,24 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
     }
 
-    private PrescriptionResponse createDraftInTransaction(Caller caller, String encounterId, String staffId,
-                                                          SavePrescriptionRequest request,
-                                                          List<PrescriptionLineRequest> lineRequests,
-                                                          Map<String, Medication> medicationMap) {
+    private Idempotent<PrescriptionResponse> createDraftInTransaction(TransactionStatus status, Caller caller,
+                                                                      String encounterId, String staffId,
+                                                                      SavePrescriptionRequest request,
+                                                                      List<PrescriptionLineRequest> lineRequests,
+                                                                      Map<String, Medication> medicationMap,
+                                                                      String idempotencyKey, String fingerprint) {
         String generatedCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+
+        // The same request may have been running at the same time: the visit's row lock made this one wait for it,
+        // so look again. The code drawn above must not be spent on a replay, hence the rollback.
+        Optional<Idempotent<PrescriptionResponse>> earlier =
+                replayOfKeyedRequest(staffId, encounterId, idempotencyKey, fingerprint);
+        if (earlier.isPresent()) {
+            status.setRollbackOnly();
+            return earlier.get();
+        }
         requirePrescribingAllowed(staffId, encounter);
 
         if (prescriptionRepository.findByEncounter_EncounterIdAndStatus(encounterId,
@@ -197,6 +241,8 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 .prescribedDateTime(now)
                 .doctorInstructions(request.doctorInstructions())
                 .status(PrescriptionStatus.DRAFT.name())
+                .idempotencyKey(idempotencyKey)
+                .requestFingerprint(fingerprint)
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -213,7 +259,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .put("encounterId", encounterId)
                         .put("lineCount", String.valueOf(savedDetails.size()))
                         .build());
-        return PrescriptionMapper.toResponse(prescription, savedDetails);
+        return Idempotent.fresh(PrescriptionMapper.toResponse(prescription, savedDetails));
     }
 
     // ------------------------------------------------------------------
@@ -253,9 +299,17 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         int linesChanged = 0;
         Set<String> keptDetailIds = new HashSet<>();
         List<PrescriptionDetail> toInsert = new ArrayList<>();
+        List<PrescriptionDetail> unlistedLines = linesNotListedIn(lineRequests, existingDetails.values());
         for (PrescriptionLineRequest lineRequest : lineRequests) {
             Medication medication = medicationMap.get(lineRequest.medicationId());
             if (lineRequest.detailId() == null) {
+                // A line sent without an id that is already saved exactly as written is that saved line. This is what
+                // a retried save looks like: the client never learnt the ids the first one assigned.
+                Optional<PrescriptionDetail> alreadySaved = takeIdenticalLine(unlistedLines, lineRequest);
+                if (alreadySaved.isPresent()) {
+                    keptDetailIds.add(alreadySaved.get().getDetailId());
+                    continue;
+                }
                 toInsert.add(buildLine(prescription, nextNumber++, lineRequest, medication));
                 linesAdded++;
                 continue;
@@ -302,7 +356,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     // ------------------------------------------------------------------
 
     @Override
-    public PrescriptionResponse cancel(Caller caller, String prescriptionId) {
+    public Idempotent<PrescriptionResponse> cancel(Caller caller, String prescriptionId) {
         String staffId = staffIdOf(caller);
         try {
             return transaction.execute(status -> cancelInTransaction(caller, prescriptionId, staffId));
@@ -312,10 +366,14 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
     }
 
-    private PrescriptionResponse cancelInTransaction(Caller caller, String prescriptionId, String staffId) {
+    private Idempotent<PrescriptionResponse> cancelInTransaction(Caller caller, String prescriptionId,
+                                                                 String staffId) {
         Prescription prescription = lockPrescriptionAndItsVisit(prescriptionId);
         ClinicalEncounter encounter = prescription.getEncounter();
         requireDoctorOf(staffId, encounter);
+        if (PrescriptionStatus.from(prescription.getStatus()).isCancelled()) {
+            return Idempotent.replay(responseWithLines(prescription));
+        }
         requireDraft(prescription);
 
         prescription.setStatus(PrescriptionStatus.CANCELLED.name());
@@ -327,12 +385,12 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .put("encounterId", encounter.getEncounterId())
                         .change("status", PrescriptionStatus.DRAFT.name(), PrescriptionStatus.CANCELLED.name())
                         .build());
-        return PrescriptionMapper.toResponse(prescription,
-                detailRepository.findByPrescriptionIds(List.of(prescriptionId)));
+        return Idempotent.fresh(responseWithLines(prescription));
     }
 
     @Override
-    public PrescriptionResponse lock(Caller caller, String prescriptionId, LockPrescriptionRequest request) {
+    public Idempotent<PrescriptionResponse> lock(Caller caller, String prescriptionId,
+                                                 LockPrescriptionRequest request) {
         String staffId = staffIdOf(caller);
         try {
             return transaction.execute(status -> lockInTransaction(caller, prescriptionId, staffId, request));
@@ -342,11 +400,16 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
     }
 
-    private PrescriptionResponse lockInTransaction(Caller caller, String prescriptionId, String staffId,
-                                                   LockPrescriptionRequest request) {
+    private Idempotent<PrescriptionResponse> lockInTransaction(Caller caller, String prescriptionId, String staffId,
+                                                               LockPrescriptionRequest request) {
         Prescription prescription = lockPrescriptionAndItsVisit(prescriptionId);
         ClinicalEncounter encounter = prescription.getEncounter();
         requireDoctorOf(staffId, encounter);
+        // Checked before the state of the visit: a retry must still succeed after the visit moved on.
+        if (PrescriptionStatus.from(prescription.getStatus()).isLocked()
+                && isAlreadyLockedAsRequested(prescriptionId, request)) {
+            return Idempotent.replay(responseWithLines(prescription));
+        }
         requireDraft(prescription);
         requirePrescribingAllowed(staffId, encounter);
 
@@ -425,14 +488,17 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .put("safetyCheckId", recordedCheckId)
                         .build());
 
-        return PrescriptionMapper.toResponse(prescription, lines);
+        return Idempotent.fresh(PrescriptionMapper.toResponse(prescription, lines));
     }
 
     @Override
-    public PrescriptionResponse replace(Caller caller, String prescriptionId, ReplacePrescriptionRequest request) {
+    public Idempotent<PrescriptionResponse> replace(Caller caller, String prescriptionId,
+                                                    ReplacePrescriptionRequest request, String idempotencyKey) {
+        requireValidKey(idempotencyKey);
         String staffId = staffIdOf(caller);
         try {
-            return transaction.execute(status -> replaceInTransaction(caller, prescriptionId, staffId, request));
+            return transaction.execute(status ->
+                    replaceInTransaction(status, caller, prescriptionId, staffId, request, idempotencyKey));
         } catch (DataIntegrityViolationException violation) {
             // A concurrent request created a replacement or a draft first; the unique index refused this one.
             AppException refusal = refusalForUniqueViolation(violation);
@@ -444,12 +510,24 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         }
     }
 
-    private PrescriptionResponse replaceInTransaction(Caller caller, String prescriptionId, String staffId,
-                                                      ReplacePrescriptionRequest request) {
+    private Idempotent<PrescriptionResponse> replaceInTransaction(TransactionStatus status, Caller caller,
+                                                                  String prescriptionId, String staffId,
+                                                                  ReplacePrescriptionRequest request,
+                                                                  String idempotencyKey) {
         String newPrescriptionCode = codeGenerator.next(PrescriptionConstants.PRESCRIPTION_CODE_PREFIX);
         Prescription parent = lockPrescriptionAndItsVisit(prescriptionId);
         ClinicalEncounter encounter = parent.getEncounter();
         requireDoctorOf(staffId, encounter);
+
+        String fingerprint = idempotencyKey == null ? null
+                : fingerprintOf(FINGERPRINT_REPLACE, prescriptionId, request.replacementReason().trim());
+        Optional<Idempotent<PrescriptionResponse>> earlier =
+                replayOfKeyedRequest(staffId, encounter.getEncounterId(), idempotencyKey, fingerprint);
+        if (earlier.isPresent()) {
+            // the code drawn above must not be spent on a request that creates nothing
+            status.setRollbackOnly();
+            return earlier.get();
+        }
         requirePrescribingAllowed(staffId, encounter);
 
         PrescriptionStatus parentStatus = PrescriptionStatus.from(parent.getStatus());
@@ -480,6 +558,8 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 .status(PrescriptionStatus.DRAFT.name())
                 .parentPrescription(parent)
                 .replacementReason(request.replacementReason().trim())
+                .idempotencyKey(idempotencyKey)
+                .requestFingerprint(fingerprint)
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -511,7 +591,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                         .change("status", null, PrescriptionStatus.DRAFT.name())
                         .build());
 
-        return PrescriptionMapper.toResponse(replacement, copiedLines);
+        return Idempotent.fresh(PrescriptionMapper.toResponse(replacement, copiedLines));
     }
 
     // ------------------------------------------------------------------
@@ -558,6 +638,113 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------
+    // Safe retries
+    // ------------------------------------------------------------------
+
+    /** The key is optional; one that is sent must have the shape every idempotent operation of the system accepts. */
+    private static void requireValidKey(String idempotencyKey) {
+        if (idempotencyKey != null && !IDEMPOTENCY_KEY_FORMAT.matcher(idempotencyKey).matches()) {
+            throw new AppException(ClinicalErrorCode.IDEMPOTENCY_KEY_INVALID);
+        }
+    }
+
+    /**
+     * The prescription an earlier request with this key created on the visit, as a replay; empty when there is no key
+     * or it was not used yet. Only the doctor of the visit is answered, and a key already used for a different request
+     * is refused. Must run inside a transaction.
+     */
+    private Optional<Idempotent<PrescriptionResponse>> replayOfKeyedRequest(String staffId, String encounterId,
+                                                                            String idempotencyKey,
+                                                                            String fingerprint) {
+        if (idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return prescriptionRepository.findByEncounter_EncounterIdAndIdempotencyKey(encounterId, idempotencyKey)
+                .map(earlier -> {
+                    requireDoctorOf(staffId, earlier.getEncounter());
+                    if (!fingerprint.equals(earlier.getRequestFingerprint())) {
+                        throw new AppException(PrescriptionErrorCode.IDEMPOTENCY_KEY_REUSED);
+                    }
+                    return Idempotent.replay(responseWithLines(earlier));
+                });
+    }
+
+    /**
+     * Whether locking again asks for what already happened. Without a justification it always does. A justification
+     * only matters when the closing safety check warned: then it must be the one recorded, because a different one
+     * would be a new change to a prescription that is final.
+     */
+    private boolean isAlreadyLockedAsRequested(String prescriptionId, LockPrescriptionRequest request) {
+        String requestJustification = request != null ? request.clinicalJustification() : null;
+        if (requestJustification == null) {
+            return true;
+        }
+        return safetyCheckRepository.findLatestByPrescriptionId(prescriptionId)
+                .map(closingCheck -> !SafetyDecision.from(closingCheck.getSystemDecision()).isWarning()
+                        || (closingCheck.getClinicalJustification() != null
+                        && requestJustification.equals(closingCheck.getClinicalJustification().strip())))
+                .orElse(false);
+    }
+
+    private static String fingerprintOfCreation(String doctorInstructions, List<PrescriptionLineRequest> lines) {
+        List<Object> parts = new ArrayList<>();
+        parts.add(FINGERPRINT_CREATE);
+        parts.add(doctorInstructions);
+        for (PrescriptionLineRequest line : lines) {
+            Collections.addAll(parts, line.medicationId(), line.quantity(), line.dosageInstructions(),
+                    line.administrationRoute(), line.usageFrequency(), line.durationDays());
+        }
+        return fingerprintOf(parts.toArray());
+    }
+
+    /** SHA-256 of the parts. Each is written with its length, so that no two lists of parts read the same. */
+    private static String fingerprintOf(Object... parts) {
+        StringBuilder content = new StringBuilder();
+        for (Object part : parts) {
+            if (part == null) {
+                content.append('-');
+            } else {
+                String text = part.toString();
+                content.append(text.length()).append(':').append(text);
+            }
+        }
+        return SecretTokenUtil.sha256Hex(content.toString());
+    }
+
+    /** The saved lines the request does not name by id: this save removes them unless it sends one of them again. */
+    private static List<PrescriptionDetail> linesNotListedIn(List<PrescriptionLineRequest> lineRequests,
+                                                             Collection<PrescriptionDetail> savedLines) {
+        Set<String> listedIds = lineRequests.stream().map(PrescriptionLineRequest::detailId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        return savedLines.stream().filter(line -> !listedIds.contains(line.getDetailId()))
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /** Removes and returns the first candidate that holds exactly what the request line says. */
+    private static Optional<PrescriptionDetail> takeIdenticalLine(List<PrescriptionDetail> candidates,
+                                                                  PrescriptionLineRequest lineRequest) {
+        Optional<PrescriptionDetail> identical = candidates.stream()
+                .filter(candidate -> holdsSameContent(candidate, lineRequest))
+                .findFirst();
+        identical.ifPresent(candidates::remove);
+        return identical;
+    }
+
+    private static boolean holdsSameContent(PrescriptionDetail saved, PrescriptionLineRequest line) {
+        return Objects.equals(saved.getMedication().getMedicationId(), line.medicationId())
+                && Objects.equals(saved.getQuantity(), line.quantity())
+                && Objects.equals(saved.getDosageInstructions(), line.dosageInstructions())
+                && Objects.equals(saved.getAdministrationRoute(), line.administrationRoute())
+                && Objects.equals(saved.getUsageFrequency(), line.usageFrequency())
+                && Objects.equals(saved.getDurationDays(), line.durationDays());
+    }
+
+    private PrescriptionResponse responseWithLines(Prescription prescription) {
+        return PrescriptionMapper.toResponse(prescription,
+                detailRepository.findByPrescriptionIds(List.of(prescription.getPrescriptionId())));
     }
 
     private void requireDoctorOf(String staffId, ClinicalEncounter encounter) {

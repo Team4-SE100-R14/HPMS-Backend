@@ -21,6 +21,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -29,14 +31,20 @@ import tools.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -287,6 +295,118 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                 "Theo dõi sát phản ứng da");
         assertThat(jdbc.update("UPDATE prescription SET status = 'LOCKED' WHERE prescription_id = ?", prescriptionId))
                 .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Retried requests change nothing: same draft, same lines, replayed lock, replacement and cancel")
+    void retriedRequestsAreSafe() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor);
+        medication("TH-PARA", "Paracetamol 500mg", "Paracetamol");
+        String createUrl = "/api/v1/encounters/" + encounterId + "/prescriptions";
+        String createKey = UUID.randomUUID().toString();
+
+        // First save, then the same request again: one prescription, answered 200 as a replay
+        String prescriptionId = dataOf(send(doctor, post(createUrl), createKey, draftBody(10))
+                .andExpect(status().isCreated())).path("prescriptionId").asString();
+        send(doctor, post(createUrl), createKey, draftBody(10))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.prescriptionId").value(prescriptionId));
+        send(doctor, post(createUrl), createKey, draftBody(20))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.errorCode").value("RX_017"));
+        assertThat(count("SELECT count(*) FROM prescription WHERE encounter_id = ?", encounterId)).isEqualTo(1);
+
+        // A save that adds a line, sent twice: the second keeps the line and leaves the safety check fresh
+        String url = "/api/v1/prescriptions/" + prescriptionId;
+        String firstLineId = jdbc.queryForObject(
+                "SELECT detail_id FROM prescription_detail WHERE prescription_id = ?", String.class, prescriptionId);
+        String twoLines = "{\"lines\":[" + lineJson(firstLineId, 10) + "," + lineJson(null, 5) + "]}";
+        JsonNode firstSave = dataOf(send(doctor, put(url), null, twoLines).andExpect(status().isOk()));
+        send(doctor, post(url + "/safety-check"), null, "{}").andExpect(status().isOk());
+        JsonNode retriedSave = dataOf(send(doctor, put(url), null, twoLines).andExpect(status().isOk()));
+        assertThat(retriedSave.path("lines")).isEqualTo(firstSave.path("lines"));
+        mockMvc.perform(get(url + "/safety-check").header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(jsonPath("$.data.stale").value(false));
+
+        // Lock twice
+        send(doctor, post(url + "/lock"), null, "{}")
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        send(doctor, post(url + "/lock"), null, "{}")
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.data.status").value("LOCKED"));
+
+        // Replace twice with one key, then cancel the replacement twice
+        String replaceKey = UUID.randomUUID().toString();
+        String reason = "{\"replacementReason\":\"Đổi thuốc theo diễn tiến\"}";
+        String replacementId = dataOf(send(doctor, post(url + "/replace"), replaceKey, reason)
+                .andExpect(status().isCreated())).path("prescriptionId").asString();
+        send(doctor, post(url + "/replace"), replaceKey, reason)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.prescriptionId").value(replacementId));
+        String cancelUrl = "/api/v1/prescriptions/" + replacementId + "/cancel";
+        send(doctor, post(cancelUrl), null, "{}").andExpect(status().isOk());
+        send(doctor, post(cancelUrl), null, "{}")
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+
+        assertThat(count("SELECT count(*) FROM prescription WHERE encounter_id = ?", encounterId)).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM system_audit_log WHERE target_id = ? AND action_type = 'LOCK' "
+                + "AND outcome = 'SUCCESS'", prescriptionId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Identical first saves sent at the same time create one prescription and answer both with it")
+    void concurrentIdenticalFirstSavesCreateOnePrescription() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor);
+        medication("TH-PARA", "Paracetamol 500mg", "Paracetamol");
+        String createUrl = "/api/v1/encounters/" + encounterId + "/prescriptions";
+        String createKey = UUID.randomUUID().toString();
+        Callable<Integer> firstSave = () -> send(doctor, post(createUrl), createKey, draftBody(10))
+                .andReturn().getResponse().getStatus();
+
+        List<Integer> statuses = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            for (Future<Integer> answer : executor.invokeAll(List.of(firstSave, firstSave))) {
+                statuses.add(answer.get());
+            }
+        }
+
+        assertThat(statuses).containsExactlyInAnyOrder(201, 200);
+        assertThat(count("SELECT count(*) FROM prescription WHERE encounter_id = ?", encounterId)).isEqualTo(1);
+    }
+
+    private ResultActions send(Doctor doctor, MockHttpServletRequestBuilder request, String idempotencyKey,
+                               String body) throws Exception {
+        request.header("Authorization", "Bearer " + doctor.token())
+                .contentType(MediaType.APPLICATION_JSON).content(body);
+        if (idempotencyKey != null) {
+            request.header("Idempotency-Key", idempotencyKey);
+        }
+        return mockMvc.perform(request);
+    }
+
+    private JsonNode dataOf(ResultActions answer) throws Exception {
+        return objectMapper.readTree(answer.andReturn().getResponse().getContentAsString()).path("data");
+    }
+
+    private int count(String sql, Object argument) {
+        return jdbc.queryForObject(sql, Integer.class, argument);
+    }
+
+    private static String draftBody(int quantity) {
+        return "{\"lines\":[" + lineJson(null, quantity) + "]}";
+    }
+
+    private static String lineJson(String detailId, int quantity) {
+        String id = detailId == null ? "" : "\"detailId\":\"" + detailId + "\",";
+        return "{" + id + "\"medicationId\":\"TH-PARA\",\"quantity\":" + quantity
+                + ",\"dosageInstructions\":\"1 viên/lần\",\"administrationRoute\":\"Đường uống\","
+                + "\"usageFrequency\":\"Sáng tối\",\"durationDays\":5}";
     }
 
     private String createParacetamolDraft(String encounterId, Doctor doctor) throws Exception {
