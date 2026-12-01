@@ -26,6 +26,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -252,6 +254,74 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.draft.prescriptionId").value(replacementId))
                 .andExpect(jsonPath("$.data.effective.prescriptionId").value(prescriptionId));
+    }
+
+    @Test
+    @DisplayName("Database lock rule: only a fresh latest check that is not BLOCK, and justified when WARNING, allows it")
+    void lockTriggerFollowsTheLatestSafetyCheck() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor);
+        medication("TH-PARA", "Paracetamol 500mg", "Paracetamol");
+        String prescriptionId = createParacetamolDraft(encounterId, doctor);
+        String doctorId = doctor.staff().getStaffId();
+        Instant draftSavedAt = jdbc.queryForObject(
+                "SELECT updated_at FROM prescription WHERE prescription_id = ?", Timestamp.class, prescriptionId)
+                .toInstant();
+
+        // A check older than the latest draft edit does not count.
+        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0001", draftSavedAt.minusSeconds(5), "ALLOW", null);
+        assertDirectLockRefused(prescriptionId);
+
+        // An ALLOW recorded after the edit is overridden by a newer BLOCK: only the latest check counts.
+        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0002", draftSavedAt.plusSeconds(1), "ALLOW", null);
+        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0003", draftSavedAt.plusSeconds(2), "BLOCK", null);
+        assertDirectLockRefused(prescriptionId);
+
+        // A WARNING needs a justification of at least 5 characters once trimmed.
+        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0004", draftSavedAt.plusSeconds(3), "WARNING", null);
+        assertDirectLockRefused(prescriptionId);
+        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0005", draftSavedAt.plusSeconds(4), "WARNING", "   ab   ");
+        assertDirectLockRefused(prescriptionId);
+
+        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0006", draftSavedAt.plusSeconds(5), "WARNING",
+                "Theo dõi sát phản ứng da");
+        assertThat(jdbc.update("UPDATE prescription SET status = 'LOCKED' WHERE prescription_id = ?", prescriptionId))
+                .isEqualTo(1);
+    }
+
+    private String createParacetamolDraft(String encounterId, Doctor doctor) throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/prescriptions")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "lines": [{
+                                    "medicationId": "TH-PARA",
+                                    "quantity": 10,
+                                    "dosageInstructions": "1 viên/lần",
+                                    "administrationRoute": "Đường uống",
+                                    "usageFrequency": "Sáng tối",
+                                    "durationDays": 5
+                                  }]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(created.getResponse().getContentAsString())
+                .path("data").path("prescriptionId").asString();
+    }
+
+    private void insertSafetyCheck(String prescriptionId, String doctorId, String checkId, Instant evaluatedAt,
+                                   String decision, String justification) {
+        jdbc.update("INSERT INTO medication_safety_check (check_id, prescription_id, doctor_id, evaluation_date_time, "
+                        + "system_decision, clinical_justification) VALUES (?, ?, ?, ?, ?, ?)",
+                checkId, prescriptionId, doctorId, Timestamp.from(evaluatedAt), decision, justification);
+    }
+
+    private void assertDirectLockRefused(String prescriptionId) {
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE prescription SET status = 'LOCKED' WHERE prescription_id = ?", prescriptionId))
+                .isInstanceOf(DataAccessException.class);
     }
 
     private void medication(String id, String name, String activeIngredient) {
