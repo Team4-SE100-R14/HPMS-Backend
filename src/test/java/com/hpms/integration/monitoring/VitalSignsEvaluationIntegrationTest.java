@@ -4,6 +4,8 @@ import java.util.Objects;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
 import com.hpms.integration.AbstractIntegrationTest;
+import com.hpms.repository.monitoring.MedicalAlertParameterRepository;
+import com.hpms.repository.monitoring.VitalParameterResultRepository;
 import com.hpms.service.monitoring.EvaluationOutcome;
 import com.hpms.service.monitoring.EvaluationOutcome.Disposition;
 import com.hpms.service.monitoring.MonitoringConfigProvider;
@@ -47,6 +49,8 @@ class VitalSignsEvaluationIntegrationTest extends AbstractIntegrationTest {
     @Autowired private StringRedisTemplate redis;
     @Autowired private MonitoringConfigProvider config;
     @Autowired private VitalSignsEvaluator evaluator;
+    @Autowired private MedicalAlertParameterRepository alertParameters;
+    @Autowired private VitalParameterResultRepository results;
 
     private InpatientFixture fixture;
     private String token;
@@ -339,6 +343,19 @@ class VitalSignsEvaluationIntegrationTest extends AbstractIntegrationTest {
         // so the next live Red alerts normally
         chart(15, Map.of("spo2", 90));
         assertThat(alerts(patient)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Without Redis a back-filled normal sheet should not count as a return to normal after the last alert")
+    void backfilledNormalDoesNotLiftTheFallbackCooldown() throws Exception {
+        chart(10, Map.of("spo2", 90));
+        Instant lastAlert = alertParameters.lastAlertedSince(patient.inpatientId(), "SPO2", List.of("RED"), base);
+        assertThat(lastAlert).isNotNull();
+
+        // measured before the Red sheet, entered afterwards: evaluated now, but it is old news
+        chart(5, Map.of());
+
+        assertThat(results.existsLiveResultAfter(patient.inpatientId(), "SPO2", "NORMAL", lastAlert)).isFalse();
     }
 
     @Test

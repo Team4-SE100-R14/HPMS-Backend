@@ -8,8 +8,15 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -67,6 +74,37 @@ class AlertStreamHubTest {
         alertStreamHub.closeInvalid(NOW);
 
         assertThat(alertStreamHub.openStreams()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A live alert should wait while the replay of a connecting stream is running, so it cannot overtake it")
+    void liveAlertWaitsForTheReplay() throws Exception {
+        CountDownLatch replayStarted = new CountDownLatch(1);
+        CountDownLatch finishReplay = new CountDownLatch(1);
+        when(buffer.replay(anyCollection(), anyLong(), any())).thenAnswer(call -> {
+            replayStarted.countDown();
+            finishReplay.await(5, TimeUnit.SECONDS);
+            return new AlertReplayBuffer.Replay(List.of(), true);
+        });
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> connecting = threads.submit(() -> alertStreamHub.subscribe(
+                    "usr_1", "ses_1", List.of("DEP_A"), NOW.plus(Duration.ofMinutes(15)), 8L));
+            assertThat(replayStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // alert #10 is broadcast while the replay of alerts after #8 (for example #9) is still being sent
+            Future<?> broadcasting = threads.submit(() -> alertStreamHub.broadcast("DEP_A", 10L, "CLINICAL_ALERT", "{}"));
+
+            // it must not get past the connection's lock; otherwise #10 would go out first and #9 be skipped
+            assertThatThrownBy(() -> broadcasting.get(300, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(TimeoutException.class);
+            finishReplay.countDown();
+            connecting.get(5, TimeUnit.SECONDS);
+            broadcasting.get(5, TimeUnit.SECONDS);
+        } finally {
+            finishReplay.countDown();
+            threads.shutdownNow();
+        }
     }
 
     @Test

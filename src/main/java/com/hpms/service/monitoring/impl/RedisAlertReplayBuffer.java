@@ -6,12 +6,15 @@ import com.hpms.repository.monitoring.MedicalAlertRepository;
 import com.hpms.service.monitoring.AlertReplayBuffer;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -33,6 +36,16 @@ public class RedisAlertReplayBuffer implements AlertReplayBuffer {
     // A client that comes back with Last-Event-ID = 5 asks for the scores above 5. If that id is below the trimmed
     // value, some events may be missing, and the caller tells the client to read the unacknowledged alerts instead.
     private static final char SEPARATOR = '|';
+
+    /** Raises the "highest id that left the buffer" mark of a ward, never lowers it (KEYS[1] mark, ARGV[1] id, ARGV[2] ttl ms). */
+    private static final RedisScript<Long> RAISE_TRIMMED = new DefaultRedisScript<>("""
+            local current = redis.call('GET', KEYS[1])
+            if not current or tonumber(current) < tonumber(ARGV[1]) then
+                redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+                return 1
+            end
+            return 0
+            """, Long.class);
 
     private final StringRedisTemplate redis;
     private final MedicalAlertRepository alertRepository;
@@ -117,17 +130,20 @@ public class RedisAlertReplayBuffer implements AlertReplayBuffer {
 
     private void trimByAge(String ward, String key, Instant now) {
         long cutoff = now.minus(MonitoringConstants.REPLAY_MAX_AGE).toEpochMilli();
-        for (int guard = 0; guard < MonitoringConstants.REPLAY_MAX_EVENTS + 1; guard++) {
-            Set<TypedTuple<String>> first = redis.opsForZSet().rangeWithScores(key, 0, 0);
-            if (first == null || first.isEmpty()) {
-                return;
-            }
-            TypedTuple<String> oldest = first.iterator().next();
-            if (oldest.getValue() == null || epochMillisOf(oldest.getValue()) >= cutoff) {
-                return;
-            }
-            drop(ward, key, first);
+        // One read of the oldest events (a buffer holds at most REPLAY_MAX_EVENTS + 1 here), then one removal:
+        // the events are in id order, which is also time order, so the expired ones are a prefix.
+        Set<TypedTuple<String>> oldest = redis.opsForZSet().rangeWithScores(key, 0, MonitoringConstants.REPLAY_MAX_EVENTS);
+        if (oldest == null || oldest.isEmpty()) {
+            return;
         }
+        Set<TypedTuple<String>> expired = new LinkedHashSet<>();
+        for (TypedTuple<String> tuple : oldest) {
+            if (tuple.getValue() == null || epochMillisOf(tuple.getValue()) >= cutoff) {
+                break;
+            }
+            expired.add(tuple);
+        }
+        drop(ward, key, expired);
     }
 
     private void drop(String ward, String key, Set<TypedTuple<String>> tuples) {
@@ -136,16 +152,14 @@ public class RedisAlertReplayBuffer implements AlertReplayBuffer {
         }
         double highest = 0;
         for (TypedTuple<String> tuple : tuples) {
-            redis.opsForZSet().remove(key, tuple.getValue());
             if (tuple.getScore() != null) {
                 highest = Math.max(highest, tuple.getScore());
             }
         }
-        String trimmedKey = RedisKeys.ALERT_BUFFER_TRIMMED + ward;
-        String current = redis.opsForValue().get(trimmedKey);
-        if (current == null || Long.parseLong(current) < (long) highest) {
-            redis.opsForValue().set(trimmedKey, String.valueOf((long) highest), MonitoringConstants.BUFFER_IDLE_TTL);
-        }
+        redis.opsForZSet().remove(key, tuples.stream().map(TypedTuple::getValue).toArray());
+        // the watermark only ever goes up, even when two appends trim the same ward at once
+        redis.execute(RAISE_TRIMMED, List.of(RedisKeys.ALERT_BUFFER_TRIMMED + ward), String.valueOf((long) highest),
+                String.valueOf(MonitoringConstants.BUFFER_IDLE_TTL.toMillis()));
     }
 
     private static long epochMillisOf(String member) {

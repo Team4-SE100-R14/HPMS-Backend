@@ -32,12 +32,22 @@ public interface InpatientRecordRepository extends JpaRepository<InpatientRecord
     Optional<InpatientRecord> findByIdForShare(@Param("inpatientId") String inpatientId);
 
     /**
-     * Admitted patients of the wards, that is of the departments of their bed, or of the admitting department while
-     * they have no bed: the worklist a nurse picks a patient from.
+     * Loads the record and takes its row {@code FOR UPDATE}: the evaluations of one patient's sheets run one after
+     * the other, so an older sheet cannot set a cooldown after a newer sheet's normal reading has cleared it.
      */
-    @Query("select r from InpatientRecord r left join r.currentBed b "
-            + "where r.status = :status and coalesce(b.department.departmentCode, r.admittingDepartment.departmentCode) "
-            + "in :departmentCodes "
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InpatientRecord r where r.inpatientId = :inpatientId")
+    Optional<InpatientRecord> findByIdForUpdate(@Param("inpatientId") String inpatientId);
+
+    /**
+     * Admitted patients of the wards, that is of the departments of their bed, or of the admitting department while
+     * they have no bed: the worklist a nurse picks a patient from. Everything the list shows is fetched in this one
+     * query (patient, bed, departments), so listing N patients is not N times four more queries.
+     */
+    @Query("select r from InpatientRecord r join fetch r.healthRecord h join fetch h.patient "
+            + "left join fetch r.currentBed b left join fetch b.department bd "
+            + "left join fetch r.admittingDepartment ad "
+            + "where r.status = :status and coalesce(bd.departmentCode, ad.departmentCode) in :departmentCodes "
             + "order by b.roomNumber, b.bedId, r.inpatientId")
     List<InpatientRecord> findByStatusInDepartments(@Param("status") String status,
                                                     @Param("departmentCodes") Collection<String> departmentCodes);

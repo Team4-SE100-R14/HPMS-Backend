@@ -429,7 +429,8 @@ class VitalSignVoidIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("A normal result of a voided sheet should not count as a return to normal in the fallback")
     void voidedNormalResultDoesNotCount() throws Exception {
-        Instant before = Instant.now().minus(Duration.ofMinutes(1));
+        // the cooldown fallback looks at the time of measurement, which for these sheets is counted from the base time
+        Instant before = base.minus(Duration.ofMinutes(1));
         String normal = chart(Map.of());
         assertThat(results.existsLiveResultAfter(patient.inpatientId(), "SPO2", "NORMAL", before)).isTrue();
 

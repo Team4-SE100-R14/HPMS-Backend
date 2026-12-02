@@ -63,12 +63,23 @@ public class CachedMonitoringConfigProvider implements MonitoringConfigProvider 
 
     private Snapshot current() {
         Snapshot held = snapshot;
-        if (held == null || held.loadedAt().plusSeconds(MonitoringConstants.CONFIG_REFRESH_SECONDS)
-                .isBefore(clock.instant())) {
-            held = load();
-            snapshot = held;
+        if (isStale(held)) {
+            // Double-checked: when the snapshot expires, one thread reloads it and the others wait for that result
+            // instead of all querying the database at the same moment.
+            synchronized (this) {
+                held = snapshot;
+                if (isStale(held)) {
+                    held = load();
+                    snapshot = held;
+                }
+            }
         }
         return held;
+    }
+
+    private boolean isStale(Snapshot held) {
+        return held == null || held.loadedAt().plusSeconds(MonitoringConstants.CONFIG_REFRESH_SECONDS)
+                .isBefore(clock.instant());
     }
 
     private Snapshot load() {

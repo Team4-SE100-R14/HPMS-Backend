@@ -15,11 +15,12 @@ public interface VitalParameterResultRepository extends JpaRepository<VitalParam
     List<VitalParameterResult> findByVitalsRecordVitalsId(String vitalsId);
 
     /**
-     * Whether the parameter was back to normal in a sheet evaluated after {@code since} (cooldown fallback). A voided
-     * sheet proves nothing, so its results do not count.
+     * Whether the parameter was back to normal in a sheet measured after {@code since} (cooldown fallback). The time
+     * of measurement counts, not the time of evaluation: an old sheet entered late (a back-fill) is evaluated now but
+     * says nothing about the patient now. A voided sheet proves nothing either, so its results do not count.
      */
     @Query("select count(r) > 0 from VitalParameterResult r where r.inpatientId = :inpatientId "
-            + "and r.parameterName = :parameter and r.thresholdLevel = :level and r.evaluatedAt > :since "
+            + "and r.parameterName = :parameter and r.thresholdLevel = :level and r.measuredAt > :since "
             + "and r.vitalsRecord.voidedAt is null")
     boolean existsLiveResultAfter(@Param("inpatientId") String inpatientId, @Param("parameter") String parameter,
                                   @Param("level") String level, @Param("since") Instant since);

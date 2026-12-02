@@ -14,6 +14,7 @@ import com.hpms.enums.VitalAssessment;
 import com.hpms.enums.VitalLevel;
 import com.hpms.enums.VitalParameter;
 import com.hpms.mapper.VitalSignsMapper;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.monitoring.MedicalAlertParameterRepository;
 import com.hpms.repository.monitoring.MedicalAlertRepository;
 import com.hpms.repository.monitoring.VitalParameterResultRepository;
@@ -58,6 +59,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
     private static final Logger log = LoggerFactory.getLogger(VitalSignsEvaluatorImpl.class);
 
     private final VitalSignsRecordRepository vitalsRepository;
+    private final InpatientRecordRepository inpatientRepository;
     private final VitalParameterResultRepository resultRepository;
     private final MedicalAlertRepository alertRepository;
     private final MedicalAlertParameterRepository alertParameterRepository;
@@ -69,6 +71,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
     private final Clock clock;
 
     public VitalSignsEvaluatorImpl(VitalSignsRecordRepository vitalsRepository,
+                                   InpatientRecordRepository inpatientRepository,
                                    VitalParameterResultRepository resultRepository,
                                    MedicalAlertRepository alertRepository,
                                    MedicalAlertParameterRepository alertParameterRepository,
@@ -79,6 +82,7 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
                                    AccountAuditRecorder audit,
                                    Clock clock) {
         this.vitalsRepository = vitalsRepository;
+        this.inpatientRepository = inpatientRepository;
         this.resultRepository = resultRepository;
         this.alertRepository = alertRepository;
         this.alertParameterRepository = alertParameterRepository;
@@ -93,14 +97,22 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
     @Override
     @Transactional
     public EvaluationOutcome evaluate(String vitalsId) {
-        // Step 1: skip a sheet that is gone, is not an inpatient sheet, was voided, or was already evaluated.
-        VitalSignsRecord sheet = vitalsRepository.findById(vitalsId).orElse(null);
+        // Step 1a: lock the sheet row, the same row a void locks. A void that commits first is seen below (voidedAt);
+        // a void that comes later waits for this transaction and then finds the alert stored here, so it can mark it.
+        VitalSignsRecord sheet = vitalsRepository.findByIdForUpdate(vitalsId).orElse(null);
+        // Step 1b: skip a sheet that is gone, is not an inpatient sheet, was voided, or was already evaluated.
         if (sheet == null || sheet.getInpatientRecord() == null || sheet.getVoidedAt() != null
                 || resultRepository.existsByVitalsRecordVitalsId(vitalsId)) {
             return EvaluationOutcome.skipped(vitalsId, null);
         }
-        InpatientRecord inpatient = sheet.getInpatientRecord();
-        String inpatientId = inpatient.getInpatientId();
+        String inpatientId = sheet.getInpatientRecord().getInpatientId();
+        // Step 1c: lock the patient, so two sheets of one patient are evaluated one after the other. Without it an
+        // older RED sheet could take the cooldown just after a newer NORMAL sheet cleared it. (Lock order is always
+        // sheet, then patient; a void takes only the sheet.)
+        InpatientRecord inpatient = inpatientRepository.findByIdForUpdate(inpatientId).orElse(null);
+        if (inpatient == null) {
+            return EvaluationOutcome.skipped(vitalsId, inpatientId);
+        }
         Department ward = wardOf(inpatient);
         Bed bed = inpatient.getCurrentBed();
         BedLocation location = new BedLocation(ward.getDepartmentCode(), bed == null ? null : bed.getRoomNumber(),
@@ -191,6 +203,9 @@ public class VitalSignsEvaluatorImpl implements VitalSignsEvaluator {
                                          List<ParameterReading> parameters, String patientCode,
                                          String patientName) {
         Instant now = clock.instant();
+        // The alert code is taken first and clears the persistence context (the counter update uses
+        // clearAutomatically), so sheet, inpatient and ward are detached from here on. They are only referenced by id
+        // below; do not read a lazy field of them after this line.
         MedicalAlert alert = MedicalAlert.builder()
                 .alertId("alr_" + UUID.randomUUID())
                 .alertCode(codeGenerator.next(MonitoringConstants.ALERT_CODE_PREFIX))

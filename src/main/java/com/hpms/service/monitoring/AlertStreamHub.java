@@ -84,26 +84,27 @@ public class AlertStreamHub {
         Subscription subscription = new Subscription(userId, sessionId, Set.copyOf(wards), expiresAt, emitter,
                 lastEventId == null ? -1 : lastEventId);
 
-        // 2. Register the connection BEFORE reading the replay, so an alert that arrives meanwhile is not lost.
-        Deque<Subscription> streams = streamsByUser.computeIfAbsent(userId, key -> new ConcurrentLinkedDeque<>());
-        streams.add(subscription);
         emitter.onCompletion(() -> remove(subscription));
         emitter.onTimeout(emitter::complete);
         emitter.onError(error -> remove(subscription));
+
+        // 2. Register the connection BEFORE reading the replay, so an alert that arrives meanwhile is not lost, and do
+        //    it while holding the connection's lock. A live broadcast that finds the connection then waits until the
+        //    replay is done; otherwise it could send alert #10 first, and the replay would skip #9 as "already sent".
+        Deque<Subscription> streams = streamsByUser.computeIfAbsent(userId, key -> new ConcurrentLinkedDeque<>());
+        synchronized (subscription) {
+            streams.add(subscription);
+            send(subscription, SseEmitter.event().comment("connected"));
+            if (lastEventId != null) {
+                replay(subscription, lastEventId, now);
+            }
+        }
+
         // 3. One user may keep a few screens open; beyond that the oldest connection is closed.
         while (streams.size() > MonitoringConstants.MAX_STREAMS_PER_USER) {
             Subscription oldest = streams.pollFirst();
             if (oldest != null) {
                 oldest.emitter.complete();
-            }
-        }
-
-        // 4. Replay and live events of one connection are sent one at a time (the lock), so the client sees every
-        //    alert once and in order.
-        synchronized (subscription) {
-            send(subscription, SseEmitter.event().comment("connected"));
-            if (lastEventId != null) {
-                replay(subscription, lastEventId, now);
             }
         }
         return emitter;
