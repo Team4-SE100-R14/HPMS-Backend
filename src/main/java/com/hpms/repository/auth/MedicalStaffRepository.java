@@ -6,7 +6,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -53,4 +55,12 @@ public interface MedicalStaffRepository
     /** Staff code of the person who owns the login account; empty for accounts without a staff profile. */
     @Query("select s.staffId from MedicalStaff s where s.account.userId = :userId")
     Optional<String> findStaffIdByAccountId(@Param("userId") String userId);
+
+    /**
+     * Loads the staff member and locks the row until the transaction ends, so that the calls of one doctor run one
+     * after the other.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from MedicalStaff s where s.staffId = :staffId")
+    Optional<MedicalStaff> findByIdForUpdate(@Param("staffId") String staffId);
 }

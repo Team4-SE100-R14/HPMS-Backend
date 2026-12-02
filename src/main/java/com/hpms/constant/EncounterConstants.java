@@ -45,6 +45,9 @@ public final class EncounterConstants {
     /** Name of the event that tells a screen a patient joined its queue. */
     public static final String QUEUED_EVENT_NAME = "ENCOUNTER_QUEUED";
 
+    /** Name of the event that tells a screen a doctor called a patient in. */
+    public static final String CALLED_EVENT_NAME = "ENCOUNTER_CALL";
+
     /**
      * A screen that reconnects with {@code Last-Event-ID} is sent what it missed, from the last events of each
      * department: at most this many, and none older than the window. What the buffer no longer holds is read again

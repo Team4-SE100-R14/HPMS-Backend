@@ -93,6 +93,10 @@ public class ClinicalEncounter {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    /** When the doctor called the patient in; empty while the visit waits. */
+    @Column(name = "started_at")
+    private Instant startedAt;
+
     @Column(name = "completion_time")
     private Instant completionTime;
 

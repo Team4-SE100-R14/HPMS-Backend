@@ -26,6 +26,10 @@ public final class ClinicalConstants {
     /** {@code closure_note} the 24-hour auto-lock job writes; the database allows a jump to COMPLETED only with it. */
     public static final String AUTO_LOCK_NOTE = "AUTO_LOCKED_24H_INACTIVITY";
 
+    /** Length of the clinical symptoms a doctor records (REQ-EXAM-03), once the edges are trimmed. */
+    public static final int SYMPTOMS_MIN = 5;
+    public static final int SYMPTOMS_MAX = 2000;
+
     /** Longest treatment conclusion accepted at sign-off. */
     public static final int CONCLUSION_MAX = 2000;
 

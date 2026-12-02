@@ -79,4 +79,67 @@ class EncounterAccessPolicyTest {
         assertThat(policy().staffIdOf("usr_1")).contains("NV-26-0001");
         assertThat(policy().staffIdOf("usr_2")).isEmpty();
     }
+
+    // ------------------------------------------------------------------
+    // The examination: reading the draft and the health record, writing the draft
+    // ------------------------------------------------------------------
+
+    private static ClinicalEncounter encounter(String status, boolean locked, String doctorStaffId) {
+        return ClinicalEncounter.builder().encounterId("PK-26-0009")
+                .patient(Patient.builder().patientId("BN-26-0001").build())
+                .doctor(doctorStaffId == null ? null : MedicalStaff.builder().staffId(doctorStaffId).build())
+                .status(status).isLocked(locked).build();
+    }
+
+    @Test
+    @DisplayName("The examining doctor reads the examination while the visit is in progress or awaiting results")
+    void examiningDoctorReadsInProgressAndAwaitingLab() {
+        assertThat(policy().mayReadExamination("NV-26-0001", encounter("IN_PROGRESS", false, "NV-26-0001"))).isTrue();
+        assertThat(policy().mayReadExamination("NV-26-0001", encounter("AWAITING_LAB", false, "NV-26-0001"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("Nobody reads the examination of a visit that is waiting, completed or locked")
+    void noReadOutsideTheExaminationStatuses() {
+        assertThat(policy().mayReadExamination("NV-26-0001", encounter("WAITING", false, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadExamination("NV-26-0001", encounter("IN_PROGRESS", true, "NV-26-0001"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("Only the doctor of the visit reads or writes; another doctor, nobody and a visit with no doctor are refused")
+    void onlyTheDoctorOfTheVisit() {
+        ClinicalEncounter inProgress = encounter("IN_PROGRESS", false, "NV-26-0001");
+
+        assertThat(policy().mayReadExamination("NV-26-0002", inProgress)).isFalse();
+        assertThat(policy().mayWriteExamination("NV-26-0002", inProgress)).isFalse();
+        assertThat(policy().mayReadExamination(null, inProgress)).isFalse();
+        assertThat(policy().mayWriteExamination(null, inProgress)).isFalse();
+        ClinicalEncounter noDoctor = encounter("IN_PROGRESS", false, null);
+        assertThat(policy().mayReadExamination("NV-26-0001", noDoctor)).isFalse();
+        assertThat(policy().mayWriteExamination("NV-26-0001", noDoctor)).isFalse();
+        verifyNoInteractions(encounterRepository);
+    }
+
+    @Test
+    @DisplayName("The doctor writes the examination only while the visit is in progress: not awaiting results, not locked")
+    void writeOnlyWhileInProgress() {
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("IN_PROGRESS", false, "NV-26-0001"))).isTrue();
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("AWAITING_LAB", false, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("WAITING", false, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("IN_PROGRESS", true, "NV-26-0001"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("The doctor who signed a visit reads it afterwards, read only; nobody else and no other status")
+    void signedExaminationIsReadByItsDoctor() {
+        assertThat(policy().mayReadSignedExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isTrue();
+        assertThat(policy().mayReadSignedExamination("NV-26-0002", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadSignedExamination(null, encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadSignedExamination("NV-26-0001", encounter("IN_PROGRESS", false, "NV-26-0001"))).isFalse();
+        assertThat(policy().mayReadSignedExamination("NV-26-0001", encounter("COMPLETED", true, null))).isFalse();
+        // reading a signed visit never lets the doctor write it
+        assertThat(policy().mayWriteExamination("NV-26-0001", encounter("COMPLETED", true, "NV-26-0001"))).isFalse();
+    }
 }

@@ -2,6 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AuthConstants;
 import com.hpms.constant.EncounterConstants;
+import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.encounter.EncounterQueueStream;
@@ -130,9 +131,22 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
 
     @Override
     public void notifyEncounterQueued(QueueItemResponse event) {
-        QueueStreamEvent streamEvent = buffer.appendQueuedEvent(event);
+        publish(buffer.appendQueuedEvent(event), event.departmentCode());
+    }
+
+    // ------------------------------------------------------------------
+    // A doctor called a patient in
+    // ------------------------------------------------------------------
+
+    @Override
+    public void notifyEncounterCalled(EncounterCalledEvent event) {
+        publish(buffer.appendCalledEvent(event), event.departmentCode());
+    }
+
+    /** Sends the event to the screens that may read the queue of the department. */
+    private void publish(QueueStreamEvent streamEvent, String departmentCode) {
         for (Subscriber subscriber : subscribers) {
-            if (subscriber.departmentCodes().contains(event.departmentCode())) {
+            if (subscriber.departmentCodes().contains(departmentCode)) {
                 sendOrDropSubscriber(subscriber, toSseEvent(streamEvent));
             }
         }
@@ -141,8 +155,8 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     private static SseEmitter.SseEventBuilder toSseEvent(QueueStreamEvent streamEvent) {
         return SseEmitter.event()
                 .id(String.valueOf(streamEvent.id()))
-                .name(EncounterConstants.QUEUED_EVENT_NAME)
-                .data(streamEvent.event(), MediaType.APPLICATION_JSON);
+                .name(streamEvent.sseName())
+                .data(streamEvent.payload(), MediaType.APPLICATION_JSON);
     }
 
     void sendHeartbeat() {

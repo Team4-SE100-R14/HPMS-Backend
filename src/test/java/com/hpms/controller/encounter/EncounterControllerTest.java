@@ -2,9 +2,12 @@ package com.hpms.controller.encounter;
 
 import com.hpms.dto.request.encounter.AddendumRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
+import com.hpms.dto.response.encounter.CalledEncounterResponse;
 import com.hpms.dto.request.encounter.SignOffRequest;
 import com.hpms.dto.response.encounter.AddendumResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
+import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.MyEncounterResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.enums.Role;
@@ -14,10 +17,13 @@ import com.hpms.exception.EncounterErrorCode;
 import com.hpms.service.encounter.AddendumOutcome;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAddendumService;
+import com.hpms.service.encounter.EncounterCallService;
+import com.hpms.service.encounter.EncounterHealthRecordService;
 import com.hpms.service.encounter.EncounterIntakeService;
 import com.hpms.service.encounter.EncounterQueueService;
 import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.encounter.EncounterSignOffService;
+import com.hpms.service.encounter.MyEncounterService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
 import org.junit.jupiter.api.DisplayName;
@@ -68,6 +74,9 @@ class EncounterControllerTest {
     @MockitoBean private EncounterIntakeService intakeService;
     @MockitoBean private EncounterQueueService queueService;
     @MockitoBean private EncounterQueueStream queueStream;
+    @MockitoBean private EncounterCallService callService;
+    @MockitoBean private EncounterHealthRecordService healthRecordService;
+    @MockitoBean private MyEncounterService myEncounterService;
 
     private static final String ENCOUNTER = "PK-26-0001";
     private static final String KEY = "4f0c9a52-8d1e-4b0a-9a57-1c2d3e4f5a6b";
@@ -409,5 +418,222 @@ class EncounterControllerTest {
         mockMvc.perform(get("/api/v1/encounters/" + ENCOUNTER + "/addenda"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(signOffService, addendumService);
+    }
+
+    // ------------------------------------------------------------------
+    // A doctor calls a patient in
+    // ------------------------------------------------------------------
+
+    private static final CalledEncounterResponse CALLED = new CalledEncounterResponse(ENCOUNTER, "IN_PROGRESS",
+            "BN-26-0001", "DEP_OUTPATIENT", 3, new CalledEncounterResponse.Doctor("NV-26-0002", "Phan Huỳnh Hùng"),
+            Instant.parse("2026-11-25T02:15:42Z"), false);
+
+    @Test
+    @DisplayName("A doctor calls a patient in: 200 with the visit in progress and the doctor, and nothing cacheable")
+    void callPatient() throws Exception {
+        when(callService.callPatient(any(), eq(ENCOUNTER))).thenReturn(CALLED);
+
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/call")
+                        .with(TestTokens.access(Role.DOCTOR, "DEP_OUTPATIENT")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.encounterId").value(ENCOUNTER))
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.patientId").value("BN-26-0001"))
+                .andExpect(jsonPath("$.data.departmentCode").value("DEP_OUTPATIENT"))
+                .andExpect(jsonPath("$.data.queueNumber").value(3))
+                .andExpect(jsonPath("$.data.doctor.staffId").value("NV-26-0002"))
+                .andExpect(jsonPath("$.data.doctor.fullName").value("Phan Huỳnh Hùng"))
+                .andExpect(jsonPath("$.data.startedAt").value("2026-11-25T02:15:42Z"))
+                .andExpect(jsonPath("$.data.notifyFailed").value(false));
+
+        ArgumentCaptor<Caller> caller = ArgumentCaptor.forClass(Caller.class);
+        verify(callService).callPatient(caller.capture(), eq(ENCOUNTER));
+        assertThat(caller.getValue().userId()).isEqualTo(TestTokens.USER_ID);
+        assertThat(caller.getValue().departmentCodes()).containsExactly("DEP_OUTPATIENT");
+    }
+
+    @Test
+    @DisplayName("A call the service refuses comes back with the error code and its HTTP status")
+    void callRefused() throws Exception {
+        when(callService.callPatient(any(), eq("PK-26-0001")))
+                .thenThrow(new AppException(EncounterErrorCode.ENCOUNTER_ALREADY_TAKEN));
+        when(callService.callPatient(any(), eq("PK-26-0002")))
+                .thenThrow(new AppException(EncounterErrorCode.DOCTOR_ALREADY_EXAMINING));
+        when(callService.callPatient(any(), eq("PK-26-0003")))
+                .thenThrow(new AppException(EncounterErrorCode.ENCOUNTER_NOT_WAITING));
+        when(callService.callPatient(any(), eq("PK-26-0004")))
+                .thenThrow(new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0001/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_006"))
+                .andExpect(jsonPath("$.message").value("Bệnh nhân này đã được bác sĩ khác tiếp nhận."));
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0002/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_008"));
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0003/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_007"));
+        mockMvc.perform(post("/api/v1/encounters/PK-26-0004/call").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("ENC_009"));
+    }
+
+    @Test
+    @DisplayName("Only a doctor calls a patient in: others get 403, without a token it is 401, and the service is not reached")
+    void callOnlyForDoctors() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN)) {
+            mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/call").with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/call")).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(callService);
+    }
+
+    // ------------------------------------------------------------------
+    // The doctor reads the health record of the visit
+    // ------------------------------------------------------------------
+
+    private static final ExaminationHealthRecordResponse HEALTH_RECORD = new ExaminationHealthRecordResponse(
+            ENCOUNTER, "BN-26-0001", "HSSK-26-0001",
+            List.of(new ExaminationHealthRecordResponse.Allergy("Penicillin", "ANAPHYLAXIS", "Sốc phản vệ",
+                    LocalDate.of(2026, 1, 5))),
+            List.of(new ExaminationHealthRecordResponse.ChronicCondition("I10", "Tăng huyết áp vô căn",
+                    LocalDate.of(2026, 3, 1), LocalDate.of(2026, 10, 2))),
+            List.of(new ExaminationHealthRecordResponse.MedicalHistoryItem("Đái tháo đường type 2",
+                    LocalDate.of(2024, 5, 2), "Đang dùng metformin", "ONGOING")));
+
+    @Test
+    @DisplayName("A doctor reads the health record of the visit: 200 with allergies, chronic diseases and history, nothing cacheable")
+    void readHealthRecord() throws Exception {
+        when(healthRecordService.read(any(), eq(ENCOUNTER))).thenReturn(HEALTH_RECORD);
+
+        mockMvc.perform(get("/api/v1/encounters/" + ENCOUNTER + "/health-record")
+                        .with(TestTokens.access(Role.DOCTOR, "DEP_OUTPATIENT")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.encounterId").value(ENCOUNTER))
+                .andExpect(jsonPath("$.data.patientId").value("BN-26-0001"))
+                .andExpect(jsonPath("$.data.healthRecordId").value("HSSK-26-0001"))
+                .andExpect(jsonPath("$.data.allergies[0].activeIngredient").value("Penicillin"))
+                .andExpect(jsonPath("$.data.allergies[0].severity").value("ANAPHYLAXIS"))
+                .andExpect(jsonPath("$.data.allergies[0].manifestation").value("Sốc phản vệ"))
+                .andExpect(jsonPath("$.data.allergies[0].recordedDate").value("2026-01-05"))
+                .andExpect(jsonPath("$.data.chronicConditions[0].icd10Code").value("I10"))
+                .andExpect(jsonPath("$.data.chronicConditions[0].lastDiagnosedDate").value("2026-10-02"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].conditionName").value("Đái tháo đường type 2"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].status").value("ONGOING"));
+
+        ArgumentCaptor<Caller> caller = ArgumentCaptor.forClass(Caller.class);
+        verify(healthRecordService).read(caller.capture(), eq(ENCOUNTER));
+        assertThat(caller.getValue().userId()).isEqualTo(TestTokens.USER_ID);
+    }
+
+    @Test
+    @DisplayName("A read the service refuses comes back with the error code and its HTTP status")
+    void readHealthRecordRefused() throws Exception {
+        when(healthRecordService.read(any(), eq("PK-26-0001")))
+                .thenThrow(new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED));
+        when(healthRecordService.read(any(), eq("PK-26-0002")))
+                .thenThrow(new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+        when(healthRecordService.read(any(), eq("PK-26-0003")))
+                .thenThrow(new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+
+        mockMvc.perform(get("/api/v1/encounters/PK-26-0001/health-record").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("CLI_004"));
+        mockMvc.perform(get("/api/v1/encounters/PK-26-0002/health-record").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("CLI_001"));
+        mockMvc.perform(get("/api/v1/encounters/PK-26-0003/health-record").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("ENC_009"));
+    }
+
+    @Test
+    @DisplayName("Only a doctor reads the health record of a visit: others get 403, without a token it is 401, and the service is not reached")
+    void readHealthRecordOnlyForDoctors() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN, Role.PATIENT)) {
+            mockMvc.perform(get("/api/v1/encounters/" + ENCOUNTER + "/health-record").with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/v1/encounters/" + ENCOUNTER + "/health-record")).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(healthRecordService);
+    }
+
+    // ------------------------------------------------------------------
+    // The visits a doctor has open
+    // ------------------------------------------------------------------
+
+    private static final List<MyEncounterResponse> MINE = List.of(
+            new MyEncounterResponse("PK-26-0128", "IN_PROGRESS",
+                    new MyEncounterResponse.Patient("BN-26-0001", "Nguyễn Văn An", 41, "MALE"),
+                    "Sốt cao liên tục 3 ngày", 3, "DEP_OUTPATIENT", Instant.parse("2026-11-26T02:15:42Z")),
+            new MyEncounterResponse("PK-26-0120", "AWAITING_LAB",
+                    new MyEncounterResponse.Patient("BN-26-0002", "Trần Thị Bích", 28, "FEMALE"),
+                    "Đau bụng", 1, "DEP_OUTPATIENT", Instant.parse("2026-11-26T01:30:00Z")));
+
+    @Test
+    @DisplayName("A doctor lists the visits they have open: 200 with the patient and the status, nothing cacheable")
+    void listMine() throws Exception {
+        when(myEncounterService.listOpen(any())).thenReturn(MINE);
+
+        mockMvc.perform(get("/api/v1/encounters/mine").with(TestTokens.access(Role.DOCTOR, "DEP_OUTPATIENT")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].encounterId").value("PK-26-0128"))
+                .andExpect(jsonPath("$.data[0].status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data[0].patient.patientId").value("BN-26-0001"))
+                .andExpect(jsonPath("$.data[0].patient.fullName").value("Nguyễn Văn An"))
+                .andExpect(jsonPath("$.data[0].patient.age").value(41))
+                .andExpect(jsonPath("$.data[0].patient.gender").value("MALE"))
+                .andExpect(jsonPath("$.data[0].chiefComplaint").value("Sốt cao liên tục 3 ngày"))
+                .andExpect(jsonPath("$.data[0].queueNumber").value(3))
+                .andExpect(jsonPath("$.data[0].departmentCode").value("DEP_OUTPATIENT"))
+                .andExpect(jsonPath("$.data[0].startedAt").value("2026-11-26T02:15:42Z"))
+                .andExpect(jsonPath("$.data[1].status").value("AWAITING_LAB"));
+
+        ArgumentCaptor<Caller> caller = ArgumentCaptor.forClass(Caller.class);
+        verify(myEncounterService).listOpen(caller.capture());
+        assertThat(caller.getValue().userId()).isEqualTo(TestTokens.USER_ID);
+    }
+
+    @Test
+    @DisplayName("A doctor with no open visit gets 200 and an empty list")
+    void listMineEmpty() throws Exception {
+        when(myEncounterService.listOpen(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/encounters/mine").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("An account without a staff profile is refused with ENC_009 and 403")
+    void listMineWithoutStaffProfile() throws Exception {
+        when(myEncounterService.listOpen(any())).thenThrow(new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+
+        mockMvc.perform(get("/api/v1/encounters/mine").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("ENC_009"));
+    }
+
+    @Test
+    @DisplayName("Only a doctor lists their open visits: others get 403, without a token it is 401, and the service is not reached")
+    void listMineOnlyForDoctors() throws Exception {
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN, Role.PATIENT)) {
+            mockMvc.perform(get("/api/v1/encounters/mine").with(TestTokens.access(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/v1/encounters/mine")).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(myEncounterService);
     }
 }
