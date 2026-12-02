@@ -3,7 +3,9 @@ package com.hpms.integration.monitoring;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.repository.monitoring.MedicalAlertParameterRepository;
 import com.hpms.repository.monitoring.VitalParameterResultRepository;
+import com.hpms.service.monitoring.EvaluationOutcome;
 import com.hpms.service.monitoring.MonitoringConfigProvider;
+import com.hpms.service.monitoring.VitalSignsEvaluator;
 import com.hpms.service.security.token.JwtTokenService;
 import com.hpms.support.InpatientFixture;
 import com.hpms.support.InpatientFixture.Admission;
@@ -15,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -32,6 +36,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -61,6 +66,8 @@ class VitalSignVoidIntegrationTest extends AbstractIntegrationTest {
     @Autowired private MonitoringConfigProvider config;
     @Autowired private MedicalAlertParameterRepository alertParameters;
     @Autowired private VitalParameterResultRepository results;
+    @Autowired private VitalSignsEvaluator evaluator;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     private InpatientFixture fixture;
     private Admission patient;
@@ -437,6 +444,92 @@ class VitalSignVoidIntegrationTest extends AbstractIntegrationTest {
         voidSheet(nurse, normal, REASON).andExpect(status().isOk());
 
         assertThat(results.existsLiveResultAfter(patient.inpatientId(), "SPO2", "NORMAL", before)).isFalse();
+    }
+
+    // ---- a void that meets an evaluation still running ----
+
+    /** Waits until a database session is blocked on a lock while running a statement that mentions the table. */
+    private void awaitBlockedOn(String table) throws InterruptedException {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            Integer waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                    + "AND query ILIKE ? AND pid <> pg_backend_pid()", Integer.class, "%" + table + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("no session got blocked on " + table);
+    }
+
+    @Test
+    @DisplayName("A void that arrives while the sheet is being evaluated should wait for it and then find, and report, the alert it raised")
+    void voidWaitsForTheEvaluationInFlight() throws Exception {
+        String sheet = chart(Map.of("spo2", 90));
+        // take the sheet back to "saved, not yet evaluated": no results, no alert, no cooldown
+        jdbc.update("DELETE FROM medical_alert_parameter");
+        jdbc.update("DELETE FROM medical_alert");
+        jdbc.update("DELETE FROM vital_parameter_result WHERE vitals_id = ?", sheet);
+        Set<String> cooldowns = redis.keys("hpms:alert-cooldown:*");
+        if (cooldowns != null && !cooldowns.isEmpty()) {
+            redis.delete(cooldowns);
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        CountDownLatch patientLocked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            // someone holds the patient's row, so an evaluation stops there, having already locked the sheet
+            Future<?> holder = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.queryForList("SELECT inpatient_id FROM inpatient_record WHERE inpatient_id = ? FOR UPDATE",
+                        patient.inpatientId());
+                patientLocked.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(patientLocked.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<?> evaluation = pool.submit(() -> evaluator.evaluate(sheet));
+            awaitBlockedOn("inpatient_record");
+
+            // the nurse voids the sheet now: it must queue behind the evaluation, not slip in front of it
+            Future<MvcResult> voiding = pool.submit(() -> voidSheet(nurse, sheet, REASON).andReturn());
+            awaitBlockedOn("vital_signs_record");
+            assertThat(voiding.isDone()).isFalse();
+
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+            evaluation.get(10, TimeUnit.SECONDS);
+            assertThat(voiding.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        // the evaluation committed its alert first, so the void saw it: it is audited and marked, not missed
+        List<String> alertCodes = jdbc.queryForList("SELECT alert_code FROM medical_alert WHERE vitals_id = ?",
+                String.class, sheet);
+        assertThat(alertCodes).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT change_diff::text FROM system_audit_log WHERE action_type = 'CANCEL' "
+                + "AND data_entity = 'vital_signs_record'", String.class)).contains(alertCodes.getFirst());
+    }
+
+    @Test
+    @DisplayName("An evaluation that starts after the sheet was voided should store nothing and raise no alert")
+    void evaluationSkipsAVoidedSheet() throws Exception {
+        String sheet = chart(Map.of("spo2", 90));
+        voidSheet(nurse, sheet, REASON).andExpect(status().isOk());
+        jdbc.update("DELETE FROM medical_alert_parameter");
+        jdbc.update("DELETE FROM medical_alert");
+        jdbc.update("DELETE FROM vital_parameter_result WHERE vitals_id = ?", sheet);
+
+        var outcome = evaluator.evaluate(sheet);
+
+        assertThat(outcome.disposition()).isEqualTo(EvaluationOutcome.Disposition.SKIPPED);
+        assertThat(alertCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM vital_parameter_result WHERE vitals_id = ?",
+                Integer.class, sheet)).isZero();
     }
 
     // ---- the ward's screens ----
