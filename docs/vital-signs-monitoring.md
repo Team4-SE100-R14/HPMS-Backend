@@ -77,9 +77,19 @@ A sheet is never edited or deleted (a database trigger enforces it); a wrong one
 
 ## 5. The alert stream
 
-`GET /api/v1/monitoring/alerts/stream`, read with a fetch-based SSE client (the browser `EventSource` cannot send the
-Bearer header). Optional header `Last-Event-ID`. One stream per screen, at most 5 per user. A token without a ward is
-refused with 403.
+`GET /api/v1/monitoring/alerts/stream`. Optional header `Last-Event-ID`. One stream per screen, at most 5 per user. A
+token without a ward is refused with 403.
+
+Two ways to authenticate, because the browser `EventSource` cannot send the Bearer header:
+
+* **fetch-based client:** send `Authorization: Bearer <access token>`.
+* **`EventSource`:** call `POST /api/v1/auth/stream-tickets` with `{"stream":"ALERTS"}` (and the Bearer header), then open
+  `/api/v1/monitoring/alerts/stream?ticket=<ticket>`. A ticket is valid for 30 seconds, works once, opens only the stream it
+  was issued for, and ends with the access token it came from. `EventSource` reconnects to the same URL, whose ticket is
+  already spent, so on `error` close it, fetch a new ticket (refreshing the token first if needed) and open a new one.
+  `EventSource` cannot set `Last-Event-ID` on a new connection: read `/alerts/unacknowledged` after reconnecting.
+  The same endpoint serves `{"stream":"ENCOUNTER_QUEUE"}` for `/api/v1/encounters/queue/stream` and
+  `{"stream":"PARACLINICAL_EVENTS"}` (doctors only) for `/api/v1/paraclinical/events`.
 
 | Event | `id:` | Data | Meaning |
 |---|---|---|---|
@@ -106,6 +116,8 @@ Notes for the client:
 * The stream lives in the memory of one node. With more than one node, frames must travel through Redis pub/sub; the
   counter and the replay buffer are already shared.
 * Nginx must not buffer the stream (the response sends `X-Accel-Buffering: no`); raise its read timeout above 30 s.
+* A ticket is in the URL, so Nginx must not write the query string of the stream URLs to its access log (log `$uri`, not
+  `$request` or `$request_uri`). The application never logs query strings; responses send `Referrer-Policy: no-referrer`.
 * If Redis loses its data the counter resumes above the highest `medical_alert.event_sequence`.
 * Thresholds and policy are rows of `vital_threshold_config` and `monitoring_setting`; a change reaches the engine within
   a minute. There is no administration screen yet.

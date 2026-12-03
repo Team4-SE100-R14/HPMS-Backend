@@ -115,6 +115,12 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | CURRENT_PASSWORD_INCORRECT | AUTH_012 | 400 | Mật khẩu hiện tại không đúng (nhập sai nhiều lần sẽ khóa tài khoản như đăng nhập sai, AUTH_002) |
 | NEW_PASSWORD_UNCHANGED | AUTH_013 | 400 | Mật khẩu mới phải khác mật khẩu hiện tại |
 
+**Stream tickets** (`POST /api/v1/auth/stream-tickets`, then `?ticket=` on a stream URL) add no code of their own:
+
+* Issuing a ticket for a stream the caller may not open (wrong role, or no ward for the alert stream) answers `SYS_009` (403).
+* A stream URL whose ticket is unknown, already used, expired, issued for the other stream, or whose session was
+  revoked answers `SYS_008` (401). The reason is never returned; the client gets a new ticket and tries again.
+
 ## Account Management (`AccountErrorCode`)
 
 | Enum Name | Code | HTTP | Message |

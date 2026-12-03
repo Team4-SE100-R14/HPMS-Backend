@@ -99,8 +99,9 @@ public class ParaclinicalOrderController {
 
     /**
      * Server-sent events for the signed-in doctor: one {@code paraclinical-order-completed} event whenever an order of
-     * theirs has all its results. The browser's {@code EventSource} cannot send the Authorization header, so the
-     * screen must use a fetch-based event-stream client.
+     * theirs has all its results. Authenticate with the Bearer header (a fetch-based client) or, for the browser's
+     * {@code EventSource}, which cannot send it, with a one-time {@code ?ticket=} from
+     * {@code POST /api/v1/auth/stream-tickets}.
      */
     @GetMapping(value = "/paraclinical/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> events(@AuthenticationPrincipal Jwt jwt) {
