@@ -233,6 +233,18 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | DRUG_INTERACTION_CONFLICT | RX_003 | Phát hiện tương tác thuốc nguy hiểm |
 | DOSAGE_EXCEEDS_SAFE_LIMIT | RX_004 | Liều thuốc kê vượt ngưỡng an toàn lâm sàng |
 | PRESCRIPTION_ALREADY_DISPENSED | RX_005 | Đơn thuốc đã được cấp phát và không thể thay đổi |
+| ENCOUNTER_ALREADY_HAS_PRESCRIPTION | RX_006 | Lượt khám này đã có đơn thuốc. Mỗi lượt khám chỉ có một đơn thuốc hiệu lực. |
+| PRESCRIPTION_LOCKED | RX_007 | Đơn thuốc đã khóa nên không thể sửa hoặc hủy. Nếu cần thay đổi, hãy tạo đơn thay thế. |
+| PRESCRIPTION_NOT_DRAFT | RX_008 | Đơn thuốc này không còn ở trạng thái đang soạn. |
+| EMPTY_PRESCRIPTION | RX_009 | Cần thêm ít nhất một dòng thuốc trước khi lưu đơn nháp. |
+| MEDICATION_UNAVAILABLE | RX_010 | Thuốc đã chọn hiện không có trong danh mục thuốc của bệnh viện. |
+| LINE_NOT_IN_PRESCRIPTION | RX_011 | Dòng thuốc không thuộc đơn thuốc này. |
+| SAFETY_CHECK_NOT_FOUND | RX_012 | Chưa có kết quả kiểm tra an toàn cho đơn thuốc này. |
+| JUSTIFICATION_REQUIRED | RX_013 | Đơn thuốc có cảnh báo lâm sàng. Vui lòng nhập lý do chuyên môn (tối thiểu 5 ký tự) để tiếp tục. |
+| PRESCRIPTION_NOT_LOCKED | RX_014 | Chỉ có thể tạo đơn thay thế cho đơn thuốc đã khóa. |
+| REPLACEMENT_ALREADY_EXISTS | RX_015 | Đơn thuốc này đã có đơn thay thế đang hiệu lực. |
+| SAFETY_CHECK_OUTDATED | RX_016 | Đơn thuốc vừa được chỉnh sửa trong lúc kiểm tra an toàn. Vui lòng chạy lại kiểm tra an toàn. (HTTP 409) |
+| IDEMPOTENCY_KEY_REUSED | RX_017 | Khóa chống gửi trùng (Idempotency-Key) này đã được dùng cho một yêu cầu đơn thuốc khác. (HTTP 422) |
 
 ## Paraclinical Orders & Results (`ParaclinicalErrorCode`)
 

@@ -3,6 +3,8 @@ package com.hpms.entity.prescription;
 import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 /**
@@ -46,6 +48,7 @@ public class MedicationSafetyCheck {
     private String ddiSeverity;
 
     @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "warning_list_json", columnDefinition = "jsonb")
     private String warningListJson = "[]";
 

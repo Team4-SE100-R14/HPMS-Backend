@@ -45,6 +45,10 @@ public final class AuditConstants {
     public static final String ENTITY_MY_ENCOUNTERS = "clinical_encounter.mine";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
 
+    // data_entity: electronic prescriptions
+    public static final String ENTITY_PRESCRIPTION = "prescription";
+    public static final String ENTITY_SAFETY_CHECK = "medication_safety_check";
+
     // data_entity: vital signs
     public static final String ENTITY_VITAL_SIGNS = "vital_signs_record";
     public static final String ENTITY_VITAL_EVALUATION = "vital_signs_evaluation";

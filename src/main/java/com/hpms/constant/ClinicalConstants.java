@@ -1,5 +1,7 @@
 package com.hpms.constant;
 
+import com.hpms.enums.PrescriptionStatus;
+
 /**
  * Policy values for the clinical encounter: sign-off and lock (UC-EXAM-03) and post-lock addenda (UC-EXAM-04).
  */
@@ -34,10 +36,13 @@ public final class ClinicalConstants {
     public static final int CONCLUSION_MAX = 2000;
 
     /** {@code prescription.status} of a prescription still being edited; it blocks the sign-off. */
-    public static final String PRESCRIPTION_DRAFT = "DRAFT";
+    public static final String PRESCRIPTION_DRAFT = PrescriptionStatus.DRAFT.name();
 
     /** {@code prescription.status} of an issued prescription: it is final, a later one can only replace it. */
-    public static final String PRESCRIPTION_LOCKED = "LOCKED";
+    public static final String PRESCRIPTION_LOCKED = PrescriptionStatus.LOCKED.name();
+
+    /** {@code prescription.status} of a draft that was cancelled: kept as history, it no longer counts. */
+    public static final String PRESCRIPTION_CANCELLED = PrescriptionStatus.CANCELLED.name();
 
     /** Authorisation expression for the encounter routes; the role name is {@code Role.DOCTOR}. */
     public static final String DOCTOR_ONLY = "hasRole('DOCTOR')";
