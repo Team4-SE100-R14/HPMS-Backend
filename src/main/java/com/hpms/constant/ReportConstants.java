@@ -40,6 +40,22 @@ public final class ReportConstants {
     /** Most points of one vital sign series a response carries; buckets always cover all of them. */
     public static final int MAX_SERIES_POINTS = 5000;
 
+    public static final String ADMIN_DOCTOR_NURSE = "hasAnyRole('ADMIN', 'DOCTOR', 'NURSE')";
+
+    /** Longest lists of individual cases the medication safety report returns; the counts always cover them all. */
+    public static final int MAX_CASE_LIST = 200;
+    /** Pairs of interacting drugs the medication safety report ranks. */
+    public static final int TOP_PAIRS = 10;
+
+    /** Page size limits of the audit log search (UC-REPORT-05). */
+    public static final int AUDIT_DEFAULT_SIZE = 50;
+    public static final int AUDIT_MAX_SIZE = 200;
+    public static final int AUDIT_ENTITY_MAX = 100;
+    public static final int AUDIT_TARGET_MAX = 50;
+
+    public static final String MSG_NO_PRESCRIPTIONS = "No locked prescriptions found for the selected criteria.";
+    public static final String MSG_NO_AUDIT_LOGS = "No system activity logs found matching the specified criteria.";
+
     public static final String MSG_NO_INTAKE = "No patient intake records found for the selected timeframe.";
     public static final String MSG_NO_BEDS = "No beds configured for the selected clinical department.";
     public static final String MSG_NO_DIAGNOSES = "No valid diagnostic data found for the selected criteria.";

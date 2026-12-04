@@ -114,4 +114,58 @@ final class ReportIntegrationFixture {
         jdbc.update("INSERT INTO medical_alert (alert_id, vitals_id, severity) VALUES (?, ?, 'RED')",
                 "alt_" + UUID.randomUUID(), vitalsId);
     }
+
+    /** An open (in progress, unlocked) encounter, where a prescription can still be written. */
+    String openEncounter(String patientId, String doctorStaffId) {
+        String id = "enc_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO clinical_encounter (encounter_id, patient_id, record_id, doctor_id, "
+                + "chief_complaint, status) VALUES (?, ?, ?, ?, 'cough', 'IN_PROGRESS')",
+                id, patientId, "rec_" + patientId, doctorStaffId);
+        return id;
+    }
+
+    void medication(String id, String tradeName, String ingredient, String code) {
+        jdbc.update("INSERT INTO medication (medication_id, commercial_name, active_ingredient, dosage_strength, "
+                + "unit_of_measure, administration_route, medication_code) VALUES (?, ?, ?, '500', 'mg', 'Uống', ?)",
+                id, tradeName, ingredient, code);
+    }
+
+    /** A prescription written straight in its final state, as the tests of the database do; returns its id. */
+    String prescription(String encounterId, String doctorStaffId, String code, String status, String prescribedAt,
+                        String parentId) {
+        String id = "pre_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO prescription (prescription_id, encounter_id, doctor_id, prescribed_date_time, status, "
+                + "prescription_code, parent_prescription_id) VALUES (?, ?, ?, CAST(? AS timestamptz), ?, ?, ?)",
+                id, encounterId, doctorStaffId, prescribedAt, status, code, parentId);
+        return id;
+    }
+
+    void line(String prescriptionId, String medicationId) {
+        jdbc.update("INSERT INTO prescription_detail (detail_id, prescription_id, medication_id, quantity, "
+                + "duration_days) VALUES (?, ?, ?, 10, 5)", "det_" + UUID.randomUUID(), prescriptionId, medicationId);
+    }
+
+    void safetyCheck(String prescriptionId, String doctorStaffId, String evaluatedAt, String decision,
+                     String justification, String warningsJson) {
+        jdbc.update("INSERT INTO medication_safety_check (check_id, prescription_id, doctor_id, "
+                + "evaluation_date_time, system_decision, clinical_justification, warning_list_json) "
+                + "VALUES (?, ?, ?, CAST(? AS timestamptz), ?, ?, CAST(? AS jsonb))",
+                "chk_" + UUID.randomUUID(), prescriptionId, doctorStaffId, evaluatedAt, decision, justification,
+                warningsJson);
+    }
+
+    void staffDepartment(String staffId, String department) {
+        jdbc.update("INSERT INTO staff_department (id, department_code, staff_id) VALUES (?, ?, ?)",
+                "sd_" + UUID.randomUUID(), department, staffId);
+    }
+
+    /** An audit row; {@code actorUserId} and {@code diffJson} may be null. Returns its id. */
+    String audit(String actorUserId, String at, String action, String entity, String target, String outcome,
+                 String diffJson) {
+        String id = "log_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO system_audit_log (log_id, actor_id, action_timestamp, action_type, data_entity, "
+                + "target_id, outcome, change_diff) VALUES (?, ?, CAST(? AS timestamptz), ?, ?, ?, ?, "
+                + "CAST(? AS jsonb))", id, actorUserId, at, action, entity, target, outcome, diffJson);
+        return id;
+    }
 }

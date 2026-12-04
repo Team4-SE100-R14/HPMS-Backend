@@ -292,3 +292,5 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | HEALTH_RECORD_NOT_FOUND | RPT_006 | Không tìm thấy hồ sơ sức khỏe của bệnh nhân này (HTTP 404; UC-REPORT-03) |
 | NO_VITAL_DATA | RPT_007 | Bệnh nhân chưa có dữ liệu dấu hiệu sinh tồn để phân tích (HTTP 404; UC-REPORT-03) |
 | PATIENT_ACCESS_DENIED | RPT_008 | Bạn chưa từng khám hoặc điều trị bệnh nhân này nên không được xem diễn tiến sinh hiệu (HTTP 403; UC-REPORT-03) |
+| AUDIT_SCOPE_FORBIDDEN | RPT_009 | Bạn không có quyền tra cứu nhật ký ngoài phạm vi khoa/phòng được cấp (HTTP 403; UC-REPORT-05: người tra cứu không thuộc khoa nào, hoặc lọc theo người thực hiện ngoài khoa của mình) |
+| AUDIT_LOG_NOT_FOUND | RPT_010 | Không tìm thấy bản ghi nhật ký này (HTTP 404; cũng trả khi bản ghi nằm ngoài phạm vi của người tra cứu) |
