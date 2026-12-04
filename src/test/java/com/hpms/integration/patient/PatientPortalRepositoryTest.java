@@ -388,7 +388,6 @@ class PatientPortalRepositoryTest {
         admission("BA-1", "BN-1", "DISCHARGED", JULY, JULY.plusSeconds(86400 * 5), "I10", "Ổn định");
         admission("BA-2", "BN-1", "DISCHARGED", SEPTEMBER, SEPTEMBER.plusSeconds(86400 * 3), null, null);
         admission("BA-3", "BN-1", "UNDER_TREATMENT", AUGUST, null, "J00", null);   // still in treatment
-        admission("BA-4", "BN-1", "INITIALIZED", AUGUST, null, null, null);        // waiting for a bed
         admission("BA-5", "BN-2", "DISCHARGED", SEPTEMBER, SEPTEMBER.plusSeconds(86400), "I10", "Đỡ"); // another patient
 
         Page<InpatientSummaryRow> page = inpatients.findPatientAdmissions("BN-1", "DISCHARGED", PageRequest.of(0, 10));
@@ -406,6 +405,18 @@ class PatientPortalRepositoryTest {
         // an admission with no ICD-10 code or conclusion is still listed
         assertThat(page.getContent().get(0).icd10Code()).isNull();
         assertThat(page.getContent().get(0).dischargeConclusion()).isNull();
+    }
+
+    @Test
+    @DisplayName("An admission still waiting for a bed is not listed among the discharged ones")
+    void admissionWaitingForBedIsNotListed() {
+        // a patient has one open admission at most, so the waiting one gets a test of its own
+        admission("BA-1", "BN-1", "DISCHARGED", JULY, JULY.plusSeconds(86400), "I10", "Ổn định");
+        admission("BA-2", "BN-1", "INITIALIZED", AUGUST, null, null, null);
+
+        Page<InpatientSummaryRow> page = inpatients.findPatientAdmissions("BN-1", "DISCHARGED", PageRequest.of(0, 10));
+
+        assertThat(page.getContent()).extracting(InpatientSummaryRow::inpatientId).containsExactly("BA-1");
     }
 
     @Test
