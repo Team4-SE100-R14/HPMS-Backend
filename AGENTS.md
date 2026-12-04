@@ -88,14 +88,13 @@ Follow standard Spring Boot package organization under `src/main/java/com/hpms/`
 ### 3. Git Workflow, Commits, and PRs
 - **Branch Hierarchy**:
   - `main`: Production-ready branch. Direct commits are forbidden.
-  - `staging`: Pre-production team integration branch (*nhánh tích hợp tiền sản xuất*). All team feature PRs target `staging`.
-  - `features/<task-id>` or `fixes/<task-id>`: Work branches created from `staging`. (There is NO `dev` branch).
+  - `features/<task-id>` or `fixes/<task-id>`: Work branches created from `main`. (There is NO `dev` branch and no `staging` branch.)
 - **Commit Format (Scope-based)**:
   - Format: `<type>(<scope>): <short description in imperative mood>`
   - Commits MUST use `<scope>`, not task-id (e.g., `feat(alert): add critical hypoxia emergency trigger`, `fix(appointment): prevent double booking on slot`).
 - **Pull Request Convention (Task-ID based)**:
   - Format: `<type>(<TASK-ID>): <short description>` (e.g., `feat(TASK-105): implement patient appointment booking API`).
-  - PRs must target `staging`.
+  - PRs must target `main`.
 
 ### 4. Verification & Operational Commands
 

@@ -279,3 +279,11 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | RESULT_TECHNICIAN_ONLY | CLS_021 | Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên (HTTP 403) |
 | IDEMPOTENCY_KEY_REUSED | CLS_022 | Khóa Idempotency-Key này đã được dùng cho một yêu cầu chỉ định khác (HTTP 422) |
 | ORDER_NOT_COMPLETED | CLS_023 | Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả (HTTP 409) |
+
+## Reports & Statistics (`ReportErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| START_AFTER_END | RPT_001 | Start date cannot exceed end date. (HTTP 400; UC-REPORT-01A) |
+| END_IN_FUTURE | RPT_002 | End date cannot be later than today. (HTTP 400; UC-REPORT-01A) |
+| DEPARTMENT_INVALID | RPT_003 | Khoa không tồn tại hoặc không phải khoa điều trị nội trú. Vui lòng chọn lại khoa hoặc chọn ALL. (HTTP 400; UC-REPORT-01B) |
