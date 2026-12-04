@@ -11,7 +11,13 @@ public enum ReportErrorCode implements BaseErrorCode {
     END_IN_FUTURE("RPT_002", "End date cannot be later than today.", HttpStatus.BAD_REQUEST),
     DEPARTMENT_INVALID("RPT_003",
             "Khoa không tồn tại hoặc không phải khoa điều trị nội trú. Vui lòng chọn lại khoa hoặc chọn ALL.",
-            HttpStatus.BAD_REQUEST);
+            HttpStatus.BAD_REQUEST),
+    INVALID_FILTER("RPT_004", "Tiêu chí thống kê không hợp lệ", HttpStatus.BAD_REQUEST),
+    INVALID_PATIENT_CODE("RPT_005", "Mã bệnh nhân không đúng định dạng BN-YY-xxxx", HttpStatus.BAD_REQUEST),
+    HEALTH_RECORD_NOT_FOUND("RPT_006", "Không tìm thấy hồ sơ sức khỏe của bệnh nhân này", HttpStatus.NOT_FOUND),
+    NO_VITAL_DATA("RPT_007", "Bệnh nhân chưa có dữ liệu dấu hiệu sinh tồn để phân tích", HttpStatus.NOT_FOUND),
+    PATIENT_ACCESS_DENIED("RPT_008", "Bạn chưa từng khám hoặc điều trị bệnh nhân này nên không được xem diễn tiến sinh hiệu",
+            HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;

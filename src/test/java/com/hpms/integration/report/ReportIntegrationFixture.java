@@ -64,4 +64,54 @@ final class ReportIntegrationFixture {
                 + "release_reason) VALUES (?, ?, ?, CAST(? AS timestamptz), CAST(? AS timestamptz), ?)",
                 "his_" + UUID.randomUUID(), inpatientId, bedId, startAt, endAt, reason);
     }
+
+    /** A user and staff profile of the role; returns {@code [userId, staffId]}. */
+    String[] staff(String role) {
+        return staffMaker.staff(role);
+    }
+
+    void icd(String code, String name) {
+        jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                code, name);
+    }
+
+    /** A signed-off visit with a final diagnosis ({@code icd} may be null) examined by {@code doctorStaffId}. */
+    String diagnosedVisit(String patientId, String examAt, String icd, String doctorStaffId) {
+        String id = "enc_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO clinical_encounter (encounter_id, patient_id, record_id, doctor_id, exam_date_time, "
+                + "chief_complaint, status, is_locked, completion_time, locked_at, final_icd10_code) "
+                + "VALUES (?, ?, ?, ?, CAST(? AS timestamptz), 'cough', 'COMPLETED', TRUE, CAST(? AS timestamptz), "
+                + "CAST(? AS timestamptz), ?)", id, patientId, "rec_" + patientId, doctorStaffId, examAt, examAt,
+                examAt, icd);
+        return id;
+    }
+
+    /** Discharges and locks an inpatient record with its diagnosis. */
+    void lockDischarge(String inpatientId, String icd) {
+        jdbc.update("UPDATE inpatient_record SET locked_at = discharge_date_time, icd10_code = ? "
+                + "WHERE inpatient_id = ?", icd, inpatientId);
+    }
+
+    /** A patient whose code is chosen by the test. */
+    String patientWithCode(String code, String gender, String dateOfBirth) {
+        jdbc.update("INSERT INTO patient (patient_id, full_name, date_of_birth, gender, phone_number, "
+                + "emergency_contact_name, emergency_contact_phone) VALUES (?, 'Test', CAST(? AS date), ?, ?, 'C', ?)",
+                code, dateOfBirth, gender, "enc_" + UUID.randomUUID(), "enc_" + UUID.randomUUID());
+        jdbc.update("INSERT INTO health_record (record_id, patient_id) VALUES (?, ?)", "rec_" + code, code);
+        return code;
+    }
+
+    /** A sheet of the encounter; a null value is a sign the sheet left out. Returns its id. */
+    String sheet(String encounterId, String at, Integer systolic, Integer pulse) {
+        String id = "vit_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO vital_signs_record (vitals_id, encounter_id, measurement_context, "
+                + "recorded_date_time, systolic_bp, pulse_rate, consciousness_level) "
+                + "VALUES (?, ?, 'TRIAGE', CAST(? AS timestamptz), ?, ?, 'A')", id, encounterId, at, systolic, pulse);
+        return id;
+    }
+
+    void alertOn(String vitalsId) {
+        jdbc.update("INSERT INTO medical_alert (alert_id, vitals_id, severity) VALUES (?, ?, 'RED')",
+                "alt_" + UUID.randomUUID(), vitalsId);
+    }
 }

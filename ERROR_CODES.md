@@ -287,3 +287,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | START_AFTER_END | RPT_001 | Start date cannot exceed end date. (HTTP 400; UC-REPORT-01A) |
 | END_IN_FUTURE | RPT_002 | End date cannot be later than today. (HTTP 400; UC-REPORT-01A) |
 | DEPARTMENT_INVALID | RPT_003 | Khoa không tồn tại hoặc không phải khoa điều trị nội trú. Vui lòng chọn lại khoa hoặc chọn ALL. (HTTP 400; UC-REPORT-01B) |
+| INVALID_FILTER | RPT_004 | Tiêu chí thống kê không hợp lệ (HTTP 400; UC-REPORT-02: top khác 10/50 hoặc giới tính ngoài MALE/FEMALE/OTHER) |
+| INVALID_PATIENT_CODE | RPT_005 | Mã bệnh nhân không đúng định dạng BN-YY-xxxx (HTTP 400; UC-REPORT-03) |
+| HEALTH_RECORD_NOT_FOUND | RPT_006 | Không tìm thấy hồ sơ sức khỏe của bệnh nhân này (HTTP 404; UC-REPORT-03) |
+| NO_VITAL_DATA | RPT_007 | Bệnh nhân chưa có dữ liệu dấu hiệu sinh tồn để phân tích (HTTP 404; UC-REPORT-03) |
+| PATIENT_ACCESS_DENIED | RPT_008 | Bạn chưa từng khám hoặc điều trị bệnh nhân này nên không được xem diễn tiến sinh hiệu (HTTP 403; UC-REPORT-03) |
