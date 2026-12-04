@@ -66,6 +66,10 @@ public class MedicalAlert {
     @Column(name = "alert_code", length = 50)
     private String alertCode;
 
+    /** The number the alert was broadcast under (SSE event id); null until it is broadcast. */
+    @Column(name = "event_sequence")
+    private Long eventSequence;
+
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 

@@ -14,7 +14,8 @@ src/main/resources/db/seed/
 ├── 03_seed_paraclinical_services.sql # Paraclinical service catalog (3 laboratory, 3 imaging)
 ├── 04_seed_icd10_diagnoses.sql # ICD-10 diagnostic catalog (500 three-character categories)
 ├── 05_seed_inpatient_demo.sql # Three inpatient admissions of the demo patient (2 discharged, 1 in treatment)
-├── 06_seed_medications.sql    # Standardized hospital formulary (50 essential medications with clean INN)
+├── 06_seed_inpatient_fixtures.sql # Two admitted patients in beds of the inpatient ward (vital sign monitoring dev data)
+├── 07_seed_medications.sql    # Standardized hospital formulary (50 essential medications with clean INN)
 └── README.md                   # Seed documentation & credentials reference
 ```
 
@@ -66,6 +67,9 @@ docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/se
 
 # 4. Seed demo inpatient admissions for the patient portal (run after 01, 02 and 04; safe to run more than once)
 docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/seed/05_seed_inpatient_demo.sql
+
+# 5. Seed two patients under treatment in beds of the inpatient ward, for bedside vital sign monitoring (run after 01 and 02)
+docker exec -i hpms-postgres psql -U postgres -d hpms < src/main/resources/db/seed/06_seed_inpatient_fixtures.sql
 ```
 
 ### 2. Using Local PostgreSQL Client (`psql`)
@@ -75,7 +79,7 @@ psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/01_s
 psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/02_seed_role_accounts.sql
 psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/03_seed_paraclinical_services.sql
 psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/04_seed_icd10_diagnoses.sql
-psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/06_seed_medications.sql
+psql -h localhost -p 5432 -U postgres -d hpms -f src/main/resources/db/seed/07_seed_medications.sql
 ```
 
 ### 3. Using Database GUI Tools (DBeaver, DataGrip, TablePlus, pgAdmin)

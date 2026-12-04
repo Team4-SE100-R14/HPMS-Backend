@@ -192,17 +192,23 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | Enum Name | Code | Message |
 |---|---|---|
 | VITAL_SIGN_NOT_FOUND | VIT_001 | Không tìm thấy bản ghi sinh hiệu |
-| PHYSIOLOGICAL_VALUE_OUT_OF_BOUNDS | VIT_002 | Giá trị sinh lý nằm ngoài giới hạn có thể có ở người |
+| PHYSIOLOGICAL_VALUE_OUT_OF_BOUNDS | VIT_002 | Value falls outside acceptable physiological limits. (HTTP 422, khi vi phạm kiểm tra trường dữ liệu thì HTTP 400 `SYS_002` kèm tên trường) |
 | DEVICE_NOT_RECOGNIZED | VIT_003 | Thiết bị theo dõi chưa được ghép đôi hoặc không được nhận diện |
 | SPO2_VALUE_INVALID | VIT_004 | Độ bão hòa oxy SpO2 phải nằm trong khoảng từ 0 đến 100 |
 | BLOOD_PRESSURE_INVALID | VIT_005 | Huyết áp tâm thu phải lớn hơn huyết áp tâm trương |
+| INPATIENT_NOT_FOUND | VIT_006 | Không tìm thấy hồ sơ nội trú (HTTP 404) |
+| INPATIENT_NOT_UNDER_TREATMENT | VIT_007 | Chỉ ghi sinh hiệu cho bệnh án nội trú đang điều trị; hồ sơ đã xuất viện hoặc chưa tiếp nhận điều trị (HTTP 409) |
+| MEASUREMENT_TIME_IN_FUTURE | VIT_008 | Thời điểm đo không được sau thời điểm hiện tại của hệ thống (HTTP 422) |
+| NO_VITAL_VALUE | VIT_009 | Phiếu sinh hiệu phải có ít nhất một chỉ số đo được (HTTP 422) |
+| VITAL_SIGN_ALREADY_VOIDED | VIT_010 | Phiếu sinh hiệu này đã được hủy trước đó (HTTP 409) |
+| VITAL_SIGN_VOID_NOT_ALLOWED | VIT_011 | Chỉ được hủy phiếu sinh hiệu của bệnh án nội trú đang điều trị (HTTP 409) |
 
 ## Emergency Alert Engine (`AlertErrorCode`)
 
 | Enum Name | Code | Message |
 |---|---|---|
-| ALERT_NOT_FOUND | ALT_001 | Không tìm thấy cảnh báo y tế khẩn cấp |
-| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Cảnh báo khẩn cấp đã được tiếp nhận |
+| ALERT_NOT_FOUND | ALT_001 | Không tìm thấy cảnh báo y tế khẩn cấp (HTTP 404; cũng trả khi cảnh báo thuộc khoa mà người gọi không làm việc) |
+| ALERT_ALREADY_ACKNOWLEDGED | ALT_002 | Cảnh báo khẩn cấp đã được tiếp nhận (chưa dùng: `POST /alerts/{id}/acknowledge` trả 200 kèm kết quả của người tiếp nhận trước) |
 | ALERT_ALREADY_RESOLVED | ALT_003 | Cảnh báo khẩn cấp đã được đánh dấu xử lý xong |
 | CRITICAL_LEVEL_INVALID | ALT_004 | Mức độ nghiêm trọng của cảnh báo khẩn cấp không hợp lệ |
 

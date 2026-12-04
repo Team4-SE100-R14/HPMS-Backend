@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 28;
+    private static final int MIGRATION_COUNT = 31;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -174,6 +174,36 @@ class DatabaseMigrationTest {
             var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_account");
             rs.next();
             assertThat(rs.getInt(1)).isEqualTo(6);
+        }
+    }
+    @Test
+    @DisplayName("Should seed the vital sign thresholds and policy, and load the development seed files in order")
+    void shouldSeedMonitoringData() throws Exception {
+        String url = newDatabase();
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            var thresholds = stmt.executeQuery("SELECT count(*) FROM vital_threshold_config");
+            thresholds.next();
+            assertThat(thresholds.getInt(1)).isEqualTo(6);
+            var spo2 = stmt.executeQuery("SELECT red_low_max, yellow_low_max FROM vital_threshold_config "
+                    + "WHERE parameter_name = 'SPO2'");
+            spo2.next();
+            assertThat(spo2.getInt(1)).isEqualTo(91);
+            assertThat(spo2.getInt(2)).isEqualTo(93);
+            var policy = stmt.executeQuery("SELECT setting_value FROM monitoring_setting "
+                    + "WHERE setting_key = 'ALERT_SUPPRESSION_MINUTES'");
+            policy.next();
+            assertThat(policy.getInt(1)).isEqualTo(15);
+
+            for (String seed : new String[] {"01_seed_departments.sql", "02_seed_role_accounts.sql",
+                    "06_seed_inpatient_fixtures.sql"}) {
+                stmt.execute(new String(getClass().getResourceAsStream("/db/seed/" + seed).readAllBytes(),
+                        StandardCharsets.UTF_8));
+            }
+            var admitted = stmt.executeQuery("SELECT count(*) FROM inpatient_record WHERE status = 'UNDER_TREATMENT'");
+            admitted.next();
+            assertThat(admitted.getInt(1)).isEqualTo(2);
         }
     }
 }

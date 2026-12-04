@@ -27,4 +27,12 @@ public final class RedisKeys {
     public static final String QUEUE_EVENT_SEQUENCE = ROOT + "queue-event-seq";
     /** Display-masked patient detail cached by the front-desk lookup (cache-aside). */
     public static final String PATIENT_DETAIL = ROOT + "patient-detail:";
+    /** Cooldown of an alert per inpatient, parameter and level (UC-REC-05.4.a). */
+    public static final String ALERT_COOLDOWN = ROOT + "alert-cooldown:";
+    /** The counter that numbers every broadcast alert (the SSE event id), one for all wards. */
+    public static final String ALERT_SEQUENCE = ROOT + "alert-sequence";
+    /** Per-ward replay buffer of broadcast alerts: a sorted set scored by the event id. */
+    public static final String ALERT_BUFFER = ROOT + "alert-buffer:";
+    /** Per-ward highest event id that fell out of the replay buffer by size or age. */
+    public static final String ALERT_BUFFER_TRIMMED = ROOT + "alert-buffer-trimmed:";
 }
