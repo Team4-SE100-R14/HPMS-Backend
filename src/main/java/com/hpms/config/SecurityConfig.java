@@ -2,6 +2,7 @@ package com.hpms.config;
 
 import com.hpms.constant.AuthConstants;
 import com.hpms.enums.Role;
+import com.hpms.service.security.ticket.StreamTicketService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -18,7 +19,9 @@ import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 import java.util.Collection;
 import java.util.List;
@@ -30,7 +33,8 @@ import java.util.Map;
  * Cross-Origin Resource Sharing (CORS), JWT bearer authentication and URL authorization rules.
  *
  * <p>Two kinds of JWT are accepted: a short-lived {@code mfa_pending} token (only valid on
- * {@code /api/v1/auth/mfa/**}) and a full {@code access} token (required everywhere else).
+ * {@code /api/v1/auth/mfa/**}) and a full {@code access} token (required everywhere else). The two SSE stream URLs
+ * also accept a one-time {@code ?ticket=} in place of the Bearer header (see {@link StreamTicketFilter}).
  */
 @Configuration
 @EnableWebSecurity
@@ -39,11 +43,17 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   JsonAuthErrorHandler errorHandler) throws Exception {
+                                                   JsonAuthErrorHandler errorHandler,
+                                                   StreamTicketService streamTicketService) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // the ticket sits in the URL, so it must not leak to other sites through the Referer header
+                .headers(headers -> headers.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER)))
+                // before the bearer filter: a stream URL with a ticket has no Authorization header to read
+                .addFilterBefore(new StreamTicketFilter(streamTicketService, errorHandler),
+                        BearerTokenAuthenticationFilter.class)
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(errorHandler)
                         .accessDeniedHandler(errorHandler))
@@ -106,7 +116,7 @@ public class SecurityConfig {
         return converter;
     }
 
-    private static Collection<GrantedAuthority> authoritiesOf(Jwt jwt) {
+    static Collection<GrantedAuthority> authoritiesOf(Jwt jwt) {
         String type = jwt.getClaimAsString(AuthConstants.CLAIM_TOKEN_TYPE);
         if (AuthConstants.TOKEN_TYPE_MFA_PENDING.equals(type)) {
             return List.of(new SimpleGrantedAuthority(AuthConstants.AUTHORITY_MFA_PENDING));
