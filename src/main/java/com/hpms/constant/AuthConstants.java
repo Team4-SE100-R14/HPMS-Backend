@@ -25,6 +25,13 @@ public final class AuthConstants {
     public static final Duration ACCESS_TOKEN_TTL = Duration.ofMinutes(15);
     public static final Duration REFRESH_TOKEN_TTL = Duration.ofDays(7);
 
+    // Stream tickets: let a browser EventSource, which cannot send a Bearer header, open an SSE stream
+    /** How long a ticket can be exchanged; short because it travels in a URL. */
+    public static final Duration STREAM_TICKET_TTL = Duration.ofSeconds(30);
+    public static final String STREAM_TICKET_PARAM = "ticket";
+    /** 256 bits, so a ticket cannot be guessed. */
+    public static final int STREAM_TICKET_BYTES = 32;
+
     // TOTP (RFC 6238)
     public static final String TOTP_ISSUER = "HPMS";
     public static final int TOTP_DIGITS = 6;

@@ -1,17 +1,27 @@
 package com.hpms.support;
 
+import com.hpms.service.security.ticket.StreamTicketService;
+import org.mockito.Mockito;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
 /**
- * The resource-server configuration in {@code SecurityConfig} needs a {@link JwtDecoder}. Slice tests authenticate
+ * {@code SecurityConfig} also needs a {@link StreamTicketService} (a mock here, as no slice test uses tickets
+ * unless it replaces it with its own {@code @MockitoBean}).
+ *
+ * <p>The resource-server configuration in {@code SecurityConfig} needs a {@link JwtDecoder}. Slice tests authenticate
  * with {@code SecurityMockMvcRequestPostProcessors.jwt()}, which skips decoding, so this one rejects every real
  * token: a slice test can never pass by accident because it sent a token.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class SliceSecurityTestConfig {
+
+    @Bean
+    StreamTicketService streamTicketService() {
+        return Mockito.mock(StreamTicketService.class);
+    }
 
     @Bean
     JwtDecoder jwtDecoder() {

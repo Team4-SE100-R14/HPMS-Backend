@@ -28,9 +28,9 @@ import java.util.List;
  * The live alert desk of the wards (UC-REC-05.3.*). The wards of a caller come from the {@code khoaPhongIds} claim of
  * their token, never from the URL. Nurses and doctors only; responses carry clinical data and are never cached.
  *
- * <p>The stream is read with a fetch-based SSE client, because the browser's {@code EventSource} cannot send the
- * Bearer header. It ends when the token expires; the client refreshes the token and reconnects with
- * {@code Last-Event-ID}.
+ * <p>The stream accepts the Bearer header (a fetch-based SSE client) or a one-time {@code ?ticket=} from
+ * {@code POST /api/v1/auth/stream-tickets} (the browser's {@code EventSource} cannot send the Bearer header). It ends
+ * when the token expires; the client refreshes the token and reconnects, with {@code Last-Event-ID} when it can.
  */
 @RestController
 @RequestMapping("/api/v1/monitoring/alerts")
