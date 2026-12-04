@@ -22,6 +22,7 @@ public final class AuditConstants {
     public static final String ACTION_VIEW = "VIEW";
     public static final String ACTION_CANCEL = "CANCEL";
     public static final String ACTION_SYSTEM_WARNING = "SYSTEM_WARNING";
+    public static final String ACTION_EXPORT = "EXPORT";
 
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
@@ -58,6 +59,9 @@ public final class AuditConstants {
     public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";
     public static final String ENTITY_PARACLINICAL_DETAIL = "paraclinical_order_detail";
     public static final String ENTITY_MEDIA_ATTACHMENT = "media_attachment";
+
+    // data_entity: reports
+    public static final String ENTITY_REPORT_EXPORT = "report.export";
 
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";

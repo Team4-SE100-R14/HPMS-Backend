@@ -33,7 +33,7 @@ public class AuditLogReportServiceImpl implements AuditLogReportService {
     private static final Set<String> ACTIONS = Set.of(AuditConstants.ACTION_LOGIN, AuditConstants.ACTION_LOGOUT,
             AuditConstants.ACTION_VIEW, AuditConstants.ACTION_ADD, AuditConstants.ACTION_UPDATE,
             AuditConstants.ACTION_CANCEL, AuditConstants.ACTION_LOCK, AuditConstants.ACTION_AUTO_LOCK,
-            AuditConstants.ACTION_DELETE, "EXPORT", AuditConstants.ACTION_UNMASK, AuditConstants.ACTION_RESET_MFA,
+            AuditConstants.ACTION_DELETE, AuditConstants.ACTION_EXPORT, AuditConstants.ACTION_UNMASK, AuditConstants.ACTION_RESET_MFA,
             AuditConstants.ACTION_SYSTEM_WARNING);
     private static final Set<String> OUTCOMES = Set.of(AuditConstants.OUTCOME_SUCCESS, AuditConstants.OUTCOME_FAILURE);
     /** Stands in for the department list of an unscoped search, which ignores it. */

@@ -20,7 +20,10 @@ public enum ReportErrorCode implements BaseErrorCode {
             HttpStatus.FORBIDDEN),
     AUDIT_SCOPE_FORBIDDEN("RPT_009",
             "Bạn không có quyền tra cứu nhật ký ngoài phạm vi khoa/phòng được cấp", HttpStatus.FORBIDDEN),
-    AUDIT_LOG_NOT_FOUND("RPT_010", "Không tìm thấy bản ghi nhật ký này", HttpStatus.NOT_FOUND);
+    AUDIT_LOG_NOT_FOUND("RPT_010", "Không tìm thấy bản ghi nhật ký này", HttpStatus.NOT_FOUND),
+    EXPORT_FORBIDDEN("RPT_011", "Bạn không có quyền xuất báo cáo này", HttpStatus.FORBIDDEN),
+    REPORT_UNKNOWN("RPT_012", "Không có báo cáo với mã này", HttpStatus.NOT_FOUND),
+    EXPORT_FAILED("RPT_013", "Xuất báo cáo thất bại. Vui lòng thử lại sau.", HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final String code;
     private final String message;

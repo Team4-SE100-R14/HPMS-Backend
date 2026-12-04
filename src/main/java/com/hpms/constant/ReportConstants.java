@@ -53,6 +53,16 @@ public final class ReportConstants {
     public static final int AUDIT_ENTITY_MAX = 100;
     public static final int AUDIT_TARGET_MAX = 50;
 
+    /** Rows an export reads from the database at a time (the audit trail and the bed history are streamed). */
+    public static final int EXPORT_PAGE_SIZE = 1000;
+    /** An XLSX sheet holds 1,048,576 rows; a longer table continues on a further sheet. */
+    public static final int SHEET_ROW_LIMIT = 1_000_000;
+    /** Rows of a PDF table written before the page is flushed, so a long table never sits in memory. */
+    public static final int PDF_CHUNK_ROWS = 500;
+    public static final String EXPORT_STATUS_COMPLETED = "COMPLETED";
+    public static final String EXPORT_STATUS_FAILED = "FAILED";
+    public static final String HOSPITAL_NAME_PROPERTY = "${hpms.report.hospital-name:Hospital & Patient Management System (HPMS)}";
+
     public static final String MSG_NO_PRESCRIPTIONS = "No locked prescriptions found for the selected criteria.";
     public static final String MSG_NO_AUDIT_LOGS = "No system activity logs found matching the specified criteria.";
 

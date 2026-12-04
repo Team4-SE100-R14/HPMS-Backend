@@ -70,7 +70,7 @@ public class CorsConfig {
         config.setAllowedMethods(trimmedMethods);
         config.setMaxAge(maxAge);
         // headers a cross-origin page may read: Idempotent-Replayed tells a client its retry created nothing new
-        config.setExposedHeaders(List.of(IdempotentResponses.HEADER_REPLAYED));
+        config.setExposedHeaders(List.of(IdempotentResponses.HEADER_REPLAYED, "Content-Disposition", "X-Report-SHA256"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
