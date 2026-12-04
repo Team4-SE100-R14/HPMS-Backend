@@ -59,6 +59,10 @@ public class ClinicalEncounter {
     @Column(name = "treatment_conclusion", columnDefinition = "TEXT")
     private String treatmentConclusion;
 
+    /** How the visit ended ({@code EncounterDisposition}); empty until sign-off and for visits signed before it existed. */
+    @Column(name = "disposition", length = 30)
+    private String disposition;
+
     @Column(name = "acuity_category", length = 20)
     private String acuityCategory;
 
