@@ -89,6 +89,32 @@ class EncounterSignOffIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("A disposition sent with the sign-off should be stored; none leaves it empty; an unknown one is a 400")
+    void signOffDisposition() throws Exception {
+        Doctor doctor = doctor();
+        String withDisposition = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        String without = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+        String unknown = newEncounter(newPatient(), doctor, "IN_PROGRESS", true);
+
+        mockMvc.perform(post("/api/v1/encounters/" + withDisposition + "/sign-off")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"treatmentConclusion\":\"" + CONCLUSION + "\",\"disposition\":\"TRANSFER_OUT\"}"))
+                .andExpect(status().isOk());
+        signOff(doctor, without, CONCLUSION).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/encounters/" + unknown + "/sign-off")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"treatmentConclusion\":\"" + CONCLUSION + "\",\"disposition\":\"HOME\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(encounterRepository.findById(withDisposition).orElseThrow().getDisposition())
+                .isEqualTo("TRANSFER_OUT");
+        assertThat(encounterRepository.findById(without).orElseThrow().getDisposition()).isNull();
+        assertThat(encounterRepository.findById(unknown).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
+    }
+
+    @Test
     @DisplayName("Signing the same encounter again should be refused with 409 and leave the first signature alone")
     void signTwice() throws Exception {
         Doctor doctor = doctor();

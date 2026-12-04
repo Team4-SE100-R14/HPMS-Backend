@@ -1,8 +1,11 @@
 package com.hpms.entity.analytics;
 
 import lombok.*;
-import com.hpms.entity.auth.MedicalStaff;
+import com.hpms.entity.auth.UserAccount;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import java.time.Instant;
 
 /**
@@ -29,12 +32,13 @@ public class ReportExportLog {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "generated_by_user_id")
-    private MedicalStaff generatedByUser;
+    private UserAccount generatedByUser;
 
     @Builder.Default
     @Column(name = "generated_at", nullable = false)
     private Instant generatedAt = Instant.now();
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "filter_criteria_json", columnDefinition = "jsonb")
     private String filterCriteriaJson;
 

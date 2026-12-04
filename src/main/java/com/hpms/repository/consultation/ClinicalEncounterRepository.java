@@ -80,6 +80,9 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     boolean existsActiveEncounter(@Param("patientId") String patientId, @Param("staffId") String staffId,
                                   @Param("activeStatuses") Collection<String> activeStatuses);
 
+    /** Whether the doctor has ever had an encounter with the patient, whatever its status. */
+    boolean existsByPatient_PatientIdAndDoctor_StaffId(String patientId, String staffId);
+
     /**
      * Whether the doctor is examining a patient right now: a visit of that doctor in the given status. A doctor
      * examines one patient at a time.

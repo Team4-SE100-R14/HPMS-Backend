@@ -279,3 +279,21 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | RESULT_TECHNICIAN_ONLY | CLS_021 | Chỉ Kỹ thuật viên CLS mới được nhập kết quả và tải tệp lên (HTTP 403) |
 | IDEMPOTENCY_KEY_REUSED | CLS_022 | Khóa Idempotency-Key này đã được dùng cho một yêu cầu chỉ định khác (HTTP 422) |
 | ORDER_NOT_COMPLETED | CLS_023 | Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả (HTTP 409) |
+
+## Reports & Statistics (`ReportErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| START_AFTER_END | RPT_001 | Start date cannot exceed end date. (HTTP 400; UC-REPORT-01A) |
+| END_IN_FUTURE | RPT_002 | End date cannot be later than today. (HTTP 400; UC-REPORT-01A) |
+| DEPARTMENT_INVALID | RPT_003 | Khoa không tồn tại hoặc không phải khoa điều trị nội trú. Vui lòng chọn lại khoa hoặc chọn ALL. (HTTP 400; UC-REPORT-01B) |
+| INVALID_FILTER | RPT_004 | Tiêu chí thống kê không hợp lệ (HTTP 400; UC-REPORT-02: top khác 10/50 hoặc giới tính ngoài MALE/FEMALE/OTHER) |
+| INVALID_PATIENT_CODE | RPT_005 | Mã bệnh nhân không đúng định dạng BN-YY-xxxx (HTTP 400; UC-REPORT-03) |
+| HEALTH_RECORD_NOT_FOUND | RPT_006 | Không tìm thấy hồ sơ sức khỏe của bệnh nhân này (HTTP 404; UC-REPORT-03) |
+| NO_VITAL_DATA | RPT_007 | Bệnh nhân chưa có dữ liệu dấu hiệu sinh tồn để phân tích (HTTP 404; UC-REPORT-03) |
+| PATIENT_ACCESS_DENIED | RPT_008 | Bạn chưa từng khám hoặc điều trị bệnh nhân này nên không được xem diễn tiến sinh hiệu (HTTP 403; UC-REPORT-03) |
+| AUDIT_SCOPE_FORBIDDEN | RPT_009 | Bạn không có quyền tra cứu nhật ký ngoài phạm vi khoa/phòng được cấp (HTTP 403; UC-REPORT-05: người tra cứu không thuộc khoa nào, hoặc lọc theo người thực hiện ngoài khoa của mình) |
+| AUDIT_LOG_NOT_FOUND | RPT_010 | Không tìm thấy bản ghi nhật ký này (HTTP 404; cũng trả khi bản ghi nằm ngoài phạm vi của người tra cứu) |
+| EXPORT_FORBIDDEN | RPT_011 | Vai trò này không được xuất báo cáo đó (HTTP 403) |
+| REPORT_UNKNOWN | RPT_012 | Mã báo cáo không tồn tại (HTTP 404) |
+| EXPORT_FAILED | RPT_013 | Không tạo được tệp báo cáo; không có tệp nào được gửi, lần xuất được ghi nhận là FAILED (HTTP 500) |
