@@ -20,6 +20,8 @@ public final class AuditConstants {
     public static final String ACTION_LOGOUT = "LOGOUT";
     public static final String ACTION_UNMASK = "UNMASK";
     public static final String ACTION_VIEW = "VIEW";
+    public static final String ACTION_CANCEL = "CANCEL";
+    public static final String ACTION_SYSTEM_WARNING = "SYSTEM_WARNING";
 
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
@@ -42,6 +44,11 @@ public final class AuditConstants {
     /** The visits a doctor has open (in progress or awaiting results), read by that doctor. */
     public static final String ENTITY_MY_ENCOUNTERS = "clinical_encounter.mine";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
+
+    // data_entity: vital signs
+    public static final String ENTITY_VITAL_SIGNS = "vital_signs_record";
+    public static final String ENTITY_VITAL_EVALUATION = "vital_signs_evaluation";
+    public static final String ENTITY_MEDICAL_ALERT = "medical_alert";
 
     // data_entity: paraclinical orders and results
     public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";
