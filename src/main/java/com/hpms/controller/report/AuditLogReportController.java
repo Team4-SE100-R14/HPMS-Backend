@@ -11,8 +11,6 @@ import com.hpms.service.report.AuditLogReportService;
 import com.hpms.service.report.AuditLogReportService.Filter;
 import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.CacheControl;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +29,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/reports/audit-logs")
 @PreAuthorize(ReportConstants.ADMIN_DOCTOR_NURSE)
-public class AuditLogReportController {
+public class AuditLogReportController extends AbstractReportController {
 
     private final AuditLogReportService service;
 
@@ -61,12 +59,5 @@ public class AuditLogReportController {
     @GetMapping("/{logId}")
     public ResponseEntity<BaseResponse<AuditLogDetail>> detail(Caller caller, @PathVariable String logId) {
         return noStore(BaseResponse.ok(service.detail(caller, logId)));
-    }
-
-    private static <T> ResponseEntity<T> noStore(T body) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
     }
 }
