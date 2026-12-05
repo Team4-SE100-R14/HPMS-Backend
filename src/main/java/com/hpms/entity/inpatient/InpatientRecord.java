@@ -62,6 +62,10 @@ public class InpatientRecord {
     @Column(name = "discharge_conclusion", columnDefinition = "TEXT")
     private String dischargeConclusion;
 
+    /** The condition of the patient when leaving the hospital. */
+    @Column(name = "discharge_condition", columnDefinition = "TEXT")
+    private String dischargeCondition;
+
     @Column(name = "follow_up_instructions", columnDefinition = "TEXT")
     private String followUpInstructions;
 

@@ -95,6 +95,14 @@ public final class InpatientConstants {
     public static final String BED_TRANSFER_RELEASE_REASON = "BED_TRANSFER";
     public static final String BED_READY_REASON = "Đã vệ sinh hoặc bảo trì xong, sẵn sàng sử dụng";
 
+    /** Length of each text a doctor writes when the patient leaves: the conclusion, the condition and the advice. */
+    public static final int DISCHARGE_TEXT_MIN_LENGTH = 10;
+    public static final int DISCHARGE_TEXT_MAX_LENGTH = 2000;
+
+    /** The release reason of the stay that ends with the discharge, and the reason written in the bed history. */
+    public static final String DISCHARGE_RELEASE_REASON = "DISCHARGE";
+    public static final String BED_DISCHARGE_REASON = "Bệnh nhân xuất viện, chờ vệ sinh hoặc bảo trì";
+
     /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
     public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }
