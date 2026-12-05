@@ -297,3 +297,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | EXPORT_FORBIDDEN | RPT_011 | Vai trò này không được xuất báo cáo đó (HTTP 403) |
 | REPORT_UNKNOWN | RPT_012 | Mã báo cáo không tồn tại (HTTP 404) |
 | EXPORT_FAILED | RPT_013 | Không tạo được tệp báo cáo; không có tệp nào được gửi, lần xuất được ghi nhận là FAILED (HTTP 500) |
+| INVALID_REPORT_MONTH | RPT_014 | Tháng đánh giá không đúng định dạng YYYY-MM, ở tương lai, bị lặp hoặc quá 3 tháng (HTTP 400; UC-REPORT-07) |
+| AI_REPORT_COOLDOWN | RPT_015 | Báo cáo AI tháng này vừa được kích hoạt trong 15 phút qua; vui lòng chờ trước khi kích hoạt lại (HTTP 429; UC-REPORT-07) |
+| EXTRACT_UNAUTHORIZED | RPT_016 | Thiếu hoặc sai token trích xuất dữ liệu analytics cho data lake (HTTP 401; UC-REPORT-07) |
+| AI_REPORT_CONFIG_INVALID | RPT_017 | Tùy chọn báo cáo AI không hợp lệ: số tháng phải 1–12, số bệnh phải 1–15 (HTTP 400; UC-REPORT-07) |

@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 33;
+    private static final int MIGRATION_COUNT = 34;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -85,6 +85,8 @@ class DatabaseMigrationTest {
                     + "VALUES ('l1', 'u1', 'UNMASK', 'patient.pii', 'SUCCESS')");
             stmt.execute("INSERT INTO system_audit_log (log_id, actor_id, action_type, data_entity, outcome) "
                     + "VALUES ('l2', 'u1', 'RESET_MFA', 'auth.mfa', 'SUCCESS')");
+            stmt.execute("INSERT INTO system_audit_log (log_id, actor_id, action_type, data_entity, outcome) "
+                    + "VALUES ('l4', 'u1', 'TRIGGER_AI_REPORT', 'report.ai', 'SUCCESS')");
             assertThatThrownBy(() -> stmt.execute(
                     "INSERT INTO system_audit_log (log_id, actor_id, action_type, data_entity, outcome) "
                             + "VALUES ('l3', 'u1', 'BOGUS', 'x', 'SUCCESS')"))

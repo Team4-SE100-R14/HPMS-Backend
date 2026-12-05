@@ -3,6 +3,8 @@ package com.hpms.entity.analytics;
 import lombok.*;
 import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 /**
@@ -27,6 +29,7 @@ public class MonthlyAiReport {
     @Column(name = "comparison_period", length = 50)
     private String comparisonPeriod;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "input_metrics_snapshot", columnDefinition = "jsonb")
     private String inputMetricsSnapshot;
 

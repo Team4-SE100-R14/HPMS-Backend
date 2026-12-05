@@ -37,4 +37,6 @@ public final class RedisKeys {
     public static final String ALERT_BUFFER = ROOT + "alert-buffer:";
     /** Per-ward highest event id that fell out of the replay buffer by size or age. */
     public static final String ALERT_BUFFER_TRIMMED = ROOT + "alert-buffer-trimmed:";
+    /** Cooldown of a manual monthly AI report per evaluation month (UC-REPORT-07). */
+    public static final String AI_REPORT_COOLDOWN = ROOT + "ai-report-cooldown:";
 }

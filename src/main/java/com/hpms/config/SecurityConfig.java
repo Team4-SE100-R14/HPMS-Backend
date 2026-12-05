@@ -68,6 +68,9 @@ public class SecurityConfig {
                                 "/api/v1/auth/patient/login",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/public/**",
+                                // machine-to-machine data-lake feed: authenticated by its own shared-secret header,
+                                // validated inside AnalyticsExtractController
+                                "/api/v1/analytics/incremental",
                                 "/actuator/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",

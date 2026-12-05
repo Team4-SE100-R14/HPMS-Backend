@@ -73,4 +73,40 @@ public final class ReportConstants {
     public static final String MSG_MIN_READINGS = "Minimum 2 readings required for trajectory visualization.";
     public static final String MSG_START_AFTER_END = "Start date cannot exceed end date.";
     public static final String MSG_END_IN_FUTURE = "End date cannot be later than today.";
+
+    // --- UC-REPORT-07: monthly operational metrics and the AI summary ---
+
+    /** Default number of months a report compares (the evaluation month and the two before it). */
+    public static final int AI_REPORT_MONTHS = 3;
+    /** An administrator may widen the comparison window up to a full year. */
+    public static final int AI_REPORT_MAX_MONTHS = 12;
+
+    /** A manual trigger is refused for this long after a run of the same evaluation month. */
+    public static final int AI_REPORT_COOLDOWN_MINUTES = 15;
+
+    /** Default number of diagnoses the monthly metrics compare. */
+    public static final int AI_REPORT_TOP_DISEASES = 5;
+    /** An administrator may ask for at most this many diagnoses. */
+    public static final int AI_REPORT_MAX_TOP_DISEASES = 15;
+    /** The previous month is read this deep so every code of the newer top list can be compared. */
+    public static final int AI_REPORT_COMPARISON_DEPTH = 50;
+
+    /** {@code monthly_ai_report.trigger_mode}. */
+    public static final String AI_TRIGGER_MANUAL = "MANUAL";
+    public static final String AI_TRIGGER_SCHEDULED = "SCHEDULED";
+
+    /** {@code monthly_ai_report.fact_check_status}. */
+    public static final String AI_STATUS_PENDING = "PENDING";
+    public static final String AI_STATUS_UNAVAILABLE = "AI_UNAVAILABLE";
+
+    /** The message of the SRS when the AI step could not run. */
+    public static final String MSG_AI_SUMMARY_UNAVAILABLE =
+            "AI summary unavailable. Delivering standard statistical report.";
+    public static final String MSG_AI_TRIGGER_ACCEPTED = "AI report workflow triggered.";
+
+    /** The immutable legal notice every AI briefing must carry (SRS REQ-REPORT-07). */
+    public static final String AI_REPORT_DISCLAIMER = "DISCLAIMER: This summary is generated automatically by "
+            + "Artificial Intelligence for executive operational reference only. It does not replace formal clinical, "
+            + "accounting, or audit reports. Administrators must verify cited numbers against the attached primary "
+            + "report before making operational decisions.";
 }

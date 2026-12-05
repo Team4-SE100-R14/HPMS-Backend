@@ -23,7 +23,17 @@ public enum ReportErrorCode implements BaseErrorCode {
     AUDIT_LOG_NOT_FOUND("RPT_010", "Không tìm thấy bản ghi nhật ký này", HttpStatus.NOT_FOUND),
     EXPORT_FORBIDDEN("RPT_011", "Bạn không có quyền xuất báo cáo này", HttpStatus.FORBIDDEN),
     REPORT_UNKNOWN("RPT_012", "Không có báo cáo với mã này", HttpStatus.NOT_FOUND),
-    EXPORT_FAILED("RPT_013", "Xuất báo cáo thất bại. Vui lòng thử lại sau.", HttpStatus.INTERNAL_SERVER_ERROR);
+    EXPORT_FAILED("RPT_013", "Xuất báo cáo thất bại. Vui lòng thử lại sau.", HttpStatus.INTERNAL_SERVER_ERROR),
+    INVALID_REPORT_MONTH("RPT_014", "Tháng đánh giá không hợp lệ. Dùng định dạng YYYY-MM.", HttpStatus.BAD_REQUEST),
+    AI_REPORT_COOLDOWN("RPT_015",
+            "Monthly AI reporting workflow was triggered recently. Please wait before re-triggering.",
+            HttpStatus.TOO_MANY_REQUESTS),
+    EXTRACT_UNAUTHORIZED("RPT_016",
+            "Analytics extraction token missing or rejected.",
+            HttpStatus.UNAUTHORIZED),
+    AI_REPORT_CONFIG_INVALID("RPT_017",
+            "AI report options are invalid. Months must be 1-12 and top diseases must be 1-15.",
+            HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String message;

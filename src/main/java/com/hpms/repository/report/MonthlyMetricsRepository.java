@@ -1,0 +1,109 @@
+package com.hpms.repository.report;
+
+import com.hpms.entity.consultation.ClinicalEncounter;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+import java.time.Instant;
+
+/**
+ * Read-only aggregates of the monthly operational metrics (UC-REPORT-07). Every figure is hospital-level:
+ * no patient identifier is selected or returned, which is what keeps the AI payload de-identified.
+ *
+ * <p>The ranges are half-open instants {@code [start, end)}. A bed is occupied for the part of the month that an
+ * inpatient record overlaps it; a record still being treated counts up to {@code now}.
+ */
+public interface MonthlyMetricsRepository extends Repository<ClinicalEncounter, String> {
+
+    interface VisitRow {
+        /** Every encounter of the month, whatever its state. */
+        Long getTotal();
+
+        Long getEmergency();
+
+        Long getNonEmergency();
+
+        Long getDischargedHome();
+
+        Long getAdmitted();
+
+        Long getTransferred();
+
+        /** Completed visits whose disposition was not recorded. */
+        Long getUnclassified();
+    }
+
+    interface InpatientRow {
+        Long getAdmissions();
+
+        Long getDischarges();
+
+        /** Null when no record was discharged in the month. */
+        Double getAverageStayDays();
+    }
+
+    interface BedRow {
+        Long getTotalBeds();
+
+        Double getOccupiedBedDays();
+
+        Long getMaintenanceEvents();
+    }
+
+    interface MedicationRow {
+        Long getLockedPrescriptions();
+
+        Long getSafetyOverrides();
+    }
+
+    @Query(value = "SELECT COUNT(*) AS \"total\", "
+            + "COUNT(*) FILTER (WHERE acuity_category = 'EMERGENCY') AS \"emergency\", "
+            + "COUNT(*) FILTER (WHERE acuity_category = 'NON_EMERGENCY') AS \"nonEmergency\", "
+            + "COUNT(*) FILTER (WHERE status = 'COMPLETED' AND disposition = 'OUTPATIENT_COMPLETED') "
+            + "AS \"dischargedHome\", "
+            + "COUNT(*) FILTER (WHERE status = 'COMPLETED' AND disposition = 'INPATIENT_ADMISSION') AS \"admitted\", "
+            + "COUNT(*) FILTER (WHERE status = 'COMPLETED' AND disposition = 'TRANSFER_OUT') AS \"transferred\", "
+            + "COUNT(*) FILTER (WHERE status = 'COMPLETED' AND disposition IS NULL) AS \"unclassified\" "
+            + "FROM clinical_encounter WHERE exam_date_time >= :start AND exam_date_time < :end", nativeQuery = true)
+    VisitRow visits(@Param("start") Instant start, @Param("end") Instant end);
+
+    @Query(value = "SELECT "
+            + "COUNT(*) FILTER (WHERE admission_date_time >= :start AND admission_date_time < :end) AS \"admissions\", "
+            + "COUNT(*) FILTER (WHERE status = 'DISCHARGED' AND discharge_date_time >= :start "
+            + "AND discharge_date_time < :end) AS \"discharges\", "
+            + "AVG(EXTRACT(EPOCH FROM (discharge_date_time - admission_date_time)) / 86400.0) "
+            + "FILTER (WHERE status = 'DISCHARGED' AND discharge_date_time >= :start "
+            + "AND discharge_date_time < :end) AS \"averageStayDays\" "
+            + "FROM inpatient_record", nativeQuery = true)
+    InpatientRow inpatients(@Param("start") Instant start, @Param("end") Instant end);
+
+    @Query(value = "SELECT "
+            + "(SELECT COUNT(*) FROM bed b JOIN department d ON d.department_code = b.department_code "
+            + "WHERE d.department_type = 'INPATIENT') AS \"totalBeds\", "
+            + "(SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(i.discharge_date_time, :now), :end) "
+            + "- GREATEST(i.admission_date_time, :start))) / 86400.0), 0) FROM inpatient_record i "
+            + "WHERE i.admission_date_time < :end AND COALESCE(i.discharge_date_time, :now) > :start) "
+            + "AS \"occupiedBedDays\", "
+            + "(SELECT COUNT(*) FROM bed_status_history h WHERE h.new_status = 'MAINTENANCE' "
+            + "AND h.changed_at >= :start AND h.changed_at < :end) AS \"maintenanceEvents\"", nativeQuery = true)
+    BedRow beds(@Param("start") Instant start, @Param("end") Instant end, @Param("now") Instant now);
+
+    /**
+     * Locked prescriptions of the month, and the locked prescriptions whose latest safety check was a warning that
+     * the doctor overrode with a clinical justification for a moderate interaction.
+     */
+    @Query(value = "SELECT "
+            + "(SELECT COUNT(*) FROM prescription p WHERE p.status = 'LOCKED' "
+            + "AND p.prescribed_date_time >= :start AND p.prescribed_date_time < :end) AS \"lockedPrescriptions\", "
+            + "(SELECT COUNT(*) FROM prescription p "
+            + "JOIN LATERAL (SELECT m.* FROM medication_safety_check m "
+            + "WHERE m.prescription_id = p.prescription_id "
+            + "ORDER BY m.evaluation_date_time DESC, m.check_id DESC LIMIT 1) c ON TRUE "
+            + "WHERE p.status = 'LOCKED' AND p.prescribed_date_time >= :start AND p.prescribed_date_time < :end "
+            + "AND c.system_decision = 'WARNING' AND c.clinical_justification IS NOT NULL "
+            + "AND btrim(c.clinical_justification) <> '' "
+            + "AND c.warning_list_json @> '[{\"severity\":\"MODERATE\"}]'::jsonb) AS \"safetyOverrides\"",
+            nativeQuery = true)
+    MedicationRow medications(@Param("start") Instant start, @Param("end") Instant end);
+}

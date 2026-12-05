@@ -23,6 +23,7 @@ public final class AuditConstants {
     public static final String ACTION_CANCEL = "CANCEL";
     public static final String ACTION_SYSTEM_WARNING = "SYSTEM_WARNING";
     public static final String ACTION_EXPORT = "EXPORT";
+    public static final String ACTION_TRIGGER_AI_REPORT = "TRIGGER_AI_REPORT";
 
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
@@ -62,6 +63,7 @@ public final class AuditConstants {
 
     // data_entity: reports
     public static final String ENTITY_REPORT_EXPORT = "report.export";
+    public static final String ENTITY_AI_REPORT = "report.ai";
 
     // data_entity: authentication
     public static final String ENTITY_PASSWORD = "auth.password";

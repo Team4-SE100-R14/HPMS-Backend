@@ -28,6 +28,10 @@ public final class AuditJson {
         return raw(key, Boolean.toString(value));
     }
 
+    public AuditJson put(String key, int value) {
+        return raw(key, Integer.toString(value));
+    }
+
     /** {@code "key": ["a", "b"]} */
     public AuditJson put(String key, Collection<String> values) {
         StringBuilder array = new StringBuilder("[");
