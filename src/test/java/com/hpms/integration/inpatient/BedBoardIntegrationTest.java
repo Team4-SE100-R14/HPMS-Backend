@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -153,6 +155,29 @@ class BedBoardIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].bedId").value("Bed-" + ward.departmentCode() + "-B"));
         board(ward.token(), "?room=999").andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("The filters list the departments of the token with their rooms in order, an empty department too")
+    void filtersOfTheToken() throws Exception {
+        Ward ward = ward();
+        bed(ward, "Bed-" + ward.departmentCode() + "-A", "AVAILABLE");
+        for (String room : new String[]{"1010", "9", "301"}) {
+            jdbc.update("INSERT INTO bed (bed_id, room_number, department_code, bed_status) VALUES (?, ?, ?, "
+                    + "'AVAILABLE')", "Bed-" + ward.departmentCode() + "-R" + room, room, ward.departmentCode());
+        }
+        String emptyWard = "DEP_E_" + shortId();
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type) "
+                + "VALUES (?, ?, 'INPATIENT')", emptyWard, "Khoa " + emptyWard);
+        String token = jwtTokenService.issueAccessToken("usr_" + UUID.randomUUID(), "NURSE",
+                "ses_" + UUID.randomUUID(), List.of(ward.departmentCode(), emptyWard, "DEP_NOT_INPATIENT"));
+
+        board(token, "/filters")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.departments.length()").value(2))
+                .andExpect(jsonPath("$.data.departments[?(@.departmentCode=='" + ward.departmentCode()
+                        + "')].rooms[*]", contains("9", "301", "302", "1010")))
+                .andExpect(jsonPath("$.data.departments[?(@.departmentCode=='" + emptyWard + "')].rooms[*]", hasSize(0)));
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.hpms.service.inpatient;
 
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
 import com.hpms.enums.BedStatus;
 import com.hpms.service.encounter.Caller;
 
@@ -19,6 +20,9 @@ public interface BedBoardService {
      */
     List<BedCardResponse> listBeds(Caller caller, String onlyDepartmentCode, String onlyRoomNumber,
                                  BedStatus onlyStatus);
+
+    /** The inpatient departments of the caller with their rooms, to fill the choices that narrow the board. */
+    BedFilterResponse getFilters(Caller caller);
 
     /** One bed; a bed that does not exist and a bed of another department are both answered as not found. */
     BedDetailResponse getBed(Caller caller, String bedId);

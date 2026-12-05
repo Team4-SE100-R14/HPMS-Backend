@@ -2,9 +2,12 @@ package com.hpms.mapper;
 
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
+import com.hpms.entity.auth.Department;
 import com.hpms.enums.BedCardStatus;
 import com.hpms.enums.BedStatus;
 import com.hpms.repository.inpatient.BedReadingRow;
+import com.hpms.repository.inpatient.BedRoomRow;
 import com.hpms.repository.inpatient.BedRow;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -130,5 +133,26 @@ class BedMapperTest {
         assertThat(detail.attendingDoctor()).isNull();
         assertThat(detail.daysInHospital()).isNull();
         assertThat(detail.roomNumber()).isEqualTo("303");
+    }
+
+    @Test
+    @DisplayName("The filters keep the order of the departments, put each room under its own department and sort rooms")
+    void filtersGroupRoomsByDepartment() {
+        Department ward = Department.builder().departmentCode("DEP_INPATIENT").departmentName("Khoa Nội tổng hợp").build();
+        Department icu = Department.builder().departmentCode("DEP_ICU").departmentName("Khoa Hồi sức").build();
+        Department empty = Department.builder().departmentCode("DEP_NEW").departmentName("Khoa mới").build();
+
+        BedFilterResponse filters = BedMapper.toFilters(List.of(ward, icu, empty), List.of(
+                new BedRoomRow("DEP_INPATIENT", "302"), new BedRoomRow("DEP_ICU", "P2"),
+                new BedRoomRow("DEP_INPATIENT", "1010"), new BedRoomRow("DEP_INPATIENT", "301"),
+                new BedRoomRow("DEP_INPATIENT", "9"), new BedRoomRow("DEP_ICU", "101"),
+                new BedRoomRow("DEP_ICU", "P1")));
+
+        assertThat(filters.departments()).extracting(BedFilterResponse.DepartmentRooms::departmentCode)
+                .containsExactly("DEP_INPATIENT", "DEP_ICU", "DEP_NEW");
+        assertThat(filters.departments().get(0).rooms()).containsExactly("9", "301", "302", "1010");
+        assertThat(filters.departments().get(1).rooms()).containsExactly("101", "P1", "P2");
+        assertThat(filters.departments().get(2).rooms()).isEmpty();
+        assertThat(filters.departments().get(0).departmentName()).isEqualTo("Khoa Nội tổng hợp");
     }
 }

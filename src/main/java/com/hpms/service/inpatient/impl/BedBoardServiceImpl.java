@@ -5,10 +5,13 @@ import com.hpms.constant.InpatientConstants;
 import com.hpms.constant.PiiConstants;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
+import com.hpms.entity.auth.Department;
 import com.hpms.enums.BedStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.InpatientErrorCode;
 import com.hpms.mapper.BedMapper;
+import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.inpatient.BedReadingRow;
 import com.hpms.repository.inpatient.BedRepository;
 import com.hpms.repository.inpatient.BedRow;
@@ -31,11 +34,14 @@ import java.util.Set;
 public class BedBoardServiceImpl implements BedBoardService {
 
     private final BedRepository bedRepository;
+    private final DepartmentRepository departmentRepository;
     private final AccountAuditRecorder audit;
     private final Clock clock;
 
-    public BedBoardServiceImpl(BedRepository bedRepository, AccountAuditRecorder audit, Clock clock) {
+    public BedBoardServiceImpl(BedRepository bedRepository, DepartmentRepository departmentRepository,
+                               AccountAuditRecorder audit, Clock clock) {
         this.bedRepository = bedRepository;
+        this.departmentRepository = departmentRepository;
         this.audit = audit;
         this.clock = clock;
     }
@@ -71,6 +77,19 @@ public class BedBoardServiceImpl implements BedBoardService {
                         .put("resultCount", String.valueOf(cards.size()))
                         .build());
         return cards;
+    }
+
+    /** Only names of departments and numbers of rooms: nothing about a patient, so nothing is traced. */
+    @Override
+    @Transactional(readOnly = true)
+    public BedFilterResponse getFilters(Caller caller) {
+        Set<String> ownDepartments = ownDepartmentsOf(caller);
+        if (ownDepartments.isEmpty()) {
+            return new BedFilterResponse(List.of());
+        }
+        List<Department> departments = departmentRepository.findByDepartmentCodeInAndDepartmentTypeOrderByDepartmentName(
+                ownDepartments, InpatientConstants.TREATMENT_DEPARTMENT_TYPE);
+        return BedMapper.toFilters(departments, bedRepository.findRooms(ownDepartments));
     }
 
     @Override

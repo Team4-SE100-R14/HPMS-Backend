@@ -4,6 +4,8 @@ import com.hpms.dto.response.inpatient.AdmissionResponse.DoctorSummary;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedCardResponse.VitalReading;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse.DepartmentRooms;
 import com.hpms.enums.BedCardStatus;
 import com.hpms.enums.BedStatus;
 import com.hpms.enums.Role;
@@ -106,6 +108,20 @@ class BedBoardControllerTest {
     }
 
     @Test
+    @DisplayName("The filters carry the departments of the caller with their rooms, and nothing cacheable")
+    void readsTheFilters() throws Exception {
+        when(bedBoardService.getFilters(any())).thenReturn(new BedFilterResponse(List.of(
+                new DepartmentRooms("DEP_INPATIENT", "Khoa Nội tổng hợp", List.of("301", "302")))));
+
+        mockMvc.perform(get(URL + "/filters").with(TestTokens.access(Role.NURSE, "DEP_INPATIENT")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.departments[0].departmentCode").value("DEP_INPATIENT"))
+                .andExpect(jsonPath("$.data.departments[0].departmentName").value("Khoa Nội tổng hợp"))
+                .andExpect(jsonPath("$.data.departments[0].rooms[1]").value("302"));
+    }
+
+    @Test
     @DisplayName("The detail of a bed carries the room, the doctor in charge and the days in hospital")
     void readsOneBed() throws Exception {
         when(bedBoardService.getBed(any(), eq("Bed-302A"))).thenReturn(DETAIL);
@@ -134,6 +150,7 @@ class BedBoardControllerTest {
     void noToken() throws Exception {
         mockMvc.perform(get(URL)).andExpect(status().isUnauthorized());
         mockMvc.perform(get(URL + "/Bed-302A")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(URL + "/filters")).andExpect(status().isUnauthorized());
 
         verifyNoInteractions(bedBoardService);
     }
@@ -144,6 +161,7 @@ class BedBoardControllerTest {
         for (Role role : new Role[]{Role.RECEPTIONIST, Role.PARACLINICAL_TECHNICIAN, Role.ADMIN, Role.PATIENT}) {
             mockMvc.perform(get(URL).with(TestTokens.access(role))).andExpect(status().isForbidden());
             mockMvc.perform(get(URL + "/Bed-302A").with(TestTokens.access(role))).andExpect(status().isForbidden());
+            mockMvc.perform(get(URL + "/filters").with(TestTokens.access(role))).andExpect(status().isForbidden());
         }
 
         verifyNoInteractions(bedBoardService);

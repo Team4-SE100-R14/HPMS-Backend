@@ -5,6 +5,7 @@ import com.hpms.controller.NoStoreResponses;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
 import com.hpms.enums.BedStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
@@ -50,6 +51,12 @@ public class BedBoardController {
         List<BedCardResponse> cards = bedBoardService.listBeds(caller, blankToNull(department), blankToNull(room),
                 parseStatus(status));
         return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok(cards));
+    }
+
+    /** The departments of the caller and their rooms, to fill the choices that narrow the board. */
+    @GetMapping("/filters")
+    public ResponseEntity<BaseResponse<BedFilterResponse>> getFilters(Caller caller) {
+        return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok(bedBoardService.getFilters(caller)));
     }
 
     /** One bed with the room, the department and the doctor in charge. */

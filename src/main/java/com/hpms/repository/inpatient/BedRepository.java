@@ -28,6 +28,11 @@ public interface BedRepository extends JpaRepository<Bed, String> {
     List<BedRow> findBedRows(@Param("departmentCodes") Collection<String> departmentCodes,
                              @Param("occupantStatus") String occupantStatus);
 
+    /** The rooms that have a bed in the departments, each room once. */
+    @Query("select distinct new com.hpms.repository.inpatient.BedRoomRow(d.departmentCode, b.roomNumber) "
+            + "from Bed b join b.department d where d.departmentCode in :departmentCodes")
+    List<BedRoomRow> findRooms(@Param("departmentCodes") Collection<String> departmentCodes);
+
     /** The same row for one bed; empty when the bed does not exist. */
     @Query("select new com.hpms.repository.inpatient.BedRow("
             + "b.bedId, b.roomNumber, d.departmentCode, d.departmentName, b.bedStatus, "

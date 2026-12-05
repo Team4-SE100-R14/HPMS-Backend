@@ -3,11 +3,15 @@ package com.hpms.service.inpatient.impl;
 import com.hpms.constant.AuditConstants;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
+import com.hpms.entity.auth.Department;
 import com.hpms.enums.BedCardStatus;
 import com.hpms.enums.BedStatus;
 import com.hpms.exception.AppException;
+import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.inpatient.BedReadingRow;
 import com.hpms.repository.inpatient.BedRepository;
+import com.hpms.repository.inpatient.BedRoomRow;
 import com.hpms.repository.inpatient.BedRow;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.security.audit.AccountAuditRecorder;
@@ -50,13 +54,14 @@ class BedBoardServiceImplTest {
     private static final Instant MEASURED_AT = Instant.parse("2026-12-05T01:45:00Z");
 
     @Mock private BedRepository bedRepository;
+    @Mock private DepartmentRepository departmentRepository;
     @Mock private AccountAuditRecorder audit;
 
     private BedBoardServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BedBoardServiceImpl(bedRepository, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new BedBoardServiceImpl(bedRepository, departmentRepository, audit, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static Caller nurseOf(String... departments) {
@@ -150,6 +155,37 @@ class BedBoardServiceImplTest {
                 .extracting(BedCardResponse::bedId).containsExactly("Bed-302A");
         verify(bedRepository).findLatestReadings(List.of("BA-2"));
         assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, "999", null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("The filters offer the inpatient departments of the caller with their rooms, nothing traced")
+    void filtersOfTheCaller() {
+        Department ward = Department.builder().departmentCode("DEP_INPATIENT").departmentName("Khoa Nội tổng hợp")
+                .departmentType("INPATIENT").build();
+        when(departmentRepository.findByDepartmentCodeInAndDepartmentTypeOrderByDepartmentName(any(), eq("INPATIENT")))
+                .thenReturn(List.of(ward));
+        when(bedRepository.findRooms(any())).thenReturn(List.of(
+                new BedRoomRow("DEP_INPATIENT", "303"), new BedRoomRow("DEP_INPATIENT", "302")));
+
+        BedFilterResponse filters = service.getFilters(nurseOf("DEP_INPATIENT", "DEP_CLINIC"));
+
+        assertThat(filters.departments()).singleElement().satisfies(department -> {
+            assertThat(department.departmentCode()).isEqualTo("DEP_INPATIENT");
+            assertThat(department.rooms()).containsExactly("302", "303");
+        });
+        verify(departmentRepository).findByDepartmentCodeInAndDepartmentTypeOrderByDepartmentName(
+                Set.of("DEP_INPATIENT", "DEP_CLINIC"), "INPATIENT");
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    @DisplayName("A caller without a department gets no filters and the database is not asked")
+    void noFiltersWithoutDepartments() {
+        assertThat(service.getFilters(new Caller("usr_nurse", "NURSE", null)).departments()).isEmpty();
+        assertThat(service.getFilters(nurseOf()).departments()).isEmpty();
+
+        verifyNoInteractions(departmentRepository);
+        verifyNoInteractions(bedRepository);
     }
 
     @Test

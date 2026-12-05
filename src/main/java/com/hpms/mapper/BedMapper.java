@@ -4,11 +4,15 @@ import com.hpms.dto.response.inpatient.AdmissionResponse.DoctorSummary;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedCardResponse.VitalReading;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse;
+import com.hpms.dto.response.inpatient.BedFilterResponse.DepartmentRooms;
+import com.hpms.entity.auth.Department;
 import com.hpms.enums.BedCardStatus;
 import com.hpms.enums.BedStatus;
 import com.hpms.enums.VitalLevel;
 import com.hpms.enums.VitalParameter;
 import com.hpms.repository.inpatient.BedReadingRow;
+import com.hpms.repository.inpatient.BedRoomRow;
 import com.hpms.repository.inpatient.BedRow;
 import com.hpms.service.inpatient.BedCardStatusPolicy;
 
@@ -17,6 +21,7 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -26,6 +31,12 @@ import java.util.stream.Collectors;
 public final class BedMapper {
 
     private static final char BED_CODE_SEPARATOR = '-';
+
+    /** Rooms made of digits come in numeric order (9 before 10), the others after them in alphabetical order. */
+    private static final Comparator<String> ROOM_ORDER = Comparator
+            .comparing((String room) -> !room.chars().allMatch(Character::isDigit))
+            .thenComparing(room -> room.chars().allMatch(Character::isDigit) ? room.length() : 0)
+            .thenComparing(Comparator.naturalOrder());
 
     private BedMapper() {
     }
@@ -74,6 +85,23 @@ public final class BedMapper {
                 bed.occupiedSince(),
                 card.measuredAt(),
                 card.readings());
+    }
+
+    /**
+     * The departments with their rooms, in the order of {@code departments}; a department without a bed has no room.
+     *
+     * @param departments the departments to offer, already ordered
+     * @param rooms       the rooms that have a bed, in any order
+     */
+    public static BedFilterResponse toFilters(List<Department> departments, List<BedRoomRow> rooms) {
+        Map<String, List<String>> roomsByDepartment = rooms.stream().collect(Collectors.groupingBy(
+                BedRoomRow::departmentCode, Collectors.mapping(BedRoomRow::roomNumber, Collectors.toList())));
+        List<DepartmentRooms> offered = departments.stream()
+                .map(department -> new DepartmentRooms(department.getDepartmentCode(), department.getDepartmentName(),
+                        roomsByDepartment.getOrDefault(department.getDepartmentCode(), List.of()).stream()
+                                .sorted(ROOM_ORDER).toList()))
+                .toList();
+        return new BedFilterResponse(offered);
     }
 
     /** The readings of the patients, grouped by inpatient, to hand each card its own. */
