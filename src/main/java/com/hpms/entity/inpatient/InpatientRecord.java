@@ -39,7 +39,7 @@ public class InpatientRecord {
     @JoinColumn(name = "admitting_department_code", nullable = false)
     private Department admittingDepartment;
 
-    @Column(name = "admission_diagnosis", nullable = false)
+    @Column(name = "admission_diagnosis", nullable = false, length = 500)
     private String admissionDiagnosis;
 
     @Builder.Default
@@ -66,6 +66,17 @@ public class InpatientRecord {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "icd10_code")
     private Icd10Diagnosis icd10Diagnosis;
+
+    /** The visit this record was admitted from; empty for a record created before admissions were linked to visits. */
+    @Column(name = "source_encounter_id", length = 50, updatable = false)
+    private String sourceEncounterId;
+
+    /** The client's key of the admission request, kept with its fingerprint to recognise a repeated request. */
+    @Column(name = "idempotency_key", length = 64, updatable = false)
+    private String idempotencyKey;
+
+    @Column(name = "request_fingerprint", length = 64, updatable = false)
+    private String requestFingerprint;
 
     @Builder.Default
     @Column(name = "created_at", nullable = false)

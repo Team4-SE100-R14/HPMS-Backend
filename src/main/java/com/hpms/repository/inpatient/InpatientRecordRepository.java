@@ -23,6 +23,15 @@ public interface InpatientRecordRepository extends JpaRepository<InpatientRecord
                                              @Param("staffId") String staffId,
                                              @Param("status") String status);
 
+    /** The record admitted from this visit; a visit admits at most once. */
+    Optional<InpatientRecord> findBySourceEncounterId(String sourceEncounterId);
+
+    /** Whether the health record has an inpatient record in one of these statuses (the open ones). */
+    @Query("select count(r) > 0 from InpatientRecord r "
+            + "where r.healthRecord.recordId = :healthRecordId and r.status in :statuses")
+    boolean existsByHealthRecordAndStatusIn(@Param("healthRecordId") String healthRecordId,
+                                            @Param("statuses") Collection<String> statuses);
+
     /**
      * Loads the record and takes its row {@code FOR SHARE} until the transaction ends: charting vital signs and
      * a discharge (which updates the row) cannot interleave, so no sheet lands on a record being discharged.

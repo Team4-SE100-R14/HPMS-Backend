@@ -230,6 +230,21 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | CANCELLATION_DEADLINE_PASSED | APPT_006 | Đã quá hạn hủy lịch hẹn |
 | PATIENT_DOUBLE_BOOKING | APPT_007 | Bệnh nhân đã có lịch hẹn trong khung giờ này |
 
+## Inpatient Admission (`InpatientErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| ACTIVE_ADMISSION_EXISTS | INP_001 | Bệnh nhân đã có bệnh án nội trú đang hoạt động. Không được nhập viện đồng thời nhiều bệnh án. (HTTP 409) |
+| TREATMENT_DEPARTMENT_INVALID | INP_002 | Khoa điều trị không tồn tại, đã ngừng hoạt động hoặc không nhận bệnh nhân nội trú. (HTTP 422) |
+| ATTENDING_DOCTOR_INVALID | INP_003 | Bác sĩ phụ trách phải là bác sĩ đang hoạt động và thuộc khoa điều trị đã chọn. (HTTP 422) |
+| ADMISSION_KEY_REUSED | INP_004 | Khóa chống gửi trùng này đã được dùng cho một yêu cầu nhập viện khác. (HTTP 422) |
+| HEALTH_RECORD_LOCKED | INP_005 | Hồ sơ sức khỏe của bệnh nhân đã bị khóa nên chưa thể lập bệnh án nội trú. (HTTP 409) |
+
+An admission also answers with the clinical codes: `CLI_001` no such visit, `CLI_004` not the examining doctor,
+`CLI_006` the visit is not in progress, `CLI_007` and `CLI_005` the examination is incomplete, `CLI_008` and `CLI_009`
+work is still open, `CLI_003` the ICD-10 code is not in the catalog, `CLI_011` a missing or malformed
+`Idempotency-Key`.
+
 ## Prescription & Pharmacy (`PrescriptionErrorCode`)
 
 | Enum Name | Code | Message |
