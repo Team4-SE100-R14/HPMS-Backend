@@ -243,6 +243,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | INPATIENT_NOT_UNDER_TREATMENT | INP_007 | Bệnh án nội trú không ở trạng thái đang điều trị nên không thể ghi nhận diễn biến. (HTTP 409) |
 | NOT_ATTENDING_DOCTOR | INP_008 | Chỉ bác sĩ phụ trách của bệnh án mới được ghi nhận diễn biến điều trị. (HTTP 403) |
 | PROGRESS_NOTE_KEY_REUSED | INP_009 | Khóa chống gửi trùng này đã được dùng cho một diễn biến điều trị khác. (HTTP 422) |
+| BED_NOT_FOUND | INP_010 | Không tìm thấy giường bệnh. (HTTP 404) |
+| BED_DEPARTMENT_FORBIDDEN | INP_011 | Bạn không có quyền xem giường của khoa này. (HTTP 403) |
 
 An admission also answers with the clinical codes: `CLI_001` no such visit, `CLI_004` not the examining doctor,
 `CLI_006` the visit is not in progress, `CLI_007` and `CLI_005` the examination is incomplete, `CLI_008` and `CLI_009`

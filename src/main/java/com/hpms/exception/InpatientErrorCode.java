@@ -34,7 +34,13 @@ public enum InpatientErrorCode implements BaseErrorCode {
             HttpStatus.FORBIDDEN),
     PROGRESS_NOTE_KEY_REUSED("INP_009",
             "Khóa chống gửi trùng này đã được dùng cho một diễn biến điều trị khác.",
-            HttpStatus.UNPROCESSABLE_ENTITY);
+            HttpStatus.UNPROCESSABLE_ENTITY),
+    BED_NOT_FOUND("INP_010",
+            "Không tìm thấy giường bệnh.",
+            HttpStatus.NOT_FOUND),
+    BED_DEPARTMENT_FORBIDDEN("INP_011",
+            "Bạn không có quyền xem giường của khoa này.",
+            HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;

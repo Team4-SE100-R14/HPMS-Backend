@@ -66,6 +66,12 @@ public final class InpatientConstants {
     /** Roles that may read the progress notes of a record of their department; only doctors in charge write them. */
     public static final String NOTE_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 
+    /** Roles that may read the bed board; they see the beds of their own departments only. */
+    public static final String BED_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
+
+    /** {@code inpatient_record.status} of a patient lying in a bed. */
+    public static final String BED_OCCUPANT_STATUS = InpatientStatus.UNDER_TREATMENT.name();
+
     /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
     public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }
