@@ -160,6 +160,7 @@ class InpatientAdmissionServiceImplTest {
         assertThat(encounter.getLockedBy()).isSameAs(examiningDoctor);
         assertThat(encounter.getTreatmentConclusion())
                 .isEqualTo("Chỉ định nhập viện, bệnh án BA-26-0059, khoa Khoa Nội tổng hợp");
+        assertThat(encounter.getDisposition()).isEqualTo("INPATIENT_ADMISSION");
 
         AdmissionResponse response = admitted.body();
         assertThat(response.inpatientId()).isEqualTo(NEW_ADMISSION_CODE);
@@ -380,6 +381,7 @@ class InpatientAdmissionServiceImplTest {
         assertThat(encounter.getStatus()).isEqualTo("IN_PROGRESS");
         assertThat(encounter.getIsLocked()).isFalse();
         assertThat(encounter.getTreatmentConclusion()).isNull();
+        assertThat(encounter.getDisposition()).isNull();
         verify(audit, never()).record(any(), any(), any(), any(), anyString());
         ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
         verify(audit).recordRefusal(eq(USER_ID), eq(AuditConstants.ACTION_ADD),

@@ -105,6 +105,7 @@ class InpatientAdmissionIntegrationTest extends AbstractIntegrationTest {
         assertThat(visit.getCompletionTime()).isNotNull();
         assertThat(visit.getLockedAt()).isNotNull();
         assertThat(visit.getTreatmentConclusion()).startsWith("Chỉ định nhập viện, bệnh án " + inpatientId);
+        assertThat(visit.getDisposition()).isEqualTo("INPATIENT_ADMISSION");
 
         List<SystemAuditLog> admissionTrail = audits("ADD", inpatientId);
         assertThat(admissionTrail).singleElement().satisfies(entry -> {
@@ -174,6 +175,7 @@ class InpatientAdmissionIntegrationTest extends AbstractIntegrationTest {
         assertThat(visit.getStatus()).isEqualTo("IN_PROGRESS");
         assertThat(visit.getIsLocked()).isFalse();
         assertThat(visit.getTreatmentConclusion()).isNull();
+        assertThat(visit.getDisposition()).isNull();
         assertThat(count("SELECT coalesce(max(last_value), 0) FROM code_sequence WHERE sequence_key LIKE 'BA-%'"))
                 .isZero();
     }

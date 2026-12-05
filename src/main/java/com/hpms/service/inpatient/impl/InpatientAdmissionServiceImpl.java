@@ -13,6 +13,7 @@ import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.inpatient.InpatientRecord;
 import com.hpms.entity.patient.HealthRecord;
+import com.hpms.enums.EncounterDisposition;
 import com.hpms.enums.EncounterStatus;
 import com.hpms.enums.InpatientStatus;
 import com.hpms.exception.AppException;
@@ -308,6 +309,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
                             String staffId, Instant now) {
         encounter.setTreatmentConclusion(InpatientConstants.ADMISSION_CONCLUSION_TEMPLATE.formatted(
                 admission.getInpatientId(), department.getDepartmentName()));
+        encounter.setDisposition(EncounterDisposition.INPATIENT_ADMISSION.name());
         encounter.setStatus(EncounterStatus.COMPLETED.name());
         encounter.setIsLocked(true);
         encounter.setCompletionTime(now);
