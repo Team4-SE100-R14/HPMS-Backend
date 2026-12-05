@@ -8,7 +8,6 @@ import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.inpatient.Bed;
-import com.hpms.entity.inpatient.BedStatusHistory;
 import com.hpms.entity.inpatient.BedUsageHistory;
 import com.hpms.entity.inpatient.InpatientRecord;
 import com.hpms.enums.BedStatus;
@@ -19,13 +18,13 @@ import com.hpms.mapper.BedMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.inpatient.BedRepository;
 import com.hpms.repository.inpatient.BedRow;
-import com.hpms.repository.inpatient.BedStatusHistoryRepository;
 import com.hpms.repository.inpatient.BedUsageHistoryRepository;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.inpatient.BedAllocationService;
 import com.hpms.service.inpatient.BedEventPublisher;
+import com.hpms.service.inpatient.BedStatusChanger;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -60,7 +59,7 @@ public class BedAllocationServiceImpl implements BedAllocationService {
     private final InpatientRecordRepository inpatientRepository;
     private final BedRepository bedRepository;
     private final BedUsageHistoryRepository usageRepository;
-    private final BedStatusHistoryRepository statusHistoryRepository;
+    private final BedStatusChanger statusChanger;
     private final MedicalStaffRepository medicalStaffRepository;
     private final EncounterAccessPolicy accessPolicy;
     private final BedEventPublisher bedEvents;
@@ -70,7 +69,7 @@ public class BedAllocationServiceImpl implements BedAllocationService {
 
     public BedAllocationServiceImpl(InpatientRecordRepository inpatientRepository, BedRepository bedRepository,
                                     BedUsageHistoryRepository usageRepository,
-                                    BedStatusHistoryRepository statusHistoryRepository,
+                                    BedStatusChanger statusChanger,
                                     MedicalStaffRepository medicalStaffRepository,
                                     EncounterAccessPolicy accessPolicy, BedEventPublisher bedEvents,
                                     AccountAuditRecorder audit, Clock clock,
@@ -78,7 +77,7 @@ public class BedAllocationServiceImpl implements BedAllocationService {
         this.inpatientRepository = inpatientRepository;
         this.bedRepository = bedRepository;
         this.usageRepository = usageRepository;
-        this.statusHistoryRepository = statusHistoryRepository;
+        this.statusChanger = statusChanger;
         this.medicalStaffRepository = medicalStaffRepository;
         this.accessPolicy = accessPolicy;
         this.bedEvents = bedEvents;
@@ -146,18 +145,7 @@ public class BedAllocationServiceImpl implements BedAllocationService {
                 .assignedBy(nurse)
                 .createdAt(now)
                 .build());
-        String previousStatus = bed.getBedStatus();
-        bed.setBedStatus(BedStatus.OCCUPIED.name());
-        bed.setUpdatedAt(now);
-        statusHistoryRepository.save(BedStatusHistory.builder()
-                .bedStatusHistoryId("bsh_" + UUID.randomUUID())
-                .bed(bed)
-                .oldStatus(previousStatus)
-                .newStatus(BedStatus.OCCUPIED.name())
-                .changedAt(now)
-                .changedByUser(nurse)
-                .reason(InpatientConstants.BED_ALLOCATION_REASON)
-                .build());
+        statusChanger.change(bed, BedStatus.OCCUPIED, now, nurse, InpatientConstants.BED_ALLOCATION_REASON);
         record.setStatus(InpatientStatus.UNDER_TREATMENT.name());
         record.setCurrentBed(bed);
         record.setAdmissionDateTime(now);

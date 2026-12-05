@@ -21,6 +21,7 @@ import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.inpatient.BedEventPublisher;
+import com.hpms.service.inpatient.BedStatusChanger;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -98,7 +99,7 @@ class BedAllocationServiceImplTest {
 
         EncounterAccessPolicy accessPolicy = new EncounterAccessPolicy(medicalStaffRepository, null);
         service = new BedAllocationServiceImpl(inpatientRepository, bedRepository, usageRepository,
-                statusHistoryRepository, medicalStaffRepository, accessPolicy, bedEvents, audit,
+                new BedStatusChanger(statusHistoryRepository), medicalStaffRepository, accessPolicy, bedEvents, audit,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 

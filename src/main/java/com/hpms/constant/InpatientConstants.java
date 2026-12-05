@@ -82,6 +82,19 @@ public final class InpatientConstants {
     public static final String UNIQUE_OPEN_USAGE_PER_BED = "uq_bed_usage_one_open_per_bed";
     public static final String UNIQUE_OPEN_USAGE_PER_INPATIENT = "uq_bed_usage_one_open_per_inpatient";
 
+    /** Roles that may move a patient to another bed, and confirm that a bed is clean and ready again. */
+    public static final String BED_TRANSFERRERS = "hasAnyRole('NURSE', 'DOCTOR')";
+
+    /** Length of the reason a patient is moved to another bed, once its edges are trimmed. */
+    public static final int TRANSFER_REASON_MIN_LENGTH = 5;
+    public static final int TRANSFER_REASON_MAX_LENGTH = 255;
+
+    /** Reasons written in the history of a bed: the one a patient left, and the one that is ready again. */
+    public static final String BED_RELEASED_REASON = "Bệnh nhân chuyển sang giường khác, chờ vệ sinh hoặc bảo trì";
+    /** The release reason a stay gets when the patient is moved to another bed. */
+    public static final String BED_TRANSFER_RELEASE_REASON = "BED_TRANSFER";
+    public static final String BED_READY_REASON = "Đã vệ sinh hoặc bảo trì xong, sẵn sàng sử dụng";
+
     /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
     public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }

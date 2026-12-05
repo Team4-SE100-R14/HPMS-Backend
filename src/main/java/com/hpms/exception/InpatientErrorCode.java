@@ -49,6 +49,15 @@ public enum InpatientErrorCode implements BaseErrorCode {
             HttpStatus.CONFLICT),
     BED_OUTSIDE_TREATMENT_DEPARTMENT("INP_014",
             "Giường không thuộc khoa điều trị của bệnh án.",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+    SOURCE_BED_NOT_LINKED("INP_015",
+            "Giường hiện tại không còn gắn với bệnh nhân. Vui lòng tải lại dữ liệu.",
+            HttpStatus.CONFLICT),
+    BED_NOT_IN_MAINTENANCE("INP_016",
+            "Giường không ở trạng thái bảo trì hoặc vẫn còn bệnh nhân nên không thể xác nhận sẵn sàng.",
+            HttpStatus.CONFLICT),
+    TRANSFER_TO_SAME_BED("INP_017",
+            "Giường đích phải khác giường hiện tại của bệnh nhân.",
             HttpStatus.UNPROCESSABLE_ENTITY);
 
     private final String code;

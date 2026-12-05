@@ -10,6 +10,8 @@ import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.InpatientErrorCode;
 import com.hpms.service.inpatient.BedAllocationService;
+import com.hpms.service.inpatient.BedReadinessService;
+import com.hpms.service.inpatient.BedTransferService;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +52,8 @@ class BedAllocationControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private BedAllocationService allocationService;
+    @MockitoBean private BedTransferService transferService;
+    @MockitoBean private BedReadinessService readinessService;
 
     @Test
     @DisplayName("A nurse reads the free beds of the department of a patient; nothing is cached")
