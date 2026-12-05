@@ -49,6 +49,23 @@ public final class InpatientConstants {
     /** Roles that may read the queue of admissions waiting for a bed; they see their own departments only. */
     public static final String QUEUE_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 
+    /** Prefix of a generated progress note code, {@code PN-YY-xxxx}. */
+    public static final String NOTE_CODE_PREFIX = "PN";
+
+    /** Length of the narrative of a progress note once its edges are trimmed, and of each text of a note. */
+    public static final int NOTE_NARRATIVE_MIN_LENGTH = 10;
+    public static final int NOTE_TEXT_MAX_LENGTH = 2000;
+
+    /** Progress note history paging: the page a client gets when it sends none, and the largest page it may ask for. */
+    public static final int NOTE_DEFAULT_PAGE_SIZE = 20;
+    public static final int NOTE_MAX_PAGE_SIZE = 100;
+
+    /** Part of the request fingerprint, so a key of a note cannot stand for another operation. */
+    public static final String NOTE_FINGERPRINT_OPERATION = "PROGRESS_NOTE";
+
+    /** Roles that may read the progress notes of a record of their department; only doctors in charge write them. */
+    public static final String NOTE_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
+
     /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
     public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }

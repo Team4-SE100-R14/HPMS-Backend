@@ -6,10 +6,12 @@ import com.hpms.dto.response.inpatient.AdmissionResponse.DoctorSummary;
 import com.hpms.dto.response.inpatient.AdmissionResponse.SourceEncounterSummary;
 import com.hpms.dto.response.inpatient.InpatientDepartmentResponse;
 import com.hpms.dto.response.inpatient.InpatientQueueItemResponse;
+import com.hpms.dto.response.inpatient.ProgressNoteResponse;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.entity.inpatient.InpatientProgressNote;
 import com.hpms.entity.inpatient.InpatientRecord;
 import com.hpms.repository.inpatient.InpatientQueueRow;
 
@@ -60,6 +62,19 @@ public final class InpatientMapper {
                 new DoctorSummary(row.attendingDoctorId(), row.attendingDoctorName()),
                 row.admittedAt(),
                 Math.max(0L, Duration.between(row.admittedAt(), now).toMinutes()));
+    }
+
+    /** A progress note as the doctor or nurse reads it in the history of a record. */
+    public static ProgressNoteResponse toProgressNoteResponse(InpatientProgressNote note) {
+        return new ProgressNoteResponse(
+                note.getNoteId(),
+                note.getInpatientRecord().getInpatientId(),
+                note.getNoteDateTime(),
+                toDoctorSummary(note.getDoctor()),
+                note.getClinicalNarrative(),
+                note.getAssessment(),
+                note.getExaminationFindings(),
+                note.getCareInstructions());
     }
 
     /** A department a patient can be admitted to, as a choice on the admission form. */

@@ -239,6 +239,10 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ATTENDING_DOCTOR_INVALID | INP_003 | Bác sĩ phụ trách phải là bác sĩ đang hoạt động và thuộc khoa điều trị đã chọn. (HTTP 422) |
 | ADMISSION_KEY_REUSED | INP_004 | Khóa chống gửi trùng này đã được dùng cho một yêu cầu nhập viện khác. (HTTP 422) |
 | HEALTH_RECORD_LOCKED | INP_005 | Hồ sơ sức khỏe của bệnh nhân đã bị khóa nên chưa thể lập bệnh án nội trú. (HTTP 409) |
+| INPATIENT_RECORD_NOT_FOUND | INP_006 | Không tìm thấy bệnh án nội trú. (HTTP 404) |
+| INPATIENT_NOT_UNDER_TREATMENT | INP_007 | Bệnh án nội trú không ở trạng thái đang điều trị nên không thể ghi nhận diễn biến. (HTTP 409) |
+| NOT_ATTENDING_DOCTOR | INP_008 | Chỉ bác sĩ phụ trách của bệnh án mới được ghi nhận diễn biến điều trị. (HTTP 403) |
+| PROGRESS_NOTE_KEY_REUSED | INP_009 | Khóa chống gửi trùng này đã được dùng cho một diễn biến điều trị khác. (HTTP 422) |
 
 An admission also answers with the clinical codes: `CLI_001` no such visit, `CLI_004` not the examining doctor,
 `CLI_006` the visit is not in progress, `CLI_007` and `CLI_005` the examination is incomplete, `CLI_008` and `CLI_009`

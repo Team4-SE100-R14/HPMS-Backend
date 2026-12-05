@@ -22,7 +22,19 @@ public enum InpatientErrorCode implements BaseErrorCode {
             HttpStatus.UNPROCESSABLE_ENTITY),
     HEALTH_RECORD_LOCKED("INP_005",
             "Hồ sơ sức khỏe của bệnh nhân đã bị khóa nên chưa thể lập bệnh án nội trú.",
-            HttpStatus.CONFLICT);
+            HttpStatus.CONFLICT),
+    INPATIENT_RECORD_NOT_FOUND("INP_006",
+            "Không tìm thấy bệnh án nội trú.",
+            HttpStatus.NOT_FOUND),
+    INPATIENT_NOT_UNDER_TREATMENT("INP_007",
+            "Bệnh án nội trú không ở trạng thái đang điều trị nên không thể ghi nhận diễn biến.",
+            HttpStatus.CONFLICT),
+    NOT_ATTENDING_DOCTOR("INP_008",
+            "Chỉ bác sĩ phụ trách của bệnh án mới được ghi nhận diễn biến điều trị.",
+            HttpStatus.FORBIDDEN),
+    PROGRESS_NOTE_KEY_REUSED("INP_009",
+            "Khóa chống gửi trùng này đã được dùng cho một diễn biến điều trị khác.",
+            HttpStatus.UNPROCESSABLE_ENTITY);
 
     private final String code;
     private final String message;
