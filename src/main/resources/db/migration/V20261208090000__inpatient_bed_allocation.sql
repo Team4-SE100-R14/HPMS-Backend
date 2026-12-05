@@ -57,7 +57,8 @@ ALTER TABLE bed_usage_history
     ADD CONSTRAINT fk_bed_usage_released_by FOREIGN KEY (released_by)
         REFERENCES medical_staff (staff_id) ON DELETE SET NULL,
     ADD CONSTRAINT chk_bed_usage_transfer_reason
-        CHECK (transfer_reason IS NULL OR (release_reason = 'BED_TRANSFER' AND char_length(btrim(transfer_reason)) >= 5));
+        CHECK (transfer_reason IS NULL
+               OR (release_reason IS NOT DISTINCT FROM 'BED_TRANSFER' AND char_length(btrim(transfer_reason)) >= 5));
 
 CREATE UNIQUE INDEX uq_bed_usage_one_open_per_inpatient ON bed_usage_history (inpatient_id) WHERE end_time IS NULL;
 CREATE UNIQUE INDEX uq_bed_usage_one_open_per_bed       ON bed_usage_history (bed_id)       WHERE end_time IS NULL;

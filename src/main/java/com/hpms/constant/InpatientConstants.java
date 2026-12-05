@@ -72,6 +72,16 @@ public final class InpatientConstants {
     /** {@code inpatient_record.status} of a patient lying in a bed. */
     public static final String BED_OCCUPANT_STATUS = InpatientStatus.UNDER_TREATMENT.name();
 
+    /** Roles that may give a waiting patient a bed; they do it for the records of their own departments only. */
+    public static final String BED_ASSIGNERS = "hasAnyRole('NURSE', 'DOCTOR')";
+
+    /** Reason written in the history of a bed that a patient was given. */
+    public static final String BED_ALLOCATION_REASON = "Xếp giường cho bệnh nhân nhập viện";
+
+    /** The unique indexes that allow one open stay per bed and one per patient (migration of the allocation). */
+    public static final String UNIQUE_OPEN_USAGE_PER_BED = "uq_bed_usage_one_open_per_bed";
+    public static final String UNIQUE_OPEN_USAGE_PER_INPATIENT = "uq_bed_usage_one_open_per_inpatient";
+
     /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
     public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }

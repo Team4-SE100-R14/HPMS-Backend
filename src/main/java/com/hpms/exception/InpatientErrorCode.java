@@ -40,7 +40,16 @@ public enum InpatientErrorCode implements BaseErrorCode {
             HttpStatus.NOT_FOUND),
     BED_DEPARTMENT_FORBIDDEN("INP_011",
             "Bạn không có quyền xem giường của khoa này.",
-            HttpStatus.FORBIDDEN);
+            HttpStatus.FORBIDDEN),
+    BED_NOT_AVAILABLE("INP_012",
+            "Giường vừa được người khác nhận hoặc không còn trống. Vui lòng chọn giường khác.",
+            HttpStatus.CONFLICT),
+    INPATIENT_NOT_WAITING_FOR_BED("INP_013",
+            "Bệnh án nội trú không còn ở trạng thái chờ giường hoặc đã được xếp giường.",
+            HttpStatus.CONFLICT),
+    BED_OUTSIDE_TREATMENT_DEPARTMENT("INP_014",
+            "Giường không thuộc khoa điều trị của bệnh án.",
+            HttpStatus.UNPROCESSABLE_ENTITY);
 
     private final String code;
     private final String message;

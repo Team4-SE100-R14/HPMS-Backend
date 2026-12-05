@@ -1,7 +1,9 @@
 package com.hpms.repository.inpatient;
 
 import com.hpms.entity.inpatient.Bed;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,6 +29,14 @@ public interface BedRepository extends JpaRepository<Bed, String> {
             + "order by b.roomNumber, b.bedId")
     List<BedRow> findBedRows(@Param("departmentCodes") Collection<String> departmentCodes,
                              @Param("occupantStatus") String occupantStatus);
+
+    /**
+     * Loads the bed and takes its row {@code FOR UPDATE} until the transaction ends: two nurses who give the same bed
+     * to two patients are served one after the other, and the second one finds it taken.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Bed b where b.bedId = :bedId")
+    Optional<Bed> findByIdForUpdate(@Param("bedId") String bedId);
 
     /** The rooms that have a bed in the departments, each room once. */
     @Query("select distinct new com.hpms.repository.inpatient.BedRoomRow(d.departmentCode, b.roomNumber) "
