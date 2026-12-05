@@ -28,9 +28,14 @@ public class InpatientRecord {
     @JoinColumn(name = "record_id", nullable = false)
     private HealthRecord healthRecord;
 
+    /** When the doctor ordered the admission; the patient waits for a bed from this moment. */
     @Builder.Default
-    @Column(name = "admission_date_time", nullable = false)
-    private Instant admissionDateTime = Instant.now();
+    @Column(name = "indicated_at", nullable = false)
+    private Instant indicatedAt = Instant.now();
+
+    /** When the patient was given a bed, so when the stay in hospital began; empty while the patient waits. */
+    @Column(name = "admission_date_time")
+    private Instant admissionDateTime;
 
     @Column(name = "discharge_date_time")
     private Instant dischargeDateTime;

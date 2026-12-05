@@ -235,15 +235,17 @@ class InpatientQueueIntegrationTest extends AbstractIntegrationTest {
     }
 
     /** A patient with a health record, and an inpatient record of the status in the department. */
-    private void admission(String inpatientId, String departmentCode, String status, Instant admittedAt,
+    private void admission(String inpatientId, String departmentCode, String status, Instant indicatedAt,
                            Staff attending) {
         String patientId = newPatient();
         ensureDepartment(departmentCode);
-        jdbc.update("INSERT INTO inpatient_record (inpatient_id, record_id, admission_date_time, "
+        // a record still waiting for a bed has not been admitted to a ward yet
+        Timestamp admittedAt = "INITIALIZED".equals(status) ? null : Timestamp.from(indicatedAt);
+        jdbc.update("INSERT INTO inpatient_record (inpatient_id, record_id, indicated_at, admission_date_time, "
                         + "admitting_department_code, admission_diagnosis, status, attending_doctor_id, "
-                        + "discharge_date_time) VALUES (?, ?, ?, ?, 'Viêm phổi', ?, ?, "
+                        + "discharge_date_time) VALUES (?, ?, ?, ?, ?, 'Viêm phổi', ?, ?, "
                         + "CASE WHEN ? = 'DISCHARGED' THEN now() END)",
-                inpatientId, "rec_" + patientId, Timestamp.from(admittedAt), departmentCode, status,
+                inpatientId, "rec_" + patientId, Timestamp.from(indicatedAt), admittedAt, departmentCode, status,
                 attending.staffId(), status);
     }
 

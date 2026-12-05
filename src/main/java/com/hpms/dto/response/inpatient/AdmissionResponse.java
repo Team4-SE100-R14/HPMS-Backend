@@ -10,7 +10,7 @@ import java.time.Instant;
  * @param status                  {@code INITIALIZED}: admitted, waiting for a bed
  * @param patientId               the patient admitted
  * @param treatmentDepartmentCode the department that treats the patient
- * @param admissionDateTime       when the admission was ordered
+ * @param indicatedAt             when the admission was ordered
  */
 public record AdmissionResponse(
         String inpatientId,
@@ -20,7 +20,7 @@ public record AdmissionResponse(
         DoctorSummary attendingDoctor,
         String admissionDiagnosis,
         DiagnosisSummary icd10,
-        Instant admissionDateTime,
+        Instant indicatedAt,
         SourceEncounterSummary sourceEncounter
 ) {
 

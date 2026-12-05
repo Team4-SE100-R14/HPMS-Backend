@@ -29,11 +29,11 @@ public interface InpatientRecordRepository extends JpaRepository<InpatientRecord
      */
     @Query(value = "select new com.hpms.repository.inpatient.InpatientQueueRow("
             + "r.inpatientId, p.patientId, p.fullName, d.departmentCode, d.departmentName, r.admissionDiagnosis, "
-            + "i.icd10Code, s.staffId, s.fullName, r.admissionDateTime) "
+            + "i.icd10Code, s.staffId, s.fullName, r.indicatedAt) "
             + "from InpatientRecord r join r.healthRecord h join h.patient p join r.admittingDepartment d "
             + "join r.attendingDoctor s left join r.icd10Diagnosis i "
             + "where d.departmentCode in :departmentCodes and r.status = :status "
-            + "order by r.admissionDateTime, r.inpatientId",
+            + "order by r.indicatedAt, r.inpatientId",
             countQuery = "select count(r) from InpatientRecord r join r.admittingDepartment d "
                     + "where d.departmentCode in :departmentCodes and r.status = :status")
     Page<InpatientQueueRow> findQueueRows(@Param("departmentCodes") Collection<String> departmentCodes,

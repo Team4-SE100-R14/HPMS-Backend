@@ -16,5 +16,5 @@ public record InpatientQueueRow(
         String icd10Code,
         String attendingDoctorId,
         String attendingDoctorName,
-        Instant admittedAt) {
+        Instant indicatedAt) {
 }

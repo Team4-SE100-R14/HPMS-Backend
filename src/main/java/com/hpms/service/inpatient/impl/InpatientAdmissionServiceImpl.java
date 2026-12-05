@@ -165,7 +165,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
         InpatientRecord admission = inpatientRepository.saveAndFlush(InpatientRecord.builder()
                 .inpatientId(inpatientId)
                 .healthRecord(healthRecord)
-                .admissionDateTime(now)
+                .indicatedAt(now)
                 .admittingDepartment(department)
                 .admissionDiagnosis(request.admissionDiagnosis())
                 .status(InpatientStatus.INITIALIZED.name())

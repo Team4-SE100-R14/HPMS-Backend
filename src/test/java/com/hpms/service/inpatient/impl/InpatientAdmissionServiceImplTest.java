@@ -143,7 +143,8 @@ class InpatientAdmissionServiceImplTest {
         InpatientRecord saved = savedAdmission();
         assertThat(saved.getInpatientId()).isEqualTo(NEW_ADMISSION_CODE);
         assertThat(saved.getStatus()).isEqualTo("INITIALIZED");
-        assertThat(saved.getAdmissionDateTime()).isEqualTo(NOW);
+        assertThat(saved.getIndicatedAt()).isEqualTo(NOW);
+        assertThat(saved.getAdmissionDateTime()).isNull();
         assertThat(saved.getHealthRecord()).isSameAs(healthRecord);
         assertThat(saved.getAdmittingDepartment()).isSameAs(ward);
         assertThat(saved.getAttendingDoctor()).isSameAs(attendingDoctor);

@@ -11,7 +11,7 @@ import java.time.Instant;
  * @param inpatientId      the code of the inpatient record, {@code BA-YY-xxxx}
  * @param patientId        the patient, {@code BN-YY-xxxx}
  * @param departmentCode   the department that will treat the patient, where a bed is needed
- * @param admittedAt       when the admission was ordered
+ * @param indicatedAt      when the admission was ordered
  * @param waitingMinutes   how long the patient has waited since then, in whole minutes
  */
 public record InpatientQueueItemResponse(
@@ -23,7 +23,7 @@ public record InpatientQueueItemResponse(
         String admissionDiagnosis,
         String icd10Code,
         DoctorSummary attendingDoctor,
-        Instant admittedAt,
+        Instant indicatedAt,
         long waitingMinutes
 ) {
 }

@@ -129,9 +129,9 @@ class InpatientQueueServiceImplTest {
         return new Caller("usr_nurse", "NURSE", List.of(departments));
     }
 
-    private static InpatientQueueRow row(String inpatientId, String departmentCode, Instant admittedAt) {
+    private static InpatientQueueRow row(String inpatientId, String departmentCode, Instant indicatedAt) {
         return new InpatientQueueRow(inpatientId, "BN-26-0901", "Nguyễn Văn An", departmentCode, "Khoa Nội tổng hợp",
-                "Viêm phổi cộng đồng", "J18", "NV-26-0005", "BS. Lê Thu Hà", admittedAt);
+                "Viêm phổi cộng đồng", "J18", "NV-26-0005", "BS. Lê Thu Hà", indicatedAt);
     }
 
     @SuppressWarnings("unchecked")

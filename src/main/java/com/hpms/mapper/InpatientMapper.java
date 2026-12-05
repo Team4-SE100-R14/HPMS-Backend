@@ -39,7 +39,7 @@ public final class InpatientMapper {
                 toDoctorSummary(admission.getAttendingDoctor()),
                 admission.getAdmissionDiagnosis(),
                 toDiagnosisSummary(admission.getIcd10Diagnosis()),
-                admission.getAdmissionDateTime(),
+                admission.getIndicatedAt(),
                 new SourceEncounterSummary(sourceEncounter.getEncounterId(), sourceEncounter.getStatus(),
                         sourceEncounter.getCompletionTime()));
     }
@@ -60,8 +60,8 @@ public final class InpatientMapper {
                 row.admissionDiagnosis(),
                 row.icd10Code(),
                 new DoctorSummary(row.attendingDoctorId(), row.attendingDoctorName()),
-                row.admittedAt(),
-                Math.max(0L, Duration.between(row.admittedAt(), now).toMinutes()));
+                row.indicatedAt(),
+                Math.max(0L, Duration.between(row.indicatedAt(), now).toMinutes()));
     }
 
     /** A progress note as the doctor or nurse reads it in the history of a record. */

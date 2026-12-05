@@ -13,9 +13,9 @@ class InpatientMapperTest {
 
     private static final Instant NOW = Instant.parse("2026-12-05T08:00:00Z");
 
-    private static InpatientQueueRow rowAdmittedAt(Instant admittedAt) {
+    private static InpatientQueueRow rowAdmittedAt(Instant indicatedAt) {
         return new InpatientQueueRow("BA-26-0001", "BN-26-0901", "Nguyễn Văn An", "DEP_INPATIENT",
-                "Khoa Nội tổng hợp", "Viêm phổi cộng đồng", null, "NV-26-0005", "BS. Lê Thu Hà", admittedAt);
+                "Khoa Nội tổng hợp", "Viêm phổi cộng đồng", null, "NV-26-0005", "BS. Lê Thu Hà", indicatedAt);
     }
 
     @Test
