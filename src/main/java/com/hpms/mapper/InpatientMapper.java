@@ -4,10 +4,15 @@ import com.hpms.dto.response.inpatient.AdmissionResponse;
 import com.hpms.dto.response.inpatient.AdmissionResponse.DiagnosisSummary;
 import com.hpms.dto.response.inpatient.AdmissionResponse.DoctorSummary;
 import com.hpms.dto.response.inpatient.AdmissionResponse.SourceEncounterSummary;
+import com.hpms.dto.response.inpatient.InpatientQueueItemResponse;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.inpatient.InpatientRecord;
+import com.hpms.repository.inpatient.InpatientQueueRow;
+
+import java.time.Duration;
+import java.time.Instant;
 
 /** Turns inpatient records into what a screen reads. */
 public final class InpatientMapper {
@@ -33,6 +38,26 @@ public final class InpatientMapper {
                 admission.getAdmissionDateTime(),
                 new SourceEncounterSummary(sourceEncounter.getEncounterId(), sourceEncounter.getStatus(),
                         sourceEncounter.getCompletionTime()));
+    }
+
+    /**
+     * A waiting patient as the nurse who chooses a bed sees it.
+     *
+     * @param row the record, with its patient, department and doctor
+     * @param now the instant the wait is counted up to
+     */
+    public static InpatientQueueItemResponse toQueueItem(InpatientQueueRow row, Instant now) {
+        return new InpatientQueueItemResponse(
+                row.inpatientId(),
+                row.patientId(),
+                row.patientFullName(),
+                row.departmentCode(),
+                row.departmentName(),
+                row.admissionDiagnosis(),
+                row.icd10Code(),
+                new DoctorSummary(row.attendingDoctorId(), row.attendingDoctorName()),
+                row.admittedAt(),
+                Math.max(0L, Duration.between(row.admittedAt(), now).toMinutes()));
     }
 
     private static DoctorSummary toDoctorSummary(MedicalStaff doctor) {

@@ -47,6 +47,7 @@ public final class AuditConstants {
 
     // data_entity: inpatient admissions
     public static final String ENTITY_INPATIENT = "inpatient_record";
+    public static final String ENTITY_INPATIENT_QUEUE = "inpatient_record.queue";
 
     // data_entity: electronic prescriptions
     public static final String ENTITY_PRESCRIPTION = "prescription";

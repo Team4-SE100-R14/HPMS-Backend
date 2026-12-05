@@ -41,4 +41,11 @@ public final class InpatientConstants {
 
     /** Part of the request fingerprint, so a key of an admission cannot stand for another operation. */
     public static final String FINGERPRINT_OPERATION = "ADMIT";
+
+    /** Waiting queue paging: the page a client gets when it sends none, and the largest page it may ask for. */
+    public static final int QUEUE_DEFAULT_PAGE_SIZE = 20;
+    public static final int QUEUE_MAX_PAGE_SIZE = 100;
+
+    /** Roles that may read the queue of admissions waiting for a bed; they see their own departments only. */
+    public static final String QUEUE_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }
