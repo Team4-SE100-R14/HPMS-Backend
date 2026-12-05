@@ -48,4 +48,7 @@ public final class InpatientConstants {
 
     /** Roles that may read the queue of admissions waiting for a bed; they see their own departments only. */
     public static final String QUEUE_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
+
+    /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
+    public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }

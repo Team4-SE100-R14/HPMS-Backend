@@ -4,7 +4,9 @@ import com.hpms.dto.response.inpatient.AdmissionResponse;
 import com.hpms.dto.response.inpatient.AdmissionResponse.DiagnosisSummary;
 import com.hpms.dto.response.inpatient.AdmissionResponse.DoctorSummary;
 import com.hpms.dto.response.inpatient.AdmissionResponse.SourceEncounterSummary;
+import com.hpms.dto.response.inpatient.InpatientDepartmentResponse;
 import com.hpms.dto.response.inpatient.InpatientQueueItemResponse;
+import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
@@ -60,7 +62,13 @@ public final class InpatientMapper {
                 Math.max(0L, Duration.between(row.admittedAt(), now).toMinutes()));
     }
 
-    private static DoctorSummary toDoctorSummary(MedicalStaff doctor) {
+    /** A department a patient can be admitted to, as a choice on the admission form. */
+    public static InpatientDepartmentResponse toDepartmentResponse(Department department) {
+        return new InpatientDepartmentResponse(department.getDepartmentCode(), department.getDepartmentName());
+    }
+
+    /** A doctor as a choice for the doctor in charge, or as the doctor of a record. */
+    public static DoctorSummary toDoctorSummary(MedicalStaff doctor) {
         return new DoctorSummary(doctor.getStaffId(), doctor.getFullName());
     }
 

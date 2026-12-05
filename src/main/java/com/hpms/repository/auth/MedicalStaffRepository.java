@@ -65,6 +65,18 @@ public interface MedicalStaffRepository
     boolean isActiveDoctorOfDepartment(@Param("staffId") String staffId,
                                        @Param("departmentCode") String departmentCode);
 
+    /**
+     * The doctors with an active account who work in the department, by the same rule as
+     * {@link #isActiveDoctorOfDepartment}, ordered by name.
+     */
+    @Query("select s from MedicalStaff s left join s.department profileDepartment "
+            + "where s.role = 'DOCTOR' and s.account.isActive = true "
+            + "and (profileDepartment.departmentCode = :departmentCode "
+            + "or exists (select 1 from StaffDepartment listed where listed.staff = s "
+            + "and listed.department.departmentCode = :departmentCode)) "
+            + "order by s.fullName, s.staffId")
+    List<MedicalStaff> findActiveDoctorsOfDepartment(@Param("departmentCode") String departmentCode);
+
     @Query("select s.staffId from MedicalStaff s where s.account.userId = :userId")
     Optional<String> findStaffIdByAccountId(@Param("userId") String userId);
 
