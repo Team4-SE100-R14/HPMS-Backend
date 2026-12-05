@@ -46,13 +46,17 @@ public class BedBoardServiceImpl implements BedBoardService {
      */
     @Override
     @Transactional
-    public List<BedCardResponse> listBeds(Caller caller, String onlyDepartmentCode, BedStatus onlyStatus) {
+    public List<BedCardResponse> listBeds(Caller caller, String onlyDepartmentCode, String onlyRoomNumber,
+                                          BedStatus onlyStatus) {
         Set<String> departmentsToList = departmentsToList(caller, onlyDepartmentCode);
         if (departmentsToList.isEmpty()) {
             return List.of();
         }
 
-        List<BedRow> beds = bedRepository.findBedRows(departmentsToList, InpatientConstants.BED_OCCUPANT_STATUS);
+        List<BedRow> beds = bedRepository.findBedRows(departmentsToList, InpatientConstants.BED_OCCUPANT_STATUS)
+                .stream()
+                .filter(bed -> onlyRoomNumber == null || onlyRoomNumber.equals(bed.roomNumber()))
+                .toList();
         Map<String, List<BedReadingRow>> readingsByInpatient = BedMapper.groupByInpatient(readingsOf(beds));
 
         List<BedCardResponse> cards = beds.stream()

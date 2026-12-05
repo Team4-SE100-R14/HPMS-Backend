@@ -14,9 +14,11 @@ public interface BedBoardService {
      * The cards of the board, the ones that need attention first.
      *
      * @param onlyDepartmentCode a department of the caller to narrow the board to, or null for all of theirs
+     * @param onlyRoomNumber     a room to narrow the board to, or null for every room
      * @param onlyStatus         a status to narrow the board to, or null for every bed
      */
-    List<BedCardResponse> listBeds(Caller caller, String onlyDepartmentCode, BedStatus onlyStatus);
+    List<BedCardResponse> listBeds(Caller caller, String onlyDepartmentCode, String onlyRoomNumber,
+                                 BedStatus onlyStatus);
 
     /** One bed; a bed that does not exist and a bed of another department are both answered as not found. */
     BedDetailResponse getBed(Caller caller, String bedId);

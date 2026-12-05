@@ -53,7 +53,7 @@ class BedBoardControllerTest {
     @Test
     @DisplayName("A nurse reads the board: the cards, and nothing cacheable")
     void nurseReadsTheBoard() throws Exception {
-        when(bedBoardService.listBeds(any(), any(), any())).thenReturn(List.of(CRITICAL_CARD));
+        when(bedBoardService.listBeds(any(), any(), any(), any())).thenReturn(List.of(CRITICAL_CARD));
 
         mockMvc.perform(get(URL).with(TestTokens.access(Role.NURSE, "DEP_INPATIENT")))
                 .andExpect(status().isOk())
@@ -67,19 +67,19 @@ class BedBoardControllerTest {
     }
 
     @Test
-    @DisplayName("The department and the status asked for are handed to the service, blanks as none")
+    @DisplayName("The department, the room and the status asked for are handed to the service, blanks as none")
     void parametersReachTheService() throws Exception {
-        when(bedBoardService.listBeds(any(), any(), any())).thenReturn(List.of());
+        when(bedBoardService.listBeds(any(), any(), any(), any())).thenReturn(List.of());
 
-        mockMvc.perform(get(URL).param("department", " DEP_INPATIENT ").param("status", "MAINTENANCE")
+        mockMvc.perform(get(URL).param("department", " DEP_INPATIENT ").param("room", " 302 ").param("status", "MAINTENANCE")
                         .with(TestTokens.access(Role.DOCTOR, "DEP_INPATIENT")))
                 .andExpect(status().isOk());
-        mockMvc.perform(get(URL).param("department", " ").param("status", " ")
+        mockMvc.perform(get(URL).param("department", " ").param("room", " ").param("status", " ")
                         .with(TestTokens.access(Role.DOCTOR, "DEP_INPATIENT")))
                 .andExpect(status().isOk());
 
-        verify(bedBoardService).listBeds(any(), eq("DEP_INPATIENT"), eq(BedStatus.MAINTENANCE));
-        verify(bedBoardService).listBeds(any(), isNull(), isNull());
+        verify(bedBoardService).listBeds(any(), eq("DEP_INPATIENT"), eq("302"), eq(BedStatus.MAINTENANCE));
+        verify(bedBoardService).listBeds(any(), isNull(), isNull(), isNull());
     }
 
     @Test
@@ -96,7 +96,7 @@ class BedBoardControllerTest {
     @Test
     @DisplayName("A department that is not the caller's is answered 403 with INP_011")
     void foreignDepartment() throws Exception {
-        when(bedBoardService.listBeds(any(), eq("DEP_CARDIOLOGY"), any()))
+        when(bedBoardService.listBeds(any(), eq("DEP_CARDIOLOGY"), any(), any()))
                 .thenThrow(new AppException(InpatientErrorCode.BED_DEPARTMENT_FORBIDDEN));
 
         mockMvc.perform(get(URL).param("department", "DEP_CARDIOLOGY")

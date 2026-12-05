@@ -142,6 +142,20 @@ class BedBoardIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("The room filter keeps the beds of that room")
+    void filtersByRoom() throws Exception {
+        Ward ward = ward();
+        bed(ward, "Bed-" + ward.departmentCode() + "-A", "AVAILABLE");
+        jdbc.update("INSERT INTO bed (bed_id, room_number, department_code, bed_status) VALUES (?, '303', ?, "
+                + "'AVAILABLE')", "Bed-" + ward.departmentCode() + "-B", ward.departmentCode());
+
+        board(ward.token(), "?room=303")
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].bedId").value("Bed-" + ward.departmentCode() + "-B"));
+        board(ward.token(), "?room=999").andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
     @DisplayName("Nurses of another department see none of these beds")
     void otherDepartmentSeesNothing() throws Exception {
         Ward ward = ward();

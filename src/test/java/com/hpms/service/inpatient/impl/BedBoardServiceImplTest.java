@@ -94,7 +94,7 @@ class BedBoardServiceImplTest {
         when(bedRepository.findLatestReadings(any())).thenReturn(
                 List.of(sixNormal("BA-1").get(0), sixNormal("BA-1").get(1), redSpo2));
 
-        List<BedCardResponse> cards = service.listBeds(nurseOf("DEP_INPATIENT"), null, null);
+        List<BedCardResponse> cards = service.listBeds(nurseOf("DEP_INPATIENT"), null, null, null);
 
         assertThat(cards).extracting(BedCardResponse::bedId)
                 .containsExactly("Bed-302A", "Bed-301A", "Bed-303A", "Bed-303B");
@@ -109,7 +109,7 @@ class BedBoardServiceImplTest {
                 List.of(occupied("Bed-301A", "BA-1"), occupied("Bed-302A", "BA-2")));
         when(bedRepository.findLatestReadings(any())).thenReturn(List.of());
 
-        service.listBeds(nurseOf("DEP_INPATIENT", "DEP_ICU"), null, null);
+        service.listBeds(nurseOf("DEP_INPATIENT", "DEP_ICU"), null, null, null);
 
         verify(bedRepository).findBedRows(Set.of("DEP_INPATIENT", "DEP_ICU"), "UNDER_TREATMENT");
         verify(bedRepository).findLatestReadings(List.of("BA-1", "BA-2"));
@@ -120,7 +120,7 @@ class BedBoardServiceImplTest {
     void noReadingsQueryWhenNobodyLies() {
         when(bedRepository.findBedRows(any(), anyString())).thenReturn(List.of(free("Bed-303A", "AVAILABLE")));
 
-        service.listBeds(nurseOf("DEP_INPATIENT"), null, null);
+        service.listBeds(nurseOf("DEP_INPATIENT"), null, null, null);
 
         verify(bedRepository, never()).findLatestReadings(any());
     }
@@ -131,17 +131,32 @@ class BedBoardServiceImplTest {
         when(bedRepository.findBedRows(any(), anyString())).thenReturn(List.of(
                 free("Bed-303A", "AVAILABLE"), free("Bed-303B", "MAINTENANCE"), free("Bed-303C", "PENDING_DISINFECTION")));
 
-        assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, BedStatus.MAINTENANCE))
+        assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, null, BedStatus.MAINTENANCE))
                 .extracting(BedCardResponse::bedId).containsExactly("Bed-303B", "Bed-303C");
-        assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, BedStatus.AVAILABLE))
+        assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, null, BedStatus.AVAILABLE))
                 .extracting(BedCardResponse::bedId).containsExactly("Bed-303A");
+    }
+
+    @Test
+    @DisplayName("The room filter keeps the beds of that room, and only their patients' vital signs are read")
+    void filtersByRoom() {
+        BedRow inRoom302 = occupied("Bed-302A", "BA-2");
+        BedRow inRoom303 = new BedRow("Bed-303A", "303", "DEP_INPATIENT", "Khoa Nội tổng hợp", "OCCUPIED", "BA-3",
+                "BN-26-0045", "Hoàng Thị E", "NV-26-0005", "BS. Lê Thu Hà", "Viêm phổi", NOW, NOW);
+        when(bedRepository.findBedRows(any(), anyString())).thenReturn(List.of(inRoom302, inRoom303));
+        when(bedRepository.findLatestReadings(any())).thenReturn(List.of());
+
+        assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, "302", null))
+                .extracting(BedCardResponse::bedId).containsExactly("Bed-302A");
+        verify(bedRepository).findLatestReadings(List.of("BA-2"));
+        assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, "999", null)).isEmpty();
     }
 
     @Test
     @DisplayName("A caller without a department reads nothing and the database is not asked")
     void callerWithoutDepartments() {
-        assertThat(service.listBeds(new Caller("usr_nurse", "NURSE", null), null, null)).isEmpty();
-        assertThat(service.listBeds(nurseOf(), null, null)).isEmpty();
+        assertThat(service.listBeds(new Caller("usr_nurse", "NURSE", null), null, null, null)).isEmpty();
+        assertThat(service.listBeds(nurseOf(), null, null, null)).isEmpty();
 
         verifyNoInteractions(bedRepository);
     }
@@ -149,7 +164,7 @@ class BedBoardServiceImplTest {
     @Test
     @DisplayName("A department that is not the caller's is refused, traced, and not read")
     void foreignDepartmentIsRefused() {
-        assertThatThrownBy(() -> service.listBeds(nurseOf("DEP_INPATIENT"), "DEP_CARDIOLOGY", null))
+        assertThatThrownBy(() -> service.listBeds(nurseOf("DEP_INPATIENT"), "DEP_CARDIOLOGY", null, null))
                 .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("INP_011"));
 
         verify(audit).recordRefusal(eq("usr_nurse"), eq(AuditConstants.ACTION_VIEW),
@@ -162,7 +177,7 @@ class BedBoardServiceImplTest {
     void listingIsTraced() {
         when(bedRepository.findBedRows(any(), anyString())).thenReturn(List.of(free("Bed-303A", "AVAILABLE")));
 
-        service.listBeds(nurseOf("DEP_INPATIENT"), "DEP_INPATIENT", null);
+        service.listBeds(nurseOf("DEP_INPATIENT"), "DEP_INPATIENT", null, null);
 
         verify(audit).record(eq("usr_nurse"), eq(AuditConstants.ACTION_VIEW), eq(AuditConstants.ENTITY_BED_BOARD),
                 isNull(), argThat(details ->

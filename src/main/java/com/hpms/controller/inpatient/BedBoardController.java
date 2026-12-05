@@ -45,8 +45,10 @@ public class BedBoardController {
     public ResponseEntity<BaseResponse<List<BedCardResponse>>> listBeds(
             Caller caller,
             @RequestParam(required = false) String department,
+            @RequestParam(required = false) String room,
             @RequestParam(required = false) String status) {
-        List<BedCardResponse> cards = bedBoardService.listBeds(caller, blankToNull(department), parseStatus(status));
+        List<BedCardResponse> cards = bedBoardService.listBeds(caller, blankToNull(department), blankToNull(room),
+                parseStatus(status));
         return NoStoreResponses.of(ResponseEntity.ok()).body(BaseResponse.ok(cards));
     }
 
