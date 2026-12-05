@@ -3,6 +3,7 @@ package com.hpms.service.encounter.impl;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.dto.request.encounter.SignOffRequest;
+import com.hpms.enums.EncounterDisposition;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.enums.EncounterStatus;
@@ -76,8 +77,9 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
     public SignedEncounterResponse signOff(String encounterId, SignOffRequest request, String actorUserId) {
         String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
         String conclusion = request == null ? null : request.treatmentConclusion();
+        EncounterDisposition disposition = request == null ? null : request.disposition();
         try {
-            return transaction.execute(status -> signOffUnderLock(encounterId, conclusion, actorUserId, staffId));
+            return transaction.execute(status -> signOffUnderLock(encounterId, conclusion, disposition, actorUserId, staffId));
         } catch (EncounterRefusal refusal) {
             // the transaction is over and its lock released; the trace gets its own short transaction
             audit.recordRefusal(actorUserId, AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_ENCOUNTER, encounterId,
@@ -86,7 +88,8 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
         }
     }
 
-    private SignedEncounterResponse signOffUnderLock(String encounterId, String conclusion, String actorUserId,
+    private SignedEncounterResponse signOffUnderLock(String encounterId, String conclusion,
+                                                      EncounterDisposition disposition, String actorUserId,
                                                       String staffId) {
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
@@ -109,6 +112,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
 
         Instant now = clock.instant();
         encounter.setTreatmentConclusion(conclusion.strip());
+        encounter.setDisposition(disposition == null ? null : disposition.name());
         encounter.setStatus(EncounterStatus.COMPLETED.name());
         encounter.setIsLocked(true);
         encounter.setCompletionTime(now);

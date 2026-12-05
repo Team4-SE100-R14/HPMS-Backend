@@ -91,4 +91,7 @@ public interface InpatientRecordRepository extends JpaRepository<InpatientRecord
                     + "where r.healthRecord.patient.patientId = :patientId and r.status = :status")
     Page<InpatientSummaryRow> findPatientAdmissions(@Param("patientId") String patientId,
                                                     @Param("status") String status, Pageable pageable);
+
+    /** Whether the doctor is, or was, the attending doctor of any inpatient stay of the patient. */
+    boolean existsByHealthRecord_Patient_PatientIdAndAttendingDoctor_StaffId(String patientId, String staffId);
 }

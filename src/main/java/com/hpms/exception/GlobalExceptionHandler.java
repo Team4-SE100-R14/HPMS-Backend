@@ -15,6 +15,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.HashMap;
@@ -96,6 +97,18 @@ public class GlobalExceptionHandler {
                 firstMessage,
                 SystemErrorCode.VALIDATION_ERROR.code(),
                 errors
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    /** A required query parameter that the request leaves out. */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<BaseResponse<Object>> handleMissingParameter(MissingServletRequestParameterException ex) {
+        log.warn("Missing parameter '{}'", ex.getParameterName());
+        BaseResponse<Object> response = BaseResponse.error(
+                HttpStatus.BAD_REQUEST.value(),
+                "Thiếu tham số bắt buộc '" + ex.getParameterName() + "'",
+                SystemErrorCode.INVALID_PARAMETER.code()
         );
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
