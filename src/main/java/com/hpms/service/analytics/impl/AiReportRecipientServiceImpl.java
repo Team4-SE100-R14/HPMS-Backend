@@ -25,77 +25,77 @@ public class AiReportRecipientServiceImpl implements AiReportRecipientService {
             Pattern.compile("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$");
     private static final Pattern TELEGRAM_CHAT_ID_PATTERN = Pattern.compile("^-?\\d{4,20}$");
 
-    private final AiReportRecipientRepository repository;
+    private final AiReportRecipientRepository recipientRepository;
     private final Clock clock;
 
-    public AiReportRecipientServiceImpl(AiReportRecipientRepository repository, Clock clock) {
-        this.repository = repository;
+    public AiReportRecipientServiceImpl(AiReportRecipientRepository recipientRepository, Clock clock) {
+        this.recipientRepository = recipientRepository;
         this.clock = clock;
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<AiReportRecipientResponse> listAll() {
-        return repository.findAllByOrderByChannelAscCreatedAtAsc().stream()
-                .map(AiReportRecipientServiceImpl::toResponse)
+        return recipientRepository.findAllByOrderByChannelAscCreatedAtAsc().stream()
+                .map(AiReportRecipientServiceImpl::mapToResponse)
                 .toList();
     }
 
     @Override
     @Transactional
     public AiReportRecipientResponse create(String actorUserId, AiReportRecipientRequest request) {
-        String normalized = normalizeAndValidate(request.channel(), request.destination());
-        if (repository.existsByChannelAndDestinationIgnoreCase(request.channel(), normalized)) {
+        String normalizedDestination = normalizeAndValidateDestination(request.channel(), request.destination());
+        if (recipientRepository.existsByChannelAndDestinationIgnoreCase(request.channel(), normalizedDestination)) {
             throw new AppException(ReportErrorCode.AI_RECIPIENT_DUPLICATE);
         }
         Instant now = clock.instant();
-        AiReportRecipient entity = AiReportRecipient.builder()
+        AiReportRecipient recipient = AiReportRecipient.builder()
                 .recipientId("rcp_" + UUID.randomUUID())
                 .channel(request.channel())
-                .destination(normalized)
+                .destination(normalizedDestination)
                 .label(trimToNull(request.label()))
                 .active(request.active() == null || request.active())
                 .createdBy(actorUserId)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
-        return toResponse(repository.save(entity));
+        return mapToResponse(recipientRepository.save(recipient));
     }
 
     @Override
     @Transactional
     public AiReportRecipientResponse update(String actorUserId, String recipientId, AiReportRecipientRequest request) {
-        AiReportRecipient existing = repository.findById(recipientId)
+        AiReportRecipient existingRecipient = recipientRepository.findById(recipientId)
                 .orElseThrow(() -> new AppException(ReportErrorCode.AI_RECIPIENT_NOT_FOUND));
-        String normalized = normalizeAndValidate(request.channel(), request.destination());
-        if (repository.existsByChannelAndDestinationIgnoreCaseAndRecipientIdNot(
-                request.channel(), normalized, recipientId)) {
+        String normalizedDestination = normalizeAndValidateDestination(request.channel(), request.destination());
+        if (recipientRepository.existsByChannelAndDestinationIgnoreCaseAndRecipientIdNot(
+                request.channel(), normalizedDestination, recipientId)) {
             throw new AppException(ReportErrorCode.AI_RECIPIENT_DUPLICATE);
         }
-        existing.setChannel(request.channel());
-        existing.setDestination(normalized);
-        existing.setLabel(trimToNull(request.label()));
+        existingRecipient.setChannel(request.channel());
+        existingRecipient.setDestination(normalizedDestination);
+        existingRecipient.setLabel(trimToNull(request.label()));
         if (request.active() != null) {
-            existing.setActive(request.active());
+            existingRecipient.setActive(request.active());
         }
-        existing.setUpdatedAt(clock.instant());
-        return toResponse(repository.save(existing));
+        existingRecipient.setUpdatedAt(clock.instant());
+        return mapToResponse(recipientRepository.save(existingRecipient));
     }
 
     @Override
     @Transactional
     public void delete(String actorUserId, String recipientId) {
-        if (!repository.existsById(recipientId)) {
+        if (!recipientRepository.existsById(recipientId)) {
             throw new AppException(ReportErrorCode.AI_RECIPIENT_NOT_FOUND);
         }
-        repository.deleteById(recipientId);
+        recipientRepository.deleteById(recipientId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<String> activeEmails() {
-        return repository.findAllByActiveTrueOrderByChannelAscCreatedAtAsc().stream()
-                .filter(r -> r.getChannel() == AiReportChannel.EMAIL)
+        return recipientRepository.findAllByActiveTrueOrderByChannelAscCreatedAtAsc().stream()
+                .filter(recipient -> recipient.getChannel() == AiReportChannel.EMAIL)
                 .map(AiReportRecipient::getDestination)
                 .toList();
     }
@@ -103,47 +103,47 @@ public class AiReportRecipientServiceImpl implements AiReportRecipientService {
     @Override
     @Transactional(readOnly = true)
     public List<String> activeTelegramChatIds() {
-        return repository.findAllByActiveTrueOrderByChannelAscCreatedAtAsc().stream()
-                .filter(r -> r.getChannel() == AiReportChannel.TELEGRAM)
+        return recipientRepository.findAllByActiveTrueOrderByChannelAscCreatedAtAsc().stream()
+                .filter(recipient -> recipient.getChannel() == AiReportChannel.TELEGRAM)
                 .map(AiReportRecipient::getDestination)
                 .toList();
     }
 
-    private static String normalizeAndValidate(AiReportChannel channel, String raw) {
-        if (channel == null || raw == null || raw.isBlank()) {
+    private static String normalizeAndValidateDestination(AiReportChannel channel, String rawDestination) {
+        if (channel == null || rawDestination == null || rawDestination.isBlank()) {
             throw new AppException(ReportErrorCode.AI_RECIPIENT_INVALID);
         }
-        String trimmed = raw.trim();
+        String trimmedDestination = rawDestination.trim();
         if (channel == AiReportChannel.EMAIL) {
-            String lower = trimmed.toLowerCase(Locale.ROOT);
-            if (!EMAIL_PATTERN.matcher(lower).matches()) {
+            String lowercaseEmail = trimmedDestination.toLowerCase(Locale.ROOT);
+            if (!EMAIL_PATTERN.matcher(lowercaseEmail).matches()) {
                 throw new AppException(ReportErrorCode.AI_RECIPIENT_INVALID);
             }
-            return lower;
+            return lowercaseEmail;
         }
-        if (!TELEGRAM_CHAT_ID_PATTERN.matcher(trimmed).matches()) {
+        if (!TELEGRAM_CHAT_ID_PATTERN.matcher(trimmedDestination).matches()) {
             throw new AppException(ReportErrorCode.AI_RECIPIENT_INVALID);
         }
-        return trimmed;
+        return trimmedDestination;
     }
 
-    private static String trimToNull(String s) {
-        if (s == null) {
+    private static String trimToNull(String rawValue) {
+        if (rawValue == null) {
             return null;
         }
-        String trimmed = s.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        String trimmedValue = rawValue.trim();
+        return trimmedValue.isEmpty() ? null : trimmedValue;
     }
 
-    private static AiReportRecipientResponse toResponse(AiReportRecipient entity) {
+    private static AiReportRecipientResponse mapToResponse(AiReportRecipient recipient) {
         return new AiReportRecipientResponse(
-                entity.getRecipientId(),
-                entity.getChannel(),
-                entity.getDestination(),
-                entity.getLabel(),
-                entity.isActive(),
-                entity.getCreatedAt(),
-                entity.getUpdatedAt()
+                recipient.getRecipientId(),
+                recipient.getChannel(),
+                recipient.getDestination(),
+                recipient.getLabel(),
+                recipient.isActive(),
+                recipient.getCreatedAt(),
+                recipient.getUpdatedAt()
         );
     }
 }

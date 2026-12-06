@@ -11,5 +11,5 @@ public interface AiReportCooldownStore {
      * @return {@code true} when this caller acquired it and may run the workflow; {@code false} while a previous run
      * is still cooling down
      */
-    boolean acquire(String reportMonth, Duration window);
+    boolean acquire(String reportMonth, Duration cooldownDuration);
 }

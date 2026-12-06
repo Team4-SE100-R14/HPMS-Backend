@@ -14,15 +14,15 @@ import java.time.Duration;
 @Component
 public class RedisAiReportCooldownStore implements AiReportCooldownStore {
 
-    private final StringRedisTemplate redis;
+    private final StringRedisTemplate redisTemplate;
 
-    public RedisAiReportCooldownStore(StringRedisTemplate redis) {
-        this.redis = redis;
+    public RedisAiReportCooldownStore(StringRedisTemplate redisTemplate) {
+        this.redisTemplate = redisTemplate;
     }
 
     @Override
-    public boolean acquire(String reportMonth, Duration window) {
-        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(RedisKeys.AI_REPORT_COOLDOWN + reportMonth, "1",
-                window));
+    public boolean acquire(String reportMonth, Duration cooldownDuration) {
+        String cooldownKey = RedisKeys.AI_REPORT_COOLDOWN + reportMonth;
+        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(cooldownKey, "1", cooldownDuration));
     }
 }

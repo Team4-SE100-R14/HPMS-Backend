@@ -29,34 +29,36 @@ public class HttpAiReportDispatcher implements AiReportDispatcher {
     private static final int DEFAULT_CONNECT_TIMEOUT_MS = 3000;
     private static final int DEFAULT_READ_TIMEOUT_MS = 10000;
 
-    private final AiReportProperties properties;
+    private final AiReportProperties reportProperties;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
     @Autowired
-    public HttpAiReportDispatcher(AiReportProperties properties, ObjectMapper objectMapper) {
-        this(properties, objectMapper, HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(properties.connectTimeoutMs() <= 0
-                        ? DEFAULT_CONNECT_TIMEOUT_MS : properties.connectTimeoutMs()))
+    public HttpAiReportDispatcher(AiReportProperties reportProperties, ObjectMapper objectMapper) {
+        this(reportProperties, objectMapper, HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(reportProperties.connectTimeoutMs() <= 0
+                        ? DEFAULT_CONNECT_TIMEOUT_MS : reportProperties.connectTimeoutMs()))
                 .build());
     }
 
     /** Constructor allowing a custom client in tests. */
-    public HttpAiReportDispatcher(AiReportProperties properties, ObjectMapper objectMapper, HttpClient httpClient) {
-        this.properties = properties;
+    public HttpAiReportDispatcher(AiReportProperties reportProperties, ObjectMapper objectMapper, HttpClient httpClient) {
+        this.reportProperties = reportProperties;
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
     }
 
     @Override
     public boolean dispatch(AiReportDispatch dispatch) {
-        if (properties.webhookUrl() == null || properties.webhookUrl().isBlank()) {
+        if (reportProperties.webhookUrl() == null || reportProperties.webhookUrl().isBlank()) {
             log.warn("AI report webhook is not configured; run {} is recorded without an AI summary", dispatch.reportId());
             return false;
         }
         try {
-            HttpResponse<Void> response = httpClient.send(request(dispatch), HttpResponse.BodyHandlers.discarding());
-            if (response.statusCode() / 100 == 2) {
+            HttpResponse<Void> response = httpClient.send(
+                    buildWebhookRequest(dispatch), HttpResponse.BodyHandlers.discarding());
+            boolean isSuccessStatus = response.statusCode() >= 200 && response.statusCode() < 300;
+            if (isSuccessStatus) {
                 return true;
             }
             log.warn("AI report webhook answered HTTP {} for run {}", response.statusCode(), dispatch.reportId());
@@ -71,41 +73,43 @@ public class HttpAiReportDispatcher implements AiReportDispatcher {
         }
     }
 
-    private HttpRequest request(AiReportDispatch dispatch) {
-        String token = properties.webhookToken();
-        HttpRequest.Builder request = HttpRequest.newBuilder()
-                .uri(URI.create(properties.webhookUrl().strip()))
+    private HttpRequest buildWebhookRequest(AiReportDispatch dispatch) {
+        String bearerToken = reportProperties.webhookToken();
+        int readTimeoutMs = reportProperties.readTimeoutMs() <= 0
+                ? DEFAULT_READ_TIMEOUT_MS
+                : reportProperties.readTimeoutMs();
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
+                .uri(URI.create(reportProperties.webhookUrl().strip()))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .timeout(Duration.ofMillis(properties.readTimeoutMs() <= 0 ? DEFAULT_READ_TIMEOUT_MS
-                        : properties.readTimeoutMs()))
-                .POST(HttpRequest.BodyPublishers.ofString(body(dispatch)));
-        if (token != null && !token.isBlank()) {
-            request.header("Authorization", "Bearer " + token.strip());
+                .timeout(Duration.ofMillis(readTimeoutMs))
+                .POST(HttpRequest.BodyPublishers.ofString(serializeWebhookPayload(dispatch)));
+        if (bearerToken != null && !bearerToken.isBlank()) {
+            requestBuilder.header("Authorization", "Bearer " + bearerToken.strip());
         }
-        return request.build();
+        return requestBuilder.build();
     }
 
-    private String body(AiReportDispatch dispatch) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("reportId", dispatch.reportId());
-        body.put("reportMonth", dispatch.reportMonth());
-        body.put("monthsCount", dispatch.monthsCount());
+    private String serializeWebhookPayload(AiReportDispatch dispatch) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("reportId", dispatch.reportId());
+        payload.put("reportMonth", dispatch.reportMonth());
+        payload.put("monthsCount", dispatch.monthsCount());
         if (dispatch.compareMonth() != null && !dispatch.compareMonth().isBlank()) {
-            body.put("compareMonth", dispatch.compareMonth());
-            body.put("compareMonthsCount",
+            payload.put("compareMonth", dispatch.compareMonth());
+            payload.put("compareMonthsCount",
                     dispatch.compareMonthsCount() != null ? dispatch.compareMonthsCount() : dispatch.monthsCount());
         }
-        body.put("comparisonPeriod", dispatch.comparisonPeriod());
-        body.put("generatedAt", dispatch.generatedAt().toString());
-        body.put("triggerMode", dispatch.triggerMode());
-        body.put("months", dispatch.metrics().months());
+        payload.put("comparisonPeriod", dispatch.comparisonPeriod());
+        payload.put("generatedAt", dispatch.generatedAt().toString());
+        payload.put("triggerMode", dispatch.triggerMode());
+        payload.put("months", dispatch.metrics().months());
         if (dispatch.recipientEmails() != null && !dispatch.recipientEmails().isEmpty()) {
-            body.put("recipientEmails", dispatch.recipientEmails());
+            payload.put("recipientEmails", dispatch.recipientEmails());
         }
         if (dispatch.telegramChatIds() != null && !dispatch.telegramChatIds().isEmpty()) {
-            body.put("telegramChatIds", dispatch.telegramChatIds());
+            payload.put("telegramChatIds", dispatch.telegramChatIds());
         }
-        return objectMapper.writeValueAsString(body);
+        return objectMapper.writeValueAsString(payload);
     }
 }
