@@ -26,59 +26,61 @@ import java.util.Map;
 @Service
 public class IncrementalMetricsServiceImpl implements IncrementalMetricsService {
 
-    private static final ZoneId ZONE = AccountConstants.HOSPITAL_ZONE;
+    private static final ZoneId HOSPITAL_ZONE = AccountConstants.HOSPITAL_ZONE;
 
-    private final MonthlyMetricsService metricsService;
+    private final MonthlyMetricsService monthlyMetricsService;
     private final Clock clock;
 
-    public IncrementalMetricsServiceImpl(MonthlyMetricsService metricsService, Clock clock) {
-        this.metricsService = metricsService;
+    public IncrementalMetricsServiceImpl(MonthlyMetricsService monthlyMetricsService, Clock clock) {
+        this.monthlyMetricsService = monthlyMetricsService;
         this.clock = clock;
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public List<Map<String, Object>> extract(Instant since) {
-        YearMonth latest = YearMonth.from(clock.instant().atZone(ZONE)).minusMonths(1);
-        List<String> months = new ArrayList<>(ReportConstants.AI_REPORT_MONTHS);
-        for (int back = 0; back < ReportConstants.AI_REPORT_MONTHS; back++) {
-            months.add(latest.minusMonths(back).toString());
+        YearMonth latestCompletedMonth = YearMonth.from(clock.instant().atZone(HOSPITAL_ZONE)).minusMonths(1);
+        List<String> targetMonths = new ArrayList<>(ReportConstants.AI_REPORT_MONTHS);
+        for (int monthsBack = 0; monthsBack < ReportConstants.AI_REPORT_MONTHS; monthsBack++) {
+            targetMonths.add(latestCompletedMonth.minusMonths(monthsBack).toString());
         }
 
-        MonthlyMetricsReportResponse report = metricsService.generate(months);
-        Instant now = clock.instant();
-        List<Map<String, Object>> records = new ArrayList<>();
+        MonthlyMetricsReportResponse compiledReport = monthlyMetricsService.generate(targetMonths);
+        Instant extractedAt = clock.instant();
+        List<Map<String, Object>> lakehouseRecords = new ArrayList<>();
         // generate() answers newest first; the lakehouse prefers chronological order
-        List<MonthlyMetricsResponse> chronological = new ArrayList<>(report.months());
-        chronological.sort((left, right) -> left.reportMonth().compareTo(right.reportMonth()));
+        List<MonthlyMetricsResponse> chronologicalMonths = new ArrayList<>(compiledReport.months());
+        chronologicalMonths.sort((left, right) -> left.reportMonth().compareTo(right.reportMonth()));
 
-        for (MonthlyMetricsResponse month : chronological) {
-            YearMonth period = YearMonth.parse(month.reportMonth());
-            Instant monthEnd = period.plusMonths(1).atDay(1).atStartOfDay(ZONE).toInstant();
-            if (since != null && !monthEnd.isAfter(since)) {
+        for (MonthlyMetricsResponse monthMetrics : chronologicalMonths) {
+            YearMonth reportPeriod = YearMonth.parse(monthMetrics.reportMonth());
+            Instant nextMonthStart = reportPeriod.plusMonths(1).atDay(1).atStartOfDay(HOSPITAL_ZONE).toInstant();
+            if (since != null && !nextMonthStart.isAfter(since)) {
                 continue;
             }
-            records.add(toRecord(month, period, now));
+            lakehouseRecords.add(toLakehouseRecord(monthMetrics, reportPeriod, extractedAt));
         }
-        return records;
+        return lakehouseRecords;
     }
 
-    private static Map<String, Object> toRecord(MonthlyMetricsResponse month, YearMonth period, Instant generatedAt) {
+    private static Map<String, Object> toLakehouseRecord(MonthlyMetricsResponse monthMetrics,
+                                                         YearMonth reportPeriod,
+                                                         Instant extractedAt) {
         // LinkedHashMap keeps a stable, readable key order in the Bronze JSON object
         Map<String, Object> record = new LinkedHashMap<>();
-        record.put("record_id", "ALL-" + period);
-        record.put("record_date", period.atEndOfMonth().toString());
+        record.put("record_id", "ALL-" + reportPeriod);
+        record.put("record_date", reportPeriod.atEndOfMonth().toString());
         record.put("department_code", "ALL");
-        record.put("outpatient_visits", month.totalOutpatientVisits());
-        record.put("inpatient_admissions", month.totalInpatientAdmissions());
+        record.put("outpatient_visits", monthMetrics.totalOutpatientVisits());
+        record.put("inpatient_admissions", monthMetrics.totalInpatientAdmissions());
         // The backend aggregates hospital-wide and does not track bed inventory, stock-outs or revenue; the Data
         // Quality gate only needs a plausible occupancy rate, so the unused columns are zeroed.
         record.put("bed_capacity", 0L);
         record.put("occupied_beds", 0L);
-        record.put("occupancy_rate_pct", month.bedOccupancyRate() == null ? 0.0 : month.bedOccupancyRate());
+        record.put("occupancy_rate_pct", monthMetrics.bedOccupancyRate() == null ? 0.0 : monthMetrics.bedOccupancyRate());
         record.put("medication_stockout_count", 0L);
         record.put("revenue_vnd", 0.0);
-        record.put("updated_at", generatedAt.toString());
+        record.put("updated_at", extractedAt.toString());
         return record;
     }
 }

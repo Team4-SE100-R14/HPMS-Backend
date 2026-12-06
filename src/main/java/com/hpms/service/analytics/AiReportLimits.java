@@ -14,19 +14,19 @@ public final class AiReportLimits {
     private AiReportLimits() {
     }
 
-    public static int monthsCount(Integer requested) {
-        int value = requested == null ? ReportConstants.AI_REPORT_MONTHS : requested;
-        if (value < 1 || value > ReportConstants.AI_REPORT_MAX_MONTHS) {
+    public static int validateMonthsCount(Integer requestedMonthsCount) {
+        int resolvedMonthsCount = requestedMonthsCount == null ? ReportConstants.AI_REPORT_MONTHS : requestedMonthsCount;
+        if (resolvedMonthsCount < 1 || resolvedMonthsCount > ReportConstants.AI_REPORT_MAX_MONTHS) {
             throw new AppException(ReportErrorCode.AI_REPORT_CONFIG_INVALID);
         }
-        return value;
+        return resolvedMonthsCount;
     }
 
-    public static int topDiseases(Integer requested) {
-        int value = requested == null ? ReportConstants.AI_REPORT_TOP_DISEASES : requested;
-        if (value < 1 || value > ReportConstants.AI_REPORT_MAX_TOP_DISEASES) {
+    public static int validateTopDiseasesLimit(Integer requestedTopDiseases) {
+        int resolvedTopDiseases = requestedTopDiseases == null ? ReportConstants.AI_REPORT_TOP_DISEASES : requestedTopDiseases;
+        if (resolvedTopDiseases < 1 || resolvedTopDiseases > ReportConstants.AI_REPORT_MAX_TOP_DISEASES) {
             throw new AppException(ReportErrorCode.AI_REPORT_CONFIG_INVALID);
         }
-        return value;
+        return resolvedTopDiseases;
     }
 }

@@ -42,29 +42,34 @@ import java.util.Set;
 @Service
 public class MonthlyMetricsServiceImpl implements MonthlyMetricsService {
 
-    private static final String ZONE = AccountConstants.HOSPITAL_ZONE.getId();
+    private static final String HOSPITAL_TIME_ZONE_ID = AccountConstants.HOSPITAL_ZONE.getId();
 
-    private final MonthlyMetricsRepository repository;
-    private final IcdFrequencyReportRepository icdRepository;
+    private final MonthlyMetricsRepository monthlyMetricsRepository;
+    private final IcdFrequencyReportRepository icdFrequencyRepository;
     private final Clock clock;
 
-    public MonthlyMetricsServiceImpl(MonthlyMetricsRepository repository, IcdFrequencyReportRepository icdRepository,
+    public MonthlyMetricsServiceImpl(MonthlyMetricsRepository monthlyMetricsRepository,
+                                     IcdFrequencyReportRepository icdFrequencyRepository,
                                      Clock clock) {
-        this.repository = repository;
-        this.icdRepository = icdRepository;
+        this.monthlyMetricsRepository = monthlyMetricsRepository;
+        this.icdFrequencyRepository = icdFrequencyRepository;
         this.clock = clock;
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public MonthlyMetricsReportResponse generate(List<String> months) {
-        return report(requestedMonths(months), ReportConstants.AI_REPORT_TOP_DISEASES);
+        return buildMonthlyMetricsReport(
+                parseAndValidateRequestedMonths(months),
+                ReportConstants.AI_REPORT_TOP_DISEASES);
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public MonthlyMetricsReportResponse generate(List<String> months, int topDiseases) {
-        return report(requestedMonths(months), AiReportLimits.topDiseases(topDiseases));
+        return buildMonthlyMetricsReport(
+                parseAndValidateRequestedMonths(months),
+                AiReportLimits.validateTopDiseasesLimit(topDiseases));
     }
 
     @Override
@@ -78,150 +83,178 @@ public class MonthlyMetricsServiceImpl implements MonthlyMetricsService {
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public MonthlyMetricsReportResponse generateForEvaluationMonth(YearMonth evaluationMonth, int monthsCount,
                                                                    int topDiseases) {
-        if (evaluationMonth == null || evaluationMonth.isAfter(currentMonth())) {
+        if (evaluationMonth == null || evaluationMonth.isAfter(currentHospitalMonth())) {
             throw new AppException(ReportErrorCode.INVALID_REPORT_MONTH);
         }
-        int window = AiReportLimits.monthsCount(monthsCount);
-        List<YearMonth> months = new ArrayList<>(window);
-        for (int back = 0; back < window; back++) {
-            months.add(evaluationMonth.minusMonths(back));
+        int monthsToInclude = AiReportLimits.validateMonthsCount(monthsCount);
+        List<YearMonth> targetMonths = new ArrayList<>(monthsToInclude);
+        for (int monthsBack = 0; monthsBack < monthsToInclude; monthsBack++) {
+            targetMonths.add(evaluationMonth.minusMonths(monthsBack));
         }
-        return report(months, AiReportLimits.topDiseases(topDiseases));
+        return buildMonthlyMetricsReport(targetMonths, AiReportLimits.validateTopDiseasesLimit(topDiseases));
     }
 
     /** The requested months, validated, newest first. */
-    private List<YearMonth> requestedMonths(List<String> months) {
-        if (months == null || months.isEmpty()) {
-            List<YearMonth> defaults = new ArrayList<>();
-            YearMonth latestCompleted = currentMonth().minusMonths(1);
-            for (int back = 0; back < ReportConstants.AI_REPORT_MONTHS; back++) {
-                defaults.add(latestCompleted.minusMonths(back));
+    private List<YearMonth> parseAndValidateRequestedMonths(List<String> rawMonths) {
+        if (rawMonths == null || rawMonths.isEmpty()) {
+            List<YearMonth> defaultMonths = new ArrayList<>();
+            YearMonth latestCompletedMonth = currentHospitalMonth().minusMonths(1);
+            for (int monthsBack = 0; monthsBack < ReportConstants.AI_REPORT_MONTHS; monthsBack++) {
+                defaultMonths.add(latestCompletedMonth.minusMonths(monthsBack));
             }
-            return defaults;
+            return defaultMonths;
         }
-        if (months.size() > ReportConstants.AI_REPORT_MAX_MONTHS) {
+        if (rawMonths.size() > ReportConstants.AI_REPORT_MAX_MONTHS) {
             throw new AppException(ReportErrorCode.INVALID_REPORT_MONTH);
         }
-        YearMonth current = currentMonth();
-        Set<YearMonth> seen = new HashSet<>();
-        List<YearMonth> requested = new ArrayList<>();
-        for (String raw : months) {
-            YearMonth month;
+        YearMonth currentMonth = currentHospitalMonth();
+        Set<YearMonth> seenMonths = new HashSet<>();
+        List<YearMonth> validatedMonths = new ArrayList<>();
+        for (String rawMonthText : rawMonths) {
+            YearMonth parsedMonth;
             try {
-                month = YearMonth.parse(raw == null ? "" : raw.strip());
+                parsedMonth = YearMonth.parse(rawMonthText == null ? "" : rawMonthText.strip());
             } catch (DateTimeParseException malformed) {
                 throw new AppException(ReportErrorCode.INVALID_REPORT_MONTH);
             }
-            if (month.isAfter(current) || !seen.add(month)) {
+            if (parsedMonth.isAfter(currentMonth) || !seenMonths.add(parsedMonth)) {
                 throw new AppException(ReportErrorCode.INVALID_REPORT_MONTH);
             }
-            requested.add(month);
+            validatedMonths.add(parsedMonth);
         }
-        requested.sort((left, right) -> right.compareTo(left));
-        return requested;
+        validatedMonths.sort((left, right) -> right.compareTo(left));
+        return validatedMonths;
     }
 
-    private MonthlyMetricsReportResponse report(List<YearMonth> months, int topDiseases) {
-        Instant now = clock.instant();
-        List<MonthData> data = new ArrayList<>(months.size());
-        for (YearMonth month : months) {
-            data.add(read(month, now));
+    private MonthlyMetricsReportResponse buildMonthlyMetricsReport(List<YearMonth> targetMonths,
+                                                                   int topDiseasesLimit) {
+        Instant generatedAt = clock.instant();
+        List<MonthMetricsSnapshot> monthlySnapshots = new ArrayList<>(targetMonths.size());
+        for (YearMonth targetMonth : targetMonths) {
+            monthlySnapshots.add(loadMetricsForMonth(targetMonth, generatedAt));
         }
-        List<MonthlyMetricsResponse> responses = new ArrayList<>(data.size());
-        for (int index = 0; index < data.size(); index++) {
-            MonthData current = data.get(index);
-            Map<String, Long> previous = index + 1 < data.size() ? data.get(index + 1).diseaseCounts() : Map.of();
-            responses.add(toResponse(current, previous, topDiseases));
+        List<MonthlyMetricsResponse> monthlyResponses = new ArrayList<>(monthlySnapshots.size());
+        for (int index = 0; index < monthlySnapshots.size(); index++) {
+            MonthMetricsSnapshot currentSnapshot = monthlySnapshots.get(index);
+            Map<String, Long> previousMonthDiseaseCounts = index + 1 < monthlySnapshots.size()
+                    ? monthlySnapshots.get(index + 1).diseaseCountsByCode()
+                    : Map.of();
+            monthlyResponses.add(mapToMonthlyMetricsResponse(
+                    currentSnapshot, previousMonthDiseaseCounts, topDiseasesLimit));
         }
-        YearMonth newest = months.get(0);
-        YearMonth oldest = months.get(months.size() - 1);
-        return new MonthlyMetricsReportResponse(newest.toString(), oldest + ".." + newest, now, responses);
+        YearMonth latestMonth = targetMonths.get(0);
+        YearMonth earliestMonth = targetMonths.get(targetMonths.size() - 1);
+        return new MonthlyMetricsReportResponse(
+                latestMonth.toString(),
+                earliestMonth + ".." + latestMonth,
+                generatedAt,
+                monthlyResponses);
     }
 
-    private MonthData read(YearMonth month, Instant now) {
-        Instant start = month.atDay(1).atStartOfDay(AccountConstants.HOSPITAL_ZONE).toInstant();
-        Instant end = month.plusMonths(1).atDay(1).atStartOfDay(AccountConstants.HOSPITAL_ZONE).toInstant();
-        List<RankRow> ranking = icdRepository.ranking(start, end, ZONE, null, null, null,
+    private MonthMetricsSnapshot loadMetricsForMonth(YearMonth targetMonth, Instant referenceTime) {
+        Instant monthStart = targetMonth.atDay(1).atStartOfDay(AccountConstants.HOSPITAL_ZONE).toInstant();
+        Instant nextMonthStart = targetMonth.plusMonths(1).atDay(1).atStartOfDay(AccountConstants.HOSPITAL_ZONE).toInstant();
+        List<RankRow> diseaseRankings = icdFrequencyRepository.ranking(
+                monthStart, nextMonthStart, HOSPITAL_TIME_ZONE_ID, null, null, null,
                 ReportConstants.AI_REPORT_COMPARISON_DEPTH);
-        long validCases = icdRepository.counts(start, end, ZONE, null, null, null).getValid();
-        Map<String, Long> diseaseCounts = new LinkedHashMap<>();
-        for (RankRow row : ranking) {
-            diseaseCounts.put(row.getCode(), row.getTotal());
+        long totalValidDiseaseCases = icdFrequencyRepository.counts(
+                monthStart, nextMonthStart, HOSPITAL_TIME_ZONE_ID, null, null, null).getValid();
+        Map<String, Long> diseaseCountsByCode = new LinkedHashMap<>();
+        for (RankRow rankRow : diseaseRankings) {
+            diseaseCountsByCode.put(rankRow.getCode(), rankRow.getTotal());
         }
-        return new MonthData(month, repository.visits(start, end), repository.inpatients(start, end),
-                repository.beds(start, end, now), repository.medications(start, end), ranking, validCases,
-                diseaseCounts);
+        return new MonthMetricsSnapshot(
+                targetMonth,
+                monthlyMetricsRepository.visits(monthStart, nextMonthStart),
+                monthlyMetricsRepository.inpatients(monthStart, nextMonthStart),
+                monthlyMetricsRepository.beds(monthStart, nextMonthStart, referenceTime),
+                monthlyMetricsRepository.medications(monthStart, nextMonthStart),
+                diseaseRankings,
+                totalValidDiseaseCases,
+                diseaseCountsByCode);
     }
 
-    private MonthlyMetricsResponse toResponse(MonthData data, Map<String, Long> previousDiseases, int topDiseases) {
-        VisitRow visits = data.visits();
-        InpatientRow inpatients = data.inpatients();
-        BedRow beds = data.beds();
-        MedicationRow medications = data.medications();
-        List<TopDiseaseMetric> top = new ArrayList<>(topDiseases);
-        for (RankRow row : data.ranking()) {
-            if (top.size() == topDiseases) {
+    private MonthlyMetricsResponse mapToMonthlyMetricsResponse(MonthMetricsSnapshot snapshot,
+                                                               Map<String, Long> previousMonthDiseaseCounts,
+                                                               int topDiseasesLimit) {
+        VisitRow visitMetrics = snapshot.visitMetrics();
+        InpatientRow inpatientMetrics = snapshot.inpatientMetrics();
+        BedRow bedMetrics = snapshot.bedMetrics();
+        MedicationRow medicationMetrics = snapshot.medicationMetrics();
+        List<TopDiseaseMetric> topDiseaseMetrics = new ArrayList<>(topDiseasesLimit);
+        for (RankRow rankRow : snapshot.diseaseRankings()) {
+            if (topDiseaseMetrics.size() == topDiseasesLimit) {
                 break;
             }
-            top.add(new TopDiseaseMetric(row.getCode(), row.getName(), row.getTotal(),
-                    percent(row.getTotal(), data.validCases()),
-                    change(row.getTotal(), previousDiseases.get(row.getCode()))));
+            topDiseaseMetrics.add(new TopDiseaseMetric(
+                    rankRow.getCode(),
+                    rankRow.getName(),
+                    rankRow.getTotal(),
+                    calculatePercentageShare(rankRow.getTotal(), snapshot.totalValidDiseaseCases()),
+                    calculateMonthOverMonthChangePercent(
+                            rankRow.getTotal(), previousMonthDiseaseCounts.get(rankRow.getCode()))));
         }
         return new MonthlyMetricsResponse(
-                data.month().toString(),
-                visit(visits::getTotal),
-                visit(visits::getEmergency),
-                visit(visits::getNonEmergency),
-                new DispositionBreakdown(visit(visits::getDischargedHome), visit(visits::getAdmitted),
-                        visit(visits::getTransferred), visit(visits::getUnclassified)),
-                visit(inpatients::getAdmissions),
-                visit(inpatients::getDischarges),
-                occupancy(beds, data.month()),
-                round(inpatients.getAverageStayDays()),
-                visit(beds::getMaintenanceEvents),
-                List.copyOf(top),
-                visit(medications::getLockedPrescriptions),
-                visit(medications::getSafetyOverrides));
+                snapshot.month().toString(),
+                zeroIfNull(visitMetrics::getTotal),
+                zeroIfNull(visitMetrics::getEmergency),
+                zeroIfNull(visitMetrics::getNonEmergency),
+                new DispositionBreakdown(
+                        zeroIfNull(visitMetrics::getDischargedHome),
+                        zeroIfNull(visitMetrics::getAdmitted),
+                        zeroIfNull(visitMetrics::getTransferred),
+                        zeroIfNull(visitMetrics::getUnclassified)),
+                zeroIfNull(inpatientMetrics::getAdmissions),
+                zeroIfNull(inpatientMetrics::getDischarges),
+                calculateBedOccupancyRatePercent(bedMetrics, snapshot.month()),
+                roundToTwoDecimals(inpatientMetrics.getAverageStayDays()),
+                zeroIfNull(bedMetrics::getMaintenanceEvents),
+                List.copyOf(topDiseaseMetrics),
+                zeroIfNull(medicationMetrics::getLockedPrescriptions),
+                zeroIfNull(medicationMetrics::getSafetyOverrides));
     }
 
     /** Percent of the usable bed-days of the month; null when the hospital has no inpatient bed. */
-    private static Double occupancy(BedRow beds, YearMonth month) {
-        long totalBeds = visit(beds::getTotalBeds);
-        if (totalBeds == 0) {
+    private static Double calculateBedOccupancyRatePercent(BedRow bedMetrics, YearMonth targetMonth) {
+        long totalInpatientBeds = zeroIfNull(bedMetrics::getTotalBeds);
+        if (totalInpatientBeds == 0) {
             return null;
         }
-        double occupied = beds.getOccupiedBedDays() == null ? 0 : beds.getOccupiedBedDays();
-        return round(occupied * 100.0 / (totalBeds * month.lengthOfMonth()));
+        double occupiedBedDays = bedMetrics.getOccupiedBedDays() == null ? 0 : bedMetrics.getOccupiedBedDays();
+        return roundToTwoDecimals(occupiedBedDays * 100.0 / (totalInpatientBeds * targetMonth.lengthOfMonth()));
     }
 
-    private static double percent(long cases, long validCases) {
-        return validCases == 0 ? 0 : round(cases * 100.0 / validCases);
+    private static double calculatePercentageShare(long diseaseCases, long totalValidCases) {
+        return totalValidCases == 0 ? 0 : roundToTwoDecimals(diseaseCases * 100.0 / totalValidCases);
     }
 
     /** Month-over-month change; null when the code had no case in the previous month. */
-    private static Double change(long cases, Long previous) {
-        return previous == null || previous == 0 ? null : round((cases - previous) * 100.0 / previous);
+    private static Double calculateMonthOverMonthChangePercent(long currentMonthCases, Long previousMonthCases) {
+        return previousMonthCases == null || previousMonthCases == 0
+                ? null
+                : roundToTwoDecimals((currentMonthCases - previousMonthCases) * 100.0 / previousMonthCases);
     }
 
-    private static long visit(java.util.function.Supplier<Long> value) {
-        Long count = value.get();
+    private static long zeroIfNull(java.util.function.Supplier<Long> countSupplier) {
+        Long count = countSupplier.get();
         return count == null ? 0 : count;
     }
 
-    private static Double round(Double value) {
+    private static Double roundToTwoDecimals(Double value) {
         return value == null ? null : BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
-    private static double round(double value) {
+    private static double roundToTwoDecimals(double value) {
         return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
-    private YearMonth currentMonth() {
+    private YearMonth currentHospitalMonth() {
         return YearMonth.from(clock.instant().atZone(AccountConstants.HOSPITAL_ZONE));
     }
 
-    private record MonthData(YearMonth month, VisitRow visits, InpatientRow inpatients, BedRow beds,
-                             MedicationRow medications, List<RankRow> ranking, long validCases,
-                             Map<String, Long> diseaseCounts) {
+    private record MonthMetricsSnapshot(YearMonth month, VisitRow visitMetrics, InpatientRow inpatientMetrics,
+                                        BedRow bedMetrics, MedicationRow medicationMetrics,
+                                        List<RankRow> diseaseRankings, long totalValidDiseaseCases,
+                                        Map<String, Long> diseaseCountsByCode) {
     }
 }

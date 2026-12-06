@@ -51,50 +51,53 @@ public class AiReportServiceImpl implements AiReportService {
 
     private static final int DEFAULT_COOLDOWN_MINUTES = ReportConstants.AI_REPORT_COOLDOWN_MINUTES;
 
-    private final MonthlyMetricsService monthlyMetrics;
+    private final MonthlyMetricsService monthlyMetricsService;
     private final AiReportCooldownStore cooldownStore;
-    private final AiReportDispatcher dispatcher;
-    private final MonthlyOperationalMetricsRepository metricsRepository;
+    private final AiReportDispatcher reportDispatcher;
+    private final MonthlyOperationalMetricsRepository operationalMetricsRepository;
     private final MonthlyAiReportRepository aiReportRepository;
     private final MedicalStaffRepository staffRepository;
-    private final AccountAuditRecorder audit;
+    private final AccountAuditRecorder auditRecorder;
     private final ObjectMapper objectMapper;
-    private final AiReportProperties properties;
+    private final AiReportProperties reportProperties;
     private final Clock clock;
-    private final TransactionTemplate transaction;
+    private final TransactionTemplate transactionTemplate;
     private final AiReportRecipientService recipientService;
 
     @Autowired
-    public AiReportServiceImpl(MonthlyMetricsService monthlyMetrics, AiReportCooldownStore cooldownStore,
-                               AiReportDispatcher dispatcher,
-                               MonthlyOperationalMetricsRepository metricsRepository,
+    public AiReportServiceImpl(MonthlyMetricsService monthlyMetricsService, AiReportCooldownStore cooldownStore,
+                               AiReportDispatcher reportDispatcher,
+                               MonthlyOperationalMetricsRepository operationalMetricsRepository,
                                MonthlyAiReportRepository aiReportRepository, MedicalStaffRepository staffRepository,
-                               AccountAuditRecorder audit, ObjectMapper objectMapper, AiReportProperties properties,
-                               Clock clock, PlatformTransactionManager transactionManager,
+                               AccountAuditRecorder auditRecorder, ObjectMapper objectMapper,
+                               AiReportProperties reportProperties, Clock clock,
+                               PlatformTransactionManager transactionManager,
                                AiReportRecipientService recipientService) {
-        this.monthlyMetrics = monthlyMetrics;
+        this.monthlyMetricsService = monthlyMetricsService;
         this.cooldownStore = cooldownStore;
-        this.dispatcher = dispatcher;
-        this.metricsRepository = metricsRepository;
+        this.reportDispatcher = reportDispatcher;
+        this.operationalMetricsRepository = operationalMetricsRepository;
         this.aiReportRepository = aiReportRepository;
         this.staffRepository = staffRepository;
-        this.audit = audit;
+        this.auditRecorder = auditRecorder;
         this.objectMapper = objectMapper;
-        this.properties = properties;
+        this.reportProperties = reportProperties;
         this.clock = clock;
-        this.transaction = new TransactionTemplate(transactionManager);
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.recipientService = recipientService;
     }
 
     /** Backwards-compatible constructor for unit tests that do not configure recipients. */
-    public AiReportServiceImpl(MonthlyMetricsService monthlyMetrics, AiReportCooldownStore cooldownStore,
-                               AiReportDispatcher dispatcher,
-                               MonthlyOperationalMetricsRepository metricsRepository,
+    public AiReportServiceImpl(MonthlyMetricsService monthlyMetricsService, AiReportCooldownStore cooldownStore,
+                               AiReportDispatcher reportDispatcher,
+                               MonthlyOperationalMetricsRepository operationalMetricsRepository,
                                MonthlyAiReportRepository aiReportRepository, MedicalStaffRepository staffRepository,
-                               AccountAuditRecorder audit, ObjectMapper objectMapper, AiReportProperties properties,
-                               Clock clock, PlatformTransactionManager transactionManager) {
-        this(monthlyMetrics, cooldownStore, dispatcher, metricsRepository, aiReportRepository, staffRepository,
-                audit, objectMapper, properties, clock, transactionManager, null);
+                               AccountAuditRecorder auditRecorder, ObjectMapper objectMapper,
+                               AiReportProperties reportProperties, Clock clock,
+                               PlatformTransactionManager transactionManager) {
+        this(monthlyMetricsService, cooldownStore, reportDispatcher, operationalMetricsRepository,
+                aiReportRepository, staffRepository, auditRecorder, objectMapper, reportProperties,
+                clock, transactionManager, null);
     }
 
     @Override
@@ -110,125 +113,148 @@ public class AiReportServiceImpl implements AiReportService {
     @Override
     public AiReportTriggerResponse trigger(String actorUserId, String month, Integer monthsCount, Integer topDiseases,
                                            String compareMonth, Integer compareMonthsCount) {
-        int window = AiReportLimits.monthsCount(monthsCount);
-        int diseases = AiReportLimits.topDiseases(topDiseases);
-        YearMonth evaluation = evaluationMonth(month);
+        int monthsToCompare = AiReportLimits.validateMonthsCount(monthsCount);
+        int topDiseasesLimit = AiReportLimits.validateTopDiseasesLimit(topDiseases);
+        YearMonth evaluationMonth = resolveEvaluationMonth(month);
         String validatedCompareMonth = null;
-        Integer validatedCompareWindow = null;
+        Integer validatedCompareMonthsCount = null;
         if (compareMonth != null && !compareMonth.isBlank()) {
-            validatedCompareMonth = evaluationMonth(compareMonth).toString();
-            validatedCompareWindow = compareMonthsCount == null ? window : AiReportLimits.monthsCount(compareMonthsCount);
+            validatedCompareMonth = resolveEvaluationMonth(compareMonth).toString();
+            validatedCompareMonthsCount = compareMonthsCount == null
+                    ? monthsToCompare
+                    : AiReportLimits.validateMonthsCount(compareMonthsCount);
         }
-        Duration cooldown = Duration.ofMinutes(cooldownMinutes());
-        if (!cooldownStore.acquire(evaluation.toString(), cooldown)) {
+        Duration cooldownDuration = Duration.ofMinutes(resolveCooldownMinutes());
+        if (!cooldownStore.acquire(evaluationMonth.toString(), cooldownDuration)) {
             throw new AppException(ReportErrorCode.AI_REPORT_COOLDOWN);
         }
 
-        MonthlyMetricsReportResponse metrics =
-                monthlyMetrics.generateForEvaluationMonth(evaluation, window, diseases);
-        Instant now = clock.instant();
+        MonthlyMetricsReportResponse compiledMetrics =
+                monthlyMetricsService.generateForEvaluationMonth(evaluationMonth, monthsToCompare, topDiseasesLimit);
+        Instant triggeredAt = clock.instant();
         String reportId = "air_" + UUID.randomUUID();
         String staffId = staffRepository.findStaffIdByAccountId(actorUserId).orElse(null);
-        record(reportId, evaluation, metrics, now, actorUserId, staffId, window, diseases);
+        saveReportRunAndAudit(reportId, evaluationMonth, compiledMetrics, triggeredAt, actorUserId, staffId,
+                monthsToCompare, topDiseasesLimit);
 
-        List<String> emails = recipientService == null ? List.of() : recipientService.activeEmails();
-        List<String> telegramChatIds = recipientService == null ? List.of() : recipientService.activeTelegramChatIds();
-        boolean dispatched = dispatcher.dispatch(new AiReportDispatch(reportId, evaluation.toString(),
-                metrics.comparisonPeriod(), now, ReportConstants.AI_TRIGGER_MANUAL, metrics,
-                window, validatedCompareMonth, validatedCompareWindow, emails, telegramChatIds));
-        if (!dispatched) {
-            markUnavailable(reportId, evaluation, actorUserId);
-        }
-        return new AiReportTriggerResponse(reportId, evaluation.toString(), metrics.comparisonPeriod(), now,
+        List<String> activeRecipientEmails = recipientService == null ? List.of() : recipientService.activeEmails();
+        List<String> activeTelegramChatIds = recipientService == null
+                ? List.of()
+                : recipientService.activeTelegramChatIds();
+        boolean workflowAccepted = reportDispatcher.dispatch(new AiReportDispatch(
+                reportId,
+                evaluationMonth.toString(),
+                compiledMetrics.comparisonPeriod(),
+                triggeredAt,
                 ReportConstants.AI_TRIGGER_MANUAL,
-                dispatched ? ReportConstants.AI_STATUS_PENDING : ReportConstants.AI_STATUS_UNAVAILABLE,
-                dispatched, now.plus(cooldown),
-                dispatched ? ReportConstants.MSG_AI_TRIGGER_ACCEPTED : ReportConstants.MSG_AI_SUMMARY_UNAVAILABLE,
+                compiledMetrics,
+                monthsToCompare,
+                validatedCompareMonth,
+                validatedCompareMonthsCount,
+                activeRecipientEmails,
+                activeTelegramChatIds));
+        if (!workflowAccepted) {
+            markReportUnavailable(reportId, evaluationMonth, actorUserId);
+        }
+        return new AiReportTriggerResponse(
+                reportId,
+                evaluationMonth.toString(),
+                compiledMetrics.comparisonPeriod(),
+                triggeredAt,
+                ReportConstants.AI_TRIGGER_MANUAL,
+                workflowAccepted ? ReportConstants.AI_STATUS_PENDING : ReportConstants.AI_STATUS_UNAVAILABLE,
+                workflowAccepted,
+                triggeredAt.plus(cooldownDuration),
+                workflowAccepted ? ReportConstants.MSG_AI_TRIGGER_ACCEPTED : ReportConstants.MSG_AI_SUMMARY_UNAVAILABLE,
                 ReportConstants.AI_REPORT_DISCLAIMER);
     }
 
     /** Snapshots the chosen months, records the run and writes its audit entry in one transaction. */
-    private void record(String reportId, YearMonth evaluation, MonthlyMetricsReportResponse metrics, Instant now,
-                        String actorUserId, String staffId, int monthsCount, int topDiseases) {
-        transaction.executeWithoutResult(status -> {
-            for (MonthlyMetricsResponse month : metrics.months()) {
-                upsertMetrics(month, now);
+    private void saveReportRunAndAudit(String reportId, YearMonth evaluationMonth,
+                                       MonthlyMetricsReportResponse compiledMetrics, Instant triggeredAt,
+                                       String actorUserId, String staffId, int monthsCount, int topDiseasesLimit) {
+        transactionTemplate.executeWithoutResult(status -> {
+            for (MonthlyMetricsResponse monthMetrics : compiledMetrics.months()) {
+                upsertMonthlyOperationalMetrics(monthMetrics, triggeredAt);
             }
             aiReportRepository.save(MonthlyAiReport.builder()
                     .reportId(reportId)
-                    .reportMonth(evaluation.toString())
-                    .comparisonPeriod(metrics.comparisonPeriod())
-                    .inputMetricsSnapshot(objectMapper.writeValueAsString(metrics))
+                    .reportMonth(evaluationMonth.toString())
+                    .comparisonPeriod(compiledMetrics.comparisonPeriod())
+                    .inputMetricsSnapshot(objectMapper.writeValueAsString(compiledMetrics))
                     .factCheckStatus(ReportConstants.AI_STATUS_PENDING)
                     .triggerMode(ReportConstants.AI_TRIGGER_MANUAL)
                     .triggeredByAdmin(staffId == null ? null : staffRepository.getReferenceById(staffId))
-                    .generatedAt(now)
+                    .generatedAt(triggeredAt)
                     .build());
-            audit.record(actorUserId, AuditConstants.ACTION_TRIGGER_AI_REPORT, AuditConstants.ENTITY_AI_REPORT,
-                    reportId, AuditJson.object().put("reportMonth", evaluation.toString())
-                            .put("comparisonPeriod", metrics.comparisonPeriod())
+            auditRecorder.record(actorUserId, AuditConstants.ACTION_TRIGGER_AI_REPORT, AuditConstants.ENTITY_AI_REPORT,
+                    reportId, AuditJson.object().put("reportMonth", evaluationMonth.toString())
+                            .put("comparisonPeriod", compiledMetrics.comparisonPeriod())
                             .put("triggerMode", ReportConstants.AI_TRIGGER_MANUAL)
                             .put("monthsCount", monthsCount)
-                            .put("topDiseases", topDiseases).build());
+                            .put("topDiseases", topDiseasesLimit).build());
         });
     }
 
-    private void upsertMetrics(MonthlyMetricsResponse month, Instant now) {
-        MonthlyOperationalMetrics entity = metricsRepository.findByReportMonth(month.reportMonth())
+    private void upsertMonthlyOperationalMetrics(MonthlyMetricsResponse monthMetrics, Instant snapshotTime) {
+        MonthlyOperationalMetrics entity = operationalMetricsRepository.findByReportMonth(monthMetrics.reportMonth())
                 .orElseGet(() -> MonthlyOperationalMetrics.builder()
                         .metricId("mom_" + UUID.randomUUID())
-                        .reportMonth(month.reportMonth())
-                        .createdAt(now)
+                        .reportMonth(monthMetrics.reportMonth())
+                        .createdAt(snapshotTime)
                         .build());
-        YearMonth reportMonth = YearMonth.parse(month.reportMonth());
-        boolean closed = reportMonth.isBefore(YearMonth.from(now.atZone(AccountConstants.HOSPITAL_ZONE)));
-        entity.setTotalOutpatientVisits(Math.toIntExact(month.totalOutpatientVisits()));
-        entity.setEmergencyVisitsCount(Math.toIntExact(month.emergencyVisits()));
-        entity.setTotalInpatientAdmissions(Math.toIntExact(month.totalInpatientAdmissions()));
-        entity.setBedOccupancyRate(decimal(month.bedOccupancyRate(), entity.getBedOccupancyRate()));
-        entity.setAvgLengthOfStayDays(decimal(month.averageLengthOfStayDays(), entity.getAvgLengthOfStayDays()));
-        entity.setTopDiseasesJson(objectMapper.writeValueAsString(month.topDiseases()));
-        entity.setTotalPrescriptions(Math.toIntExact(month.totalLockedPrescriptions()));
-        entity.setSafetyOverrideCount(Math.toIntExact(month.safetyOverrideCount()));
-        entity.setIsClosed(closed);
-        entity.setClosedAt(closed ? now : null);
-        metricsRepository.save(entity);
+        YearMonth reportMonth = YearMonth.parse(monthMetrics.reportMonth());
+        boolean isMonthClosed = reportMonth.isBefore(YearMonth.from(snapshotTime.atZone(AccountConstants.HOSPITAL_ZONE)));
+        entity.setTotalOutpatientVisits(Math.toIntExact(monthMetrics.totalOutpatientVisits()));
+        entity.setEmergencyVisitsCount(Math.toIntExact(monthMetrics.emergencyVisits()));
+        entity.setTotalInpatientAdmissions(Math.toIntExact(monthMetrics.totalInpatientAdmissions()));
+        entity.setBedOccupancyRate(toBigDecimalOrFallback(monthMetrics.bedOccupancyRate(), entity.getBedOccupancyRate()));
+        entity.setAvgLengthOfStayDays(
+                toBigDecimalOrFallback(monthMetrics.averageLengthOfStayDays(), entity.getAvgLengthOfStayDays()));
+        entity.setTopDiseasesJson(objectMapper.writeValueAsString(monthMetrics.topDiseases()));
+        entity.setTotalPrescriptions(Math.toIntExact(monthMetrics.totalLockedPrescriptions()));
+        entity.setSafetyOverrideCount(Math.toIntExact(monthMetrics.safetyOverrideCount()));
+        entity.setIsClosed(isMonthClosed);
+        entity.setClosedAt(isMonthClosed ? snapshotTime : null);
+        operationalMetricsRepository.save(entity);
     }
 
-    private static BigDecimal decimal(Double value, BigDecimal fallback) {
+    private static BigDecimal toBigDecimalOrFallback(Double value, BigDecimal fallback) {
         return value == null ? (fallback == null ? BigDecimal.ZERO : fallback) : BigDecimal.valueOf(value);
     }
 
-    private void markUnavailable(String reportId, YearMonth evaluation, String actorUserId) {
-        transaction.executeWithoutResult(status -> {
+    private void markReportUnavailable(String reportId, YearMonth evaluationMonth, String actorUserId) {
+        transactionTemplate.executeWithoutResult(status -> {
             aiReportRepository.findById(reportId).ifPresent(report -> {
                 report.setFactCheckStatus(ReportConstants.AI_STATUS_UNAVAILABLE);
                 aiReportRepository.save(report);
             });
-            audit.recordRefusal(actorUserId, AuditConstants.ACTION_TRIGGER_AI_REPORT,
+            auditRecorder.recordRefusal(actorUserId, AuditConstants.ACTION_TRIGGER_AI_REPORT,
                     AuditConstants.ENTITY_AI_REPORT, reportId,
-                    AuditJson.object().put("reportMonth", evaluation.toString())
+                    AuditJson.object().put("reportMonth", evaluationMonth.toString())
                             .put("reason", ReportConstants.AI_STATUS_UNAVAILABLE).build());
         });
     }
 
-    private YearMonth evaluationMonth(String month) {
-        YearMonth current = YearMonth.from(clock.instant().atZone(AccountConstants.HOSPITAL_ZONE));
-        if (month == null || month.isBlank()) {
-            return current.minusMonths(1);
+    private YearMonth resolveEvaluationMonth(String rawMonth) {
+        YearMonth currentMonth = YearMonth.from(clock.instant().atZone(AccountConstants.HOSPITAL_ZONE));
+        if (rawMonth == null || rawMonth.isBlank()) {
+            return currentMonth.minusMonths(1);
         }
         try {
-            YearMonth parsed = YearMonth.parse(month.strip());
-            if (parsed.isAfter(current)) {
+            YearMonth parsedMonth = YearMonth.parse(rawMonth.strip());
+            if (parsedMonth.isAfter(currentMonth)) {
                 throw new AppException(ReportErrorCode.INVALID_REPORT_MONTH);
             }
-            return parsed;
+            return parsedMonth;
         } catch (DateTimeParseException malformed) {
             throw new AppException(ReportErrorCode.INVALID_REPORT_MONTH);
         }
     }
 
-    private int cooldownMinutes() {
-        return properties.cooldownMinutes() <= 0 ? DEFAULT_COOLDOWN_MINUTES : properties.cooldownMinutes();
+    private int resolveCooldownMinutes() {
+        return reportProperties.cooldownMinutes() <= 0
+                ? DEFAULT_COOLDOWN_MINUTES
+                : reportProperties.cooldownMinutes();
     }
 }
