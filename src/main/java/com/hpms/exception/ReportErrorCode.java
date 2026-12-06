@@ -33,7 +33,16 @@ public enum ReportErrorCode implements BaseErrorCode {
             HttpStatus.UNAUTHORIZED),
     AI_REPORT_CONFIG_INVALID("RPT_017",
             "AI report options are invalid. Months must be 1-12 and top diseases must be 1-15.",
-            HttpStatus.BAD_REQUEST);
+            HttpStatus.BAD_REQUEST),
+    AI_RECIPIENT_INVALID("RPT_018",
+            "Invalid AI report recipient destination for the chosen channel.",
+            HttpStatus.BAD_REQUEST),
+    AI_RECIPIENT_DUPLICATE("RPT_019",
+            "This recipient is already configured for that channel.",
+            HttpStatus.CONFLICT),
+    AI_RECIPIENT_NOT_FOUND("RPT_020",
+            "AI report recipient not found.",
+            HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;

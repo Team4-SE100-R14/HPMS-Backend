@@ -18,10 +18,12 @@ import com.hpms.service.analytics.AiReportDispatch;
 import com.hpms.service.analytics.AiReportDispatcher;
 import com.hpms.service.analytics.AiReportLimits;
 import com.hpms.service.analytics.AiReportProperties;
+import com.hpms.service.analytics.AiReportRecipientService;
 import com.hpms.service.analytics.AiReportService;
 import com.hpms.service.analytics.MonthlyMetricsService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -59,13 +62,16 @@ public class AiReportServiceImpl implements AiReportService {
     private final AiReportProperties properties;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final AiReportRecipientService recipientService;
 
+    @Autowired
     public AiReportServiceImpl(MonthlyMetricsService monthlyMetrics, AiReportCooldownStore cooldownStore,
                                AiReportDispatcher dispatcher,
                                MonthlyOperationalMetricsRepository metricsRepository,
                                MonthlyAiReportRepository aiReportRepository, MedicalStaffRepository staffRepository,
                                AccountAuditRecorder audit, ObjectMapper objectMapper, AiReportProperties properties,
-                               Clock clock, PlatformTransactionManager transactionManager) {
+                               Clock clock, PlatformTransactionManager transactionManager,
+                               AiReportRecipientService recipientService) {
         this.monthlyMetrics = monthlyMetrics;
         this.cooldownStore = cooldownStore;
         this.dispatcher = dispatcher;
@@ -77,18 +83,42 @@ public class AiReportServiceImpl implements AiReportService {
         this.properties = properties;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.recipientService = recipientService;
+    }
+
+    /** Backwards-compatible constructor for unit tests that do not configure recipients. */
+    public AiReportServiceImpl(MonthlyMetricsService monthlyMetrics, AiReportCooldownStore cooldownStore,
+                               AiReportDispatcher dispatcher,
+                               MonthlyOperationalMetricsRepository metricsRepository,
+                               MonthlyAiReportRepository aiReportRepository, MedicalStaffRepository staffRepository,
+                               AccountAuditRecorder audit, ObjectMapper objectMapper, AiReportProperties properties,
+                               Clock clock, PlatformTransactionManager transactionManager) {
+        this(monthlyMetrics, cooldownStore, dispatcher, metricsRepository, aiReportRepository, staffRepository,
+                audit, objectMapper, properties, clock, transactionManager, null);
     }
 
     @Override
     public AiReportTriggerResponse trigger(String actorUserId, String month) {
-        return trigger(actorUserId, month, null, null);
+        return trigger(actorUserId, month, null, null, null, null);
     }
 
     @Override
     public AiReportTriggerResponse trigger(String actorUserId, String month, Integer monthsCount, Integer topDiseases) {
+        return trigger(actorUserId, month, monthsCount, topDiseases, null, null);
+    }
+
+    @Override
+    public AiReportTriggerResponse trigger(String actorUserId, String month, Integer monthsCount, Integer topDiseases,
+                                           String compareMonth, Integer compareMonthsCount) {
         int window = AiReportLimits.monthsCount(monthsCount);
         int diseases = AiReportLimits.topDiseases(topDiseases);
         YearMonth evaluation = evaluationMonth(month);
+        String validatedCompareMonth = null;
+        Integer validatedCompareWindow = null;
+        if (compareMonth != null && !compareMonth.isBlank()) {
+            validatedCompareMonth = evaluationMonth(compareMonth).toString();
+            validatedCompareWindow = compareMonthsCount == null ? window : AiReportLimits.monthsCount(compareMonthsCount);
+        }
         Duration cooldown = Duration.ofMinutes(cooldownMinutes());
         if (!cooldownStore.acquire(evaluation.toString(), cooldown)) {
             throw new AppException(ReportErrorCode.AI_REPORT_COOLDOWN);
@@ -101,8 +131,11 @@ public class AiReportServiceImpl implements AiReportService {
         String staffId = staffRepository.findStaffIdByAccountId(actorUserId).orElse(null);
         record(reportId, evaluation, metrics, now, actorUserId, staffId, window, diseases);
 
+        List<String> emails = recipientService == null ? List.of() : recipientService.activeEmails();
+        List<String> telegramChatIds = recipientService == null ? List.of() : recipientService.activeTelegramChatIds();
         boolean dispatched = dispatcher.dispatch(new AiReportDispatch(reportId, evaluation.toString(),
-                metrics.comparisonPeriod(), now, ReportConstants.AI_TRIGGER_MANUAL, metrics));
+                metrics.comparisonPeriod(), now, ReportConstants.AI_TRIGGER_MANUAL, metrics,
+                window, validatedCompareMonth, validatedCompareWindow, emails, telegramChatIds));
         if (!dispatched) {
             markUnavailable(reportId, evaluation, actorUserId);
         }

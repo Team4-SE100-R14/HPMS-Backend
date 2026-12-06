@@ -23,4 +23,9 @@ public interface AiReportService {
      *                    null keeps the default
      */
     AiReportTriggerResponse trigger(String actorUserId, String month, Integer monthsCount, Integer topDiseases);
+
+    default AiReportTriggerResponse trigger(String actorUserId, String month, Integer monthsCount, Integer topDiseases,
+                                            String compareMonth, Integer compareMonthsCount) {
+        return trigger(actorUserId, month, monthsCount, topDiseases);
+    }
 }

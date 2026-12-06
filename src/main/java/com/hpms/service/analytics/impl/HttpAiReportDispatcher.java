@@ -90,10 +90,22 @@ public class HttpAiReportDispatcher implements AiReportDispatcher {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("reportId", dispatch.reportId());
         body.put("reportMonth", dispatch.reportMonth());
+        body.put("monthsCount", dispatch.monthsCount());
+        if (dispatch.compareMonth() != null && !dispatch.compareMonth().isBlank()) {
+            body.put("compareMonth", dispatch.compareMonth());
+            body.put("compareMonthsCount",
+                    dispatch.compareMonthsCount() != null ? dispatch.compareMonthsCount() : dispatch.monthsCount());
+        }
         body.put("comparisonPeriod", dispatch.comparisonPeriod());
         body.put("generatedAt", dispatch.generatedAt().toString());
         body.put("triggerMode", dispatch.triggerMode());
         body.put("months", dispatch.metrics().months());
+        if (dispatch.recipientEmails() != null && !dispatch.recipientEmails().isEmpty()) {
+            body.put("recipientEmails", dispatch.recipientEmails());
+        }
+        if (dispatch.telegramChatIds() != null && !dispatch.telegramChatIds().isEmpty()) {
+            body.put("telegramChatIds", dispatch.telegramChatIds());
+        }
         return objectMapper.writeValueAsString(body);
     }
 }
