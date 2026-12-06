@@ -75,12 +75,15 @@ class MonthlyMetricsIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void visit(String patientId, String at, String acuity, String disposition, String doctorId) {
-        jdbc.update("INSERT INTO clinical_encounter (encounter_id, patient_id, record_id, doctor_id, exam_date_time, "
-                + "chief_complaint, status, is_locked, completion_time, locked_at, acuity_category, disposition) "
-                + "VALUES (?, ?, ?, ?, CAST(? AS timestamptz), 'cough', 'COMPLETED', TRUE, "
-                + "CAST(? AS timestamptz), CAST(? AS timestamptz), ?, ?)",
+        Integer priority = "EMERGENCY".equals(acuity) ? 1 : ("NON_EMERGENCY".equals(acuity) ? 2 : null);
+        jdbc.update("INSERT INTO clinical_encounter (encounter_id, patient_id, record_id, doctor_id, department_code, "
+                + "exam_date_time, chief_complaint, status, is_locked, completion_time, locked_at, "
+                + "acuity_category, priority_level, disposition) "
+                + "VALUES (?, ?, ?, ?, ?, CAST(? AS timestamptz), 'cough', 'COMPLETED', TRUE, "
+                + "CAST(? AS timestamptz), CAST(? AS timestamptz), ?, ?, ?)",
                 "enc_" + UUID.randomUUID(), patientId, "rec_" + patientId,
-                doctorId == null ? fixture.staff("DOCTOR")[1] : doctorId, at, at, at, acuity, disposition);
+                doctorId == null ? fixture.staff("DOCTOR")[1] : doctorId,
+                ward, at, at, at, acuity, priority, disposition);
     }
 
     private void lockedPrescription(String patientId, String doctorId, String at) {
