@@ -37,14 +37,14 @@ import java.util.List;
 @PreAuthorize(ReportConstants.ADMIN_ONLY)
 public class AnalyticsController {
 
-    private final MonthlyMetricsService metricsService;
+    private final MonthlyMetricsService monthlyMetricsService;
     private final AiReportService aiReportService;
     private final AiReportRecipientService recipientService;
 
-    public AnalyticsController(MonthlyMetricsService metricsService,
+    public AnalyticsController(MonthlyMetricsService monthlyMetricsService,
                                AiReportService aiReportService,
                                AiReportRecipientService recipientService) {
-        this.metricsService = metricsService;
+        this.monthlyMetricsService = monthlyMetricsService;
         this.aiReportService = aiReportService;
         this.recipientService = recipientService;
     }
@@ -53,10 +53,10 @@ public class AnalyticsController {
     public ResponseEntity<BaseResponse<MonthlyMetricsReportResponse>> monthlyData(
             @RequestParam(required = false) List<String> months,
             @RequestParam(required = false) Integer topDiseases) {
-        MonthlyMetricsReportResponse report = topDiseases == null
-                ? metricsService.generate(months)
-                : metricsService.generate(months, topDiseases);
-        return noStore(BaseResponse.ok(report));
+        MonthlyMetricsReportResponse metricsReport = topDiseases == null
+                ? monthlyMetricsService.generate(months)
+                : monthlyMetricsService.generate(months, topDiseases);
+        return okNoStore(BaseResponse.ok(metricsReport));
     }
 
     @PostMapping("/ai-report/trigger")
@@ -67,39 +67,39 @@ public class AnalyticsController {
             @RequestParam(required = false) Integer topDiseases,
             @RequestParam(required = false) String compareMonth,
             @RequestParam(required = false) Integer compareMonthsCount) {
-        AiReportTriggerResponse report;
+        AiReportTriggerResponse triggerResponse;
         if (compareMonth != null || compareMonthsCount != null) {
-            report = aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases,
+            triggerResponse = aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases,
                     compareMonth, compareMonthsCount);
         } else if (monthsCount == null && topDiseases == null) {
-            report = aiReportService.trigger(caller.userId(), month);
+            triggerResponse = aiReportService.trigger(caller.userId(), month);
         } else {
-            report = aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases);
+            triggerResponse = aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases);
         }
-        BaseResponse<AiReportTriggerResponse> body = new BaseResponse<>(Instant.now(),
-                HttpStatus.ACCEPTED.value(), true, null, report.message(), report, null);
+        BaseResponse<AiReportTriggerResponse> responseBody = new BaseResponse<>(Instant.now(),
+                HttpStatus.ACCEPTED.value(), true, null, triggerResponse.message(), triggerResponse, null);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
+                .body(responseBody);
     }
 
     @GetMapping("/ai-report/recipients")
     public ResponseEntity<BaseResponse<List<AiReportRecipientResponse>>> listRecipients() {
-        return noStore(BaseResponse.ok(recipientService.listAll()));
+        return okNoStore(BaseResponse.ok(recipientService.listAll()));
     }
 
     @PostMapping("/ai-report/recipients")
     public ResponseEntity<BaseResponse<AiReportRecipientResponse>> createRecipient(
             Caller caller,
             @Valid @RequestBody AiReportRecipientRequest request) {
-        AiReportRecipientResponse created = recipientService.create(caller.userId(), request);
-        BaseResponse<AiReportRecipientResponse> body = new BaseResponse<>(Instant.now(),
-                HttpStatus.CREATED.value(), true, null, "AI report recipient created.", created, null);
+        AiReportRecipientResponse createdRecipient = recipientService.create(caller.userId(), request);
+        BaseResponse<AiReportRecipientResponse> responseBody = new BaseResponse<>(Instant.now(),
+                HttpStatus.CREATED.value(), true, null, "AI report recipient created.", createdRecipient, null);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
+                .body(responseBody);
     }
 
     @PutMapping("/ai-report/recipients/{recipientId}")
@@ -107,7 +107,7 @@ public class AnalyticsController {
             Caller caller,
             @PathVariable String recipientId,
             @Valid @RequestBody AiReportRecipientRequest request) {
-        return noStore(BaseResponse.ok(recipientService.update(caller.userId(), recipientId, request)));
+        return okNoStore(BaseResponse.ok(recipientService.update(caller.userId(), recipientId, request)));
     }
 
     @DeleteMapping("/ai-report/recipients/{recipientId}")
@@ -115,13 +115,13 @@ public class AnalyticsController {
             Caller caller,
             @PathVariable String recipientId) {
         recipientService.delete(caller.userId(), recipientId);
-        return noStore(BaseResponse.ok(null));
+        return okNoStore(BaseResponse.ok(null));
     }
 
-    private static <T> ResponseEntity<T> noStore(T body) {
+    private static <T> ResponseEntity<T> okNoStore(T responseBody) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
+                .body(responseBody);
     }
 }

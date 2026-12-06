@@ -37,60 +37,61 @@ public class AnalyticsExtractController {
 
     static final String TOKEN_HEADER = "X-HPMS-Extract-Token";
 
-    private final IncrementalMetricsService metricsService;
-    private final ExtractProperties properties;
+    private final IncrementalMetricsService incrementalMetricsService;
+    private final ExtractProperties extractProperties;
 
-    public AnalyticsExtractController(IncrementalMetricsService metricsService, ExtractProperties properties) {
-        this.metricsService = metricsService;
-        this.properties = properties;
+    public AnalyticsExtractController(IncrementalMetricsService incrementalMetricsService,
+                                      ExtractProperties extractProperties) {
+        this.incrementalMetricsService = incrementalMetricsService;
+        this.extractProperties = extractProperties;
     }
 
     @GetMapping("/incremental")
     public ResponseEntity<Map<String, Object>> incremental(
-            @RequestHeader(value = TOKEN_HEADER, required = false) String token,
+            @RequestHeader(value = TOKEN_HEADER, required = false) String providedToken,
             @RequestParam(required = false) String since) {
-        if (!matches(properties.token(), token)) {
+        if (!tokensMatchConstantTime(extractProperties.token(), providedToken)) {
             throw new AppException(ReportErrorCode.EXTRACT_UNAUTHORIZED);
         }
 
-        List<Map<String, Object>> records = metricsService.extract(parseSince(since));
+        List<Map<String, Object>> extractedRecords = incrementalMetricsService.extract(parseSinceTimestamp(since));
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("generatedAt", Instant.now().toString());
-        body.put("records", records);
+        Map<String, Object> responseBody = new LinkedHashMap<>();
+        responseBody.put("generatedAt", Instant.now().toString());
+        responseBody.put("records", extractedRecords);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
+                .body(responseBody);
     }
 
     /** Constant-time comparison, and a blank configured token refuses everyone. */
-    private static boolean matches(String expected, String provided) {
-        if (expected == null || expected.isBlank() || provided == null) {
+    private static boolean tokensMatchConstantTime(String expectedToken, String providedToken) {
+        if (expectedToken == null || expectedToken.isBlank() || providedToken == null) {
             return false;
         }
         return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8), provided.getBytes(StandardCharsets.UTF_8));
+                expectedToken.getBytes(StandardCharsets.UTF_8), providedToken.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Accepts an ISO instant, an ISO offset date-time, or a plain {@code yyyy-MM-dd} hospital-local date. */
-    private static Instant parseSince(String raw) {
-        if (raw == null || raw.isBlank()) {
+    private static Instant parseSinceTimestamp(String rawSince) {
+        if (rawSince == null || rawSince.isBlank()) {
             return null;
         }
-        String value = raw.strip();
+        String trimmedSince = rawSince.strip();
         try {
-            return Instant.parse(value);
+            return Instant.parse(trimmedSince);
         } catch (DateTimeParseException ignored) {
             // try the next accepted shape
         }
         try {
-            return OffsetDateTime.parse(value).toInstant();
+            return OffsetDateTime.parse(trimmedSince).toInstant();
         } catch (DateTimeParseException ignored) {
             // try the next accepted shape
         }
         try {
-            return LocalDate.parse(value).atStartOfDay(AccountConstants.HOSPITAL_ZONE).toInstant();
+            return LocalDate.parse(trimmedSince).atStartOfDay(AccountConstants.HOSPITAL_ZONE).toInstant();
         } catch (DateTimeParseException malformed) {
             throw new AppException(ReportErrorCode.INVALID_FILTER);
         }
