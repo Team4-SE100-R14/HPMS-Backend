@@ -8,6 +8,7 @@ import com.hpms.dto.response.analytics.MonthlyMetricsResponse.TopDiseaseMetric;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ReportErrorCode;
+import com.hpms.service.analytics.AiReportRecipientService;
 import com.hpms.service.analytics.AiReportService;
 import com.hpms.service.analytics.MonthlyMetricsService;
 import com.hpms.support.ControllerSliceTest;
@@ -41,6 +42,7 @@ class AnalyticsControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private MonthlyMetricsService metricsService;
     @MockitoBean private AiReportService aiReportService;
+    @MockitoBean private AiReportRecipientService recipientService;
 
     @Test
     @DisplayName("An administrator reads the de-identified monthly metrics, not cacheable")

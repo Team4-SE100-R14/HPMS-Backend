@@ -67,11 +67,15 @@ public class AnalyticsController {
             @RequestParam(required = false) Integer topDiseases,
             @RequestParam(required = false) String compareMonth,
             @RequestParam(required = false) Integer compareMonthsCount) {
-        AiReportTriggerResponse report = (monthsCount == null && topDiseases == null
-                && compareMonth == null && compareMonthsCount == null)
-                ? aiReportService.trigger(caller.userId(), month)
-                : aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases,
-                        compareMonth, compareMonthsCount);
+        AiReportTriggerResponse report;
+        if (compareMonth != null || compareMonthsCount != null) {
+            report = aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases,
+                    compareMonth, compareMonthsCount);
+        } else if (monthsCount == null && topDiseases == null) {
+            report = aiReportService.trigger(caller.userId(), month);
+        } else {
+            report = aiReportService.trigger(caller.userId(), month, monthsCount, topDiseases);
+        }
         BaseResponse<AiReportTriggerResponse> body = new BaseResponse<>(Instant.now(),
                 HttpStatus.ACCEPTED.value(), true, null, report.message(), report, null);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
