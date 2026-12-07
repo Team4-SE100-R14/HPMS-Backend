@@ -112,16 +112,6 @@ class BedReadinessServiceImplTest {
     }
 
     @Test
-    @DisplayName("A bed waiting for disinfection can be made ready too")
-    void disinfectionDone() {
-        bed.setBedStatus("PENDING_DISINFECTION");
-
-        service.markReady(callerOf(WARD_CODE), BED_ID);
-
-        assertThat(bed.getBedStatus()).isEqualTo("AVAILABLE");
-    }
-
-    @Test
     @DisplayName("A bed that is free, in use, or still holding a patient is INP_016 and nothing is changed")
     void notReadyToBeConfirmed() {
         for (String status : new String[]{"AVAILABLE", "OCCUPIED"}) {

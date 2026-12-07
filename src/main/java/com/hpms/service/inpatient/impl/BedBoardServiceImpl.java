@@ -67,7 +67,7 @@ public class BedBoardServiceImpl implements BedBoardService {
 
         List<BedCardResponse> cards = beds.stream()
                 .map(bed -> BedMapper.toCard(bed, readingsByInpatient.getOrDefault(bed.inpatientId(), List.of())))
-                .filter(card -> onlyStatus == null || card.bedStatus() == onlyStatus.onBoard())
+                .filter(card -> onlyStatus == null || card.bedStatus() == onlyStatus)
                 .sorted(Comparator.comparing(BedCardResponse::cardStatus).thenComparing(BedCardResponse::bedId))
                 .toList();
 

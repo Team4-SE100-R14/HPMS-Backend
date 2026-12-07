@@ -104,9 +104,9 @@ class BedMapperTest {
     }
 
     @Test
-    @DisplayName("A bed waiting for disinfection is shown as MAINTENANCE on the board")
-    void disinfectionShownAsMaintenance() {
-        BedCardResponse card = BedMapper.toCard(emptyBed("PENDING_DISINFECTION"), List.of());
+    @DisplayName("A bed under maintenance is shown as MAINTENANCE on the board")
+    void maintenanceShownAsMaintenance() {
+        BedCardResponse card = BedMapper.toCard(emptyBed("MAINTENANCE"), List.of());
 
         assertThat(card.bedStatus()).isEqualTo(BedStatus.MAINTENANCE);
         assertThat(card.cardStatus()).isEqualTo(BedCardStatus.MAINTENANCE);

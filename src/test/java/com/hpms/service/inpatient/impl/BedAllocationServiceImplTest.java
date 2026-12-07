@@ -254,9 +254,9 @@ class BedAllocationServiceImplTest {
     }
 
     @Test
-    @DisplayName("A bed that is in use, under maintenance or waiting for disinfection is INP_012")
+    @DisplayName("A bed that is in use or under maintenance is INP_012")
     void bedNotFree() {
-        for (String status : new String[]{"OCCUPIED", "MAINTENANCE", "PENDING_DISINFECTION"}) {
+        for (String status : new String[]{"OCCUPIED", "MAINTENANCE"}) {
             freeBed.setBedStatus(status);
             assertRefused(() -> service.allocateBed(nurseOf(WARD_CODE), INPATIENT_ID, BED_ID), "INP_012");
         }
@@ -287,7 +287,7 @@ class BedAllocationServiceImplTest {
     void listsFreeBedsOnly() {
         when(bedRepository.findBedRows(any(), anyString())).thenReturn(List.of(freeRow("Bed-302A", "AVAILABLE"),
                 freeRow("Bed-302B", "OCCUPIED"), freeRow("Bed-303A", "MAINTENANCE"),
-                freeRow("Bed-303B", "PENDING_DISINFECTION"), freeRow("Bed-304A", "AVAILABLE")));
+                freeRow("Bed-304A", "AVAILABLE")));
 
         List<BedCardResponse> beds = service.listAvailableBeds(nurseOf(WARD_CODE), INPATIENT_ID);
 

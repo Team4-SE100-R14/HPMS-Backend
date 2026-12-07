@@ -21,7 +21,7 @@ public final class BedCardStatusPolicy {
      * @param readings   the six parameters of the newest valid sheet, empty when the bed has no patient
      */
     public static BedCardStatus resolve(BedStatus bedStatus, boolean hasPatient, List<VitalReading> readings) {
-        if (bedStatus.onBoard() == BedStatus.MAINTENANCE) {
+        if (bedStatus == BedStatus.MAINTENANCE) {
             return BedCardStatus.MAINTENANCE;
         }
         if (!hasPatient) {

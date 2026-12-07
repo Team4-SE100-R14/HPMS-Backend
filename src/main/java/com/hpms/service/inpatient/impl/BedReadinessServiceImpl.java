@@ -109,11 +109,10 @@ public class BedReadinessServiceImpl implements BedReadinessService {
         }
     }
 
-    /** Only a bed under maintenance, or waiting for disinfection, with nobody in it, can be made ready. */
+    /** Only a bed under maintenance, with nobody in it, can be made ready. */
     private void requireUnderMaintenanceAndEmpty(Bed bed) {
-        boolean cleaning = BedStatus.MAINTENANCE.name().equals(bed.getBedStatus())
-                || BedStatus.PENDING_DISINFECTION.name().equals(bed.getBedStatus());
-        if (!cleaning || usageRepository.existsOpenByBed(bed.getBedId())) {
+        if (!BedStatus.MAINTENANCE.name().equals(bed.getBedStatus())
+                || usageRepository.existsOpenByBed(bed.getBedId())) {
             throw new AppException(InpatientErrorCode.BED_NOT_IN_MAINTENANCE);
         }
     }

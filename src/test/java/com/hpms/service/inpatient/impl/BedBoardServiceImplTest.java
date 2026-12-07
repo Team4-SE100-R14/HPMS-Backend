@@ -131,10 +131,10 @@ class BedBoardServiceImplTest {
     }
 
     @Test
-    @DisplayName("The status filter keeps the beds of that status; a bed waiting for disinfection counts as MAINTENANCE")
+    @DisplayName("The status filter keeps the beds of that status")
     void filtersByStatus() {
         when(bedRepository.findBedRows(any(), anyString())).thenReturn(List.of(
-                free("Bed-303A", "AVAILABLE"), free("Bed-303B", "MAINTENANCE"), free("Bed-303C", "PENDING_DISINFECTION")));
+                free("Bed-303A", "AVAILABLE"), free("Bed-303B", "MAINTENANCE"), free("Bed-303C", "MAINTENANCE")));
 
         assertThat(service.listBeds(nurseOf("DEP_INPATIENT"), null, null, BedStatus.MAINTENANCE))
                 .extracting(BedCardResponse::bedId).containsExactly("Bed-303B", "Bed-303C");

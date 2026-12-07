@@ -132,7 +132,7 @@ class BedBoardIntegrationTest extends AbstractIntegrationTest {
     void filtersAndForeignDepartment() throws Exception {
         Ward ward = ward();
         bed(ward, "Bed-" + ward.departmentCode() + "-A", "AVAILABLE");
-        bed(ward, "Bed-" + ward.departmentCode() + "-B", "PENDING_DISINFECTION");
+        bed(ward, "Bed-" + ward.departmentCode() + "-B", "MAINTENANCE");
 
         board(ward.token(), "?status=MAINTENANCE")
                 .andExpect(jsonPath("$.data.length()").value(1))

@@ -135,7 +135,7 @@ public class BedAllocationServiceImpl implements BedAllocationService {
         requireFree(bed);
 
         Instant now = clock.instant();
-        String usageId = "bu_" + UUID.randomUUID();
+        String usageId = InpatientConstants.BED_USAGE_ID_PREFIX + UUID.randomUUID();
         MedicalStaff nurse = staffId == null ? null : medicalStaffRepository.getReferenceById(staffId);
         usageRepository.save(BedUsageHistory.builder()
                 .historyId(usageId)

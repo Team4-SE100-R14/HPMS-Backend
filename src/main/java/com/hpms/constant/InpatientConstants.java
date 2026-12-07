@@ -103,6 +103,12 @@ public final class InpatientConstants {
     public static final String DISCHARGE_RELEASE_REASON = "DISCHARGE";
     public static final String BED_DISCHARGE_REASON = "Bệnh nhân xuất viện, chờ vệ sinh hoặc bảo trì";
 
+    /** Prefix of a generated bed usage history id. */
+    public static final String BED_USAGE_ID_PREFIX = "bu_";
+
+    /** Prefix of a generated bed status history id. */
+    public static final String BED_STATUS_HISTORY_ID_PREFIX = "bsh_";
+
     /** Roles that may read the inpatient departments and their doctors, to fill the admission form. */
     public static final String DEPARTMENT_READERS = "hasAnyRole('NURSE', 'DOCTOR')";
 }

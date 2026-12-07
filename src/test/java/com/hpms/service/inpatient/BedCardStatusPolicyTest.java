@@ -18,11 +18,11 @@ class BedCardStatusPolicyTest {
     }
 
     @Test
-    @DisplayName("A bed under maintenance or waiting for disinfection is MAINTENANCE, whatever lies in it")
+    @DisplayName("A bed under maintenance is MAINTENANCE, whatever lies in it")
     void maintenanceWins() {
         assertThat(BedCardStatusPolicy.resolve(BedStatus.MAINTENANCE, false, List.of()))
                 .isEqualTo(BedCardStatus.MAINTENANCE);
-        assertThat(BedCardStatusPolicy.resolve(BedStatus.PENDING_DISINFECTION, true, List.of(reading("RED"))))
+        assertThat(BedCardStatusPolicy.resolve(BedStatus.MAINTENANCE, true, List.of(reading("RED"))))
                 .isEqualTo(BedCardStatus.MAINTENANCE);
     }
 

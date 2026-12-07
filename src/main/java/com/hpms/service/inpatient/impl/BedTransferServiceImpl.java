@@ -136,7 +136,7 @@ public class BedTransferServiceImpl implements BedTransferService {
         oldStay.setTransferReason(reason);
         oldStay.setReleasedBy(mover);
         usageRepository.flush();
-        String newStayId = "bu_" + UUID.randomUUID();
+        String newStayId = InpatientConstants.BED_USAGE_ID_PREFIX + UUID.randomUUID();
         usageRepository.save(BedUsageHistory.builder()
                 .historyId(newStayId)
                 .inpatientRecord(record)

@@ -198,7 +198,7 @@ class BedTransferIntegrationTest extends AbstractIntegrationTest {
         String oldBed = bed(ward, "AVAILABLE");
         String inpatientId = admitted(ward, oldBed);
         clearInvocations(alertPublisher);
-        for (String bedStatus : new String[]{"OCCUPIED", "MAINTENANCE", "PENDING_DISINFECTION"}) {
+        for (String bedStatus : new String[]{"OCCUPIED", "MAINTENANCE"}) {
             String target = bed(ward, bedStatus);
 
             transfer(ward.token(), inpatientId, target, REASON)

@@ -296,7 +296,7 @@ class BedTransferServiceImplTest {
         assertRefused(this::transfer, "INP_014");
 
         newBed.setDepartment(ward);
-        for (String status : new String[]{"OCCUPIED", "MAINTENANCE", "PENDING_DISINFECTION"}) {
+        for (String status : new String[]{"OCCUPIED", "MAINTENANCE"}) {
             newBed.setBedStatus(status);
             assertRefused(this::transfer, "INP_012");
         }

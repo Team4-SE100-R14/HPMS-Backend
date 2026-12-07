@@ -37,14 +37,14 @@ class BedCapacityReportIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Occupancy is occupied / (total - maintenance); a bed waiting for disinfection stays in the divisor")
+    @DisplayName("Occupancy is occupied / (total - maintenance)")
     void occupancyAndStay() {
         String patient = fixture.patient("MALE", "1970-01-01");
         String other = fixture.patient("FEMALE", "1975-01-01");
         String bed1 = fixture.bed(WARD, "OCCUPIED");
         fixture.bed(WARD, "OCCUPIED");
         fixture.bed(WARD, "AVAILABLE");
-        fixture.bed(WARD, "PENDING_DISINFECTION");
+        fixture.bed(WARD, "AVAILABLE");
         fixture.bed(WARD, "MAINTENANCE");
         fixture.bed("DEP_OUTPATIENT", "OCCUPIED"); // not an inpatient department: outside every scope
         fixture.admission(patient, WARD, "2026-01-01T00:00:00Z", "2026-01-05T00:00:00Z"); // 4 days
@@ -58,7 +58,9 @@ class BedCapacityReportIntegrationTest extends AbstractIntegrationTest {
         assertThat(report.empty()).isFalse();
         assertThat(report.totalBeds()).isEqualTo(5);
         assertThat(report.statusCounts().occupied()).isEqualTo(2);
-        assertThat(report.statusCounts().pendingDisinfection()).isEqualTo(1);
+        assertThat(report.statusCounts().available()).isEqualTo(2);
+        assertThat(report.statusCounts().pendingDisinfection()).isZero();
+        assertThat(report.statusCounts().maintenance()).isEqualTo(1);
         assertThat(report.occupancyRate()).isEqualTo(50.0);
         assertThat(report.stayRecords()).isEqualTo(2);
         assertThat(report.averageStayDays()).isCloseTo(3.0, within(0.01));

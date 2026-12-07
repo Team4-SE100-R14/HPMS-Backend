@@ -54,7 +54,7 @@ public final class BedMapper {
         return new BedCardResponse(
                 bed.bedId(),
                 labelOf(bed.bedId()),
-                bedStatus.onBoard(),
+                bedStatus,
                 BedCardStatusPolicy.resolve(bedStatus, hasPatient, cardReadings),
                 bed.inpatientId(),
                 bed.patientId(),

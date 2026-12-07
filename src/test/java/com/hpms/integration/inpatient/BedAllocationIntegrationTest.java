@@ -169,11 +169,11 @@ class BedAllocationIntegrationTest extends AbstractIntegrationTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("A bed in use, under maintenance or waiting for disinfection is refused with INP_012 and nothing changes")
+    @DisplayName("A bed in use or under maintenance is refused with INP_012 and nothing changes")
     void bedNotFree() throws Exception {
         Ward ward = ward();
         String inpatientId = waitingPatient(ward);
-        for (String bedStatus : new String[]{"OCCUPIED", "MAINTENANCE", "PENDING_DISINFECTION"}) {
+        for (String bedStatus : new String[]{"OCCUPIED", "MAINTENANCE"}) {
             String bedId = bed(ward, bedStatus);
 
             allocate(ward.token(), inpatientId, bedId)
@@ -248,7 +248,6 @@ class BedAllocationIntegrationTest extends AbstractIntegrationTest {
         String free = bed(ward, "AVAILABLE");
         bed(ward, "OCCUPIED");
         bed(ward, "MAINTENANCE");
-        bed(ward, "PENDING_DISINFECTION");
         bed(other, "AVAILABLE");
 
         mockMvc.perform(get("/api/v1/beds/available").param("inpatientId", waitingPatient(ward))

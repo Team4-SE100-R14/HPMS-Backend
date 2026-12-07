@@ -152,7 +152,7 @@ public class InpatientDischargeServiceImpl implements InpatientDischargeService 
 
     private static DischargeResponse responseOf(InpatientRecord record, Bed freedBed) {
         ReleasedBed released = freedBed == null ? null : new ReleasedBed(freedBed.getBedId(),
-                BedStatus.valueOf(freedBed.getBedStatus()).onBoard());
+                BedStatus.valueOf(freedBed.getBedStatus()));
         return new DischargeResponse(record.getInpatientId(), record.getStatus(), record.getAdmissionDateTime(),
                 record.getDischargeDateTime(), record.getLockedAt(), released, record.getDischargeConclusion(),
                 record.getDischargeCondition(), record.getFollowUpInstructions());
