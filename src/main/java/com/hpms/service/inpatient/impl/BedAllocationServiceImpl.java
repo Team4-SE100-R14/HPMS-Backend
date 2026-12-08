@@ -3,7 +3,6 @@ package com.hpms.service.inpatient.impl;
 import com.hpms.common.Idempotent;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.entity.auth.MedicalStaff;
@@ -17,7 +16,6 @@ import com.hpms.exception.InpatientErrorCode;
 import com.hpms.mapper.BedMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.inpatient.BedRepository;
-import com.hpms.repository.inpatient.BedRow;
 import com.hpms.repository.inpatient.BedUsageHistoryRepository;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.service.encounter.Caller;
@@ -36,7 +34,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -91,9 +88,10 @@ public class BedAllocationServiceImpl implements BedAllocationService {
     @Transactional(readOnly = true)
     public List<BedCardResponse> listAvailableBeds(Caller caller, String inpatientId) {
         InpatientRecord record = inpatientRepository.findById(inpatientId).orElse(null);
-        if (record == null || !worksInTreatingDepartment(caller, record)) {
+        if (record == null || !InpatientBedSupport.worksInTreatingDepartment(caller, record)) {
             AppException refusal = new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND);
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_BED_ALLOCATION, inpatientId, refusal);
             throw refusal;
         }
         String departmentCode = record.getAdmittingDepartment().getDepartmentCode();
@@ -110,10 +108,12 @@ public class BedAllocationServiceImpl implements BedAllocationService {
         } catch (DataIntegrityViolationException violation) {
             // Past the locks only the unique indexes can still refuse: another request got the bed or the patient.
             AppException refusal = new AppException(refusedByIndex(violation));
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_BED_ALLOCATION, inpatientId, refusal);
             throw refusal;
         } catch (AppException refusal) {
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_BED_ALLOCATION, inpatientId, refusal);
             throw refusal;
         }
     }
@@ -122,17 +122,17 @@ public class BedAllocationServiceImpl implements BedAllocationService {
     private Idempotent<BedDetailResponse> allocate(Caller caller, String inpatientId, String bedId) {
         InpatientRecord record = inpatientRepository.findByIdForUpdate(inpatientId)
                 .orElseThrow(() -> new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND));
-        requireWorksInTreatingDepartment(caller, record);
+        InpatientBedSupport.requireWorksInTreatingDepartment(caller, record);
         Bed bed = bedRepository.findByIdForUpdate(bedId)
                 .orElseThrow(() -> new AppException(InpatientErrorCode.BED_NOT_FOUND));
         String staffId = accessPolicy.staffIdOf(caller.userId()).orElse(null);
 
         if (alreadyGivenBy(staffId, record, bed)) {
-            return Idempotent.replay(detailOf(bed, clock.instant()));
+            return Idempotent.replay(InpatientBedSupport.detailOf(bedRepository, bed.getBedId(), clock.instant()));
         }
         requireWaitingForBed(record);
-        requireBedOfTreatingDepartment(record, bed);
-        requireFree(bed);
+        InpatientBedSupport.requireBedOfTreatingDepartment(record, bed);
+        InpatientBedSupport.requireFree(bed);
 
         Instant now = clock.instant();
         String usageId = InpatientConstants.BED_USAGE_ID_PREFIX + UUID.randomUUID();
@@ -154,7 +154,7 @@ public class BedAllocationServiceImpl implements BedAllocationService {
 
         recordAllocation(caller.userId(), usageId, record, bed, staffId);
         bedEvents.bedChanged(bed.getBedId());
-        return Idempotent.fresh(detailOf(bed, now));
+        return Idempotent.fresh(InpatientBedSupport.detailOf(bedRepository, bed.getBedId(), now));
     }
 
     /** The same person asking again for the bed the patient was given: nothing is done, nothing is traced. */
@@ -169,45 +169,14 @@ public class BedAllocationServiceImpl implements BedAllocationService {
                 .orElse(false);
     }
 
-    private BedDetailResponse detailOf(Bed bed, Instant now) {
-        BedRow row = bedRepository.findBedRow(bed.getBedId(), InpatientConstants.BED_OCCUPANT_STATUS).orElseThrow();
-        return BedMapper.toDetail(row, List.of(), now);
-    }
-
     // ------------------------------------------------------------------
     // Who may, and in which state
     // ------------------------------------------------------------------
-
-    private static boolean worksInTreatingDepartment(Caller caller, InpatientRecord record) {
-        Collection<String> departments = caller.departmentCodes();
-        return departments != null && departments.contains(record.getAdmittingDepartment().getDepartmentCode());
-    }
-
-    /** A record of another department is not told apart from one that does not exist. */
-    private static void requireWorksInTreatingDepartment(Caller caller, InpatientRecord record) {
-        if (!worksInTreatingDepartment(caller, record)) {
-            throw new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND);
-        }
-    }
 
     /** Only a patient who waits, and has no bed yet, is given one. */
     private static void requireWaitingForBed(InpatientRecord record) {
         if (!InpatientStatus.INITIALIZED.name().equals(record.getStatus()) || record.getCurrentBed() != null) {
             throw new AppException(InpatientErrorCode.INPATIENT_NOT_WAITING_FOR_BED);
-        }
-    }
-
-    private static void requireBedOfTreatingDepartment(InpatientRecord record, Bed bed) {
-        String treating = record.getAdmittingDepartment().getDepartmentCode();
-        if (!treating.equals(bed.getDepartment().getDepartmentCode())) {
-            throw new AppException(InpatientErrorCode.BED_OUTSIDE_TREATMENT_DEPARTMENT);
-        }
-    }
-
-    /** Only a free bed is given: one in use, under maintenance or waiting for disinfection is refused. */
-    private static void requireFree(Bed bed) {
-        if (!BedStatus.AVAILABLE.name().equals(bed.getBedStatus())) {
-            throw new AppException(InpatientErrorCode.BED_NOT_AVAILABLE);
         }
     }
 
@@ -231,13 +200,5 @@ public class BedAllocationServiceImpl implements BedAllocationService {
                         .put("departmentCode", bed.getDepartment().getDepartmentCode())
                         .put("assignedBy", staffId)
                         .build());
-    }
-
-    /** Keeps a trace of a refused request (in its own short transaction); the reason is the error code. */
-    private void recordRefusal(String actorUserId, String inpatientId, AppException refusal) {
-        String target = inpatientId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? inpatientId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : inpatientId;
-        audit.recordRefusal(actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_BED_ALLOCATION, target,
-                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 }

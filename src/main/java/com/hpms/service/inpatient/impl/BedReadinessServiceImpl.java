@@ -2,17 +2,14 @@ package com.hpms.service.inpatient.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.inpatient.Bed;
 import com.hpms.enums.BedStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.InpatientErrorCode;
-import com.hpms.mapper.BedMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.inpatient.BedRepository;
-import com.hpms.repository.inpatient.BedRow;
 import com.hpms.repository.inpatient.BedUsageHistoryRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
@@ -29,7 +26,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
-import java.util.List;
 
 /**
  * Confirms that a bed is clean and ready again. The bed is locked, so two nurses confirming the same bed are served
@@ -70,7 +66,8 @@ public class BedReadinessServiceImpl implements BedReadinessService {
         try {
             return writeTransaction.execute(transaction -> ready(caller, bedId));
         } catch (AppException refusal) {
-            recordRefusal(caller.userId(), bedId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_UPDATE,
+                    AuditConstants.ENTITY_BED_BOARD, bedId, refusal);
             throw refusal;
         }
     }
@@ -97,8 +94,7 @@ public class BedReadinessServiceImpl implements BedReadinessService {
                         .put("confirmedBy", staffId)
                         .build());
         bedEvents.bedChanged(bed.getBedId());
-        BedRow row = bedRepository.findBedRow(bed.getBedId(), InpatientConstants.BED_OCCUPANT_STATUS).orElseThrow();
-        return BedMapper.toDetail(row, List.of(), now);
+        return InpatientBedSupport.detailOf(bedRepository, bed.getBedId(), now);
     }
 
     /** A bed of another department is not told apart from one that does not exist. */
@@ -115,13 +111,5 @@ public class BedReadinessServiceImpl implements BedReadinessService {
                 || usageRepository.existsOpenByBed(bed.getBedId())) {
             throw new AppException(InpatientErrorCode.BED_NOT_IN_MAINTENANCE);
         }
-    }
-
-    /** Keeps a trace of a refused request (in its own short transaction); the reason is the error code. */
-    private void recordRefusal(String actorUserId, String bedId, AppException refusal) {
-        String target = bedId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? bedId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : bedId;
-        audit.recordRefusal(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_BED_BOARD, target,
-                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 }

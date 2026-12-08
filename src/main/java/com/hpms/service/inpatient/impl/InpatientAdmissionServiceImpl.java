@@ -4,7 +4,6 @@ import com.hpms.common.Idempotent;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.request.inpatient.AdmitPatientRequest;
 import com.hpms.dto.response.inpatient.AdmissionResponse;
 import com.hpms.entity.auth.Department;
@@ -32,7 +31,6 @@ import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.inpatient.InpatientAdmissionService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
-import com.hpms.util.SecretTokenUtil;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -43,7 +41,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Admits the patient of a visit as an inpatient: signs the visit off and locks it, and creates the inpatient record
@@ -60,8 +57,6 @@ import java.util.regex.Pattern;
  */
 @Service
 public class InpatientAdmissionServiceImpl implements InpatientAdmissionService {
-
-    private static final Pattern IDEMPOTENCY_KEY_FORMAT = Pattern.compile(ClinicalConstants.IDEMPOTENCY_KEY_PATTERN);
 
     private final ClinicalEncounterRepository encounterRepository;
     private final InpatientRecordRepository inpatientRepository;
@@ -109,9 +104,11 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
     @Override
     public Idempotent<AdmissionResponse> admit(String encounterId, AdmitPatientRequest request,
                                                String idempotencyKey, String actorUserId) {
-        requireWellFormedKey(idempotencyKey);
+        InpatientIdempotencySupport.requireWellFormedKey(idempotencyKey);
         String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
-        String fingerprint = fingerprintOf(encounterId, request);
+        String fingerprint = InpatientIdempotencySupport.fingerprintOf(InpatientConstants.FINGERPRINT_OPERATION,
+                encounterId, request.treatmentDepartmentCode(), request.attendingDoctorId(), request.icd10Code(),
+                request.admissionDiagnosis());
         try {
             // A retry is answered before anything is checked again, and without taking a code or a lock.
             Optional<Idempotent<AdmissionResponse>> earlier = readTransaction.execute(
@@ -124,10 +121,12 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
         } catch (DataIntegrityViolationException violation) {
             // Two requests passed the check for an open record together; the unique index refused the second.
             AppException refusal = refusalForConstraint(violation);
-            recordRefusal(actorUserId, encounterId, refusal);
+            InpatientBedSupport.recordRefusal(audit, actorUserId, AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_INPATIENT, encounterId, refusal);
             throw refusal;
         } catch (AppException refusal) {
-            recordRefusal(actorUserId, encounterId, refusal);
+            InpatientBedSupport.recordRefusal(audit, actorUserId, AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_INPATIENT, encounterId, refusal);
             throw refusal;
         }
     }
@@ -186,13 +185,6 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
     // Retries
     // ------------------------------------------------------------------
 
-    /** A key must be sent, and must have the shape every idempotent operation of the system accepts. */
-    private static void requireWellFormedKey(String idempotencyKey) {
-        if (idempotencyKey == null || !IDEMPOTENCY_KEY_FORMAT.matcher(idempotencyKey).matches()) {
-            throw new AppException(ClinicalErrorCode.IDEMPOTENCY_KEY_INVALID);
-        }
-    }
-
     /**
      * The record an earlier request with this key created for the visit, as a replay; empty when the visit was not
      * admitted with this key. Only the doctor of the visit is answered, and the same key with another content is
@@ -214,17 +206,6 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
                     }
                     return Idempotent.replay(InpatientMapper.toAdmissionResponse(admission, encounter));
                 });
-    }
-
-    /** SHA-256 of what the request asks for. Each part is written with its length, so no two requests read alike. */
-    private static String fingerprintOf(String encounterId, AdmitPatientRequest request) {
-        StringBuilder content = new StringBuilder();
-        for (String part : new String[]{InpatientConstants.FINGERPRINT_OPERATION, encounterId,
-                request.treatmentDepartmentCode(), request.attendingDoctorId(), request.icd10Code(),
-                request.admissionDiagnosis()}) {
-            content.append(part == null ? "-" : part.length() + ":" + part);
-        }
-        return SecretTokenUtil.sha256Hex(content.toString());
     }
 
     // ------------------------------------------------------------------
@@ -347,13 +328,5 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
             }
         }
         throw violation;
-    }
-
-    /** Keeps a trace of a refused request (in its own short transaction); the reason is the error code. */
-    private void recordRefusal(String actorUserId, String encounterId, AppException refusal) {
-        String target = encounterId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? encounterId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : encounterId;
-        audit.recordRefusal(actorUserId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_INPATIENT, target,
-                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 }

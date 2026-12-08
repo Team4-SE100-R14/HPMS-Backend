@@ -2,7 +2,6 @@ package com.hpms.service.inpatient.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.dto.response.inpatient.BedFilterResponse;
@@ -99,7 +98,8 @@ public class BedBoardServiceImpl implements BedBoardService {
         if (bed == null || !ownDepartmentsOf(caller).contains(bed.departmentCode())) {
             // a bed of another department is not told apart from one that does not exist
             audit.recordRefusal(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_BED_BOARD,
-                    auditTargetOf(bedId), AuditJson.object().put("reason", InpatientErrorCode.BED_NOT_FOUND.code()).build());
+                    InpatientBedSupport.auditTargetOf(bedId),
+                    AuditJson.object().put("reason", InpatientErrorCode.BED_NOT_FOUND.code()).build());
             throw new AppException(InpatientErrorCode.BED_NOT_FOUND);
         }
 
@@ -114,12 +114,6 @@ public class BedBoardServiceImpl implements BedBoardService {
     private List<BedReadingRow> readingsOf(List<BedRow> beds) {
         List<String> occupants = beds.stream().map(BedRow::inpatientId).filter(Objects::nonNull).toList();
         return occupants.isEmpty() ? List.of() : bedRepository.findLatestReadings(occupants);
-    }
-
-    /** A bed code from the URL can be any length, the audit column is not. */
-    private static String auditTargetOf(String bedId) {
-        return bedId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? bedId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : bedId;
     }
 
     /** The departments of the caller, or the one asked for when it is one of them; any other is refused and traced. */

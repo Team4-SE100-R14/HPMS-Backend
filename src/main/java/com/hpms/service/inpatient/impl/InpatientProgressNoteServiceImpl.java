@@ -2,16 +2,13 @@ package com.hpms.service.inpatient.impl;
 
 import com.hpms.common.Idempotent;
 import com.hpms.constant.AuditConstants;
-import com.hpms.constant.ClinicalConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.request.inpatient.RecordProgressNoteRequest;
 import com.hpms.dto.response.inpatient.ProgressNoteResponse;
 import com.hpms.entity.inpatient.InpatientProgressNote;
 import com.hpms.entity.inpatient.InpatientRecord;
 import com.hpms.enums.InpatientStatus;
 import com.hpms.exception.AppException;
-import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.InpatientErrorCode;
 import com.hpms.mapper.InpatientMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
@@ -23,7 +20,6 @@ import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.inpatient.InpatientProgressNoteService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
-import com.hpms.util.SecretTokenUtil;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -37,7 +33,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Charts the daily course of an inpatient record.
@@ -52,8 +47,6 @@ import java.util.regex.Pattern;
  */
 @Service
 public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteService {
-
-    private static final Pattern IDEMPOTENCY_KEY_FORMAT = Pattern.compile(ClinicalConstants.IDEMPOTENCY_KEY_PATTERN);
 
     private final InpatientRecordRepository inpatientRepository;
     private final InpatientProgressNoteRepository noteRepository;
@@ -89,9 +82,11 @@ public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteSe
     @Override
     public Idempotent<ProgressNoteResponse> recordNote(String inpatientId, RecordProgressNoteRequest request,
                                                        String idempotencyKey, String actorUserId) {
-        requireWellFormedKey(idempotencyKey);
+        InpatientIdempotencySupport.requireWellFormedKey(idempotencyKey);
         String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
-        String fingerprint = fingerprintOf(inpatientId, request);
+        String fingerprint = InpatientIdempotencySupport.fingerprintOf(InpatientConstants.NOTE_FINGERPRINT_OPERATION,
+                inpatientId, request.clinicalNarrative(), request.assessment(), request.examinationFindings(),
+                request.treatmentAdjustments());
         try {
             // A retry is answered before anything is checked again, and without taking a code or a lock.
             Optional<Idempotent<ProgressNoteResponse>> earlier = readTransaction.execute(
@@ -110,10 +105,12 @@ public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteSe
                 return sameRequest.get();
             }
             AppException refusal = new AppException(InpatientErrorCode.INPATIENT_NOT_UNDER_TREATMENT);
-            recordRefusal(actorUserId, AuditConstants.ACTION_ADD, inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, actorUserId, AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_INPATIENT_NOTE, inpatientId, refusal);
             throw refusal;
         } catch (AppException refusal) {
-            recordRefusal(actorUserId, AuditConstants.ACTION_ADD, inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, actorUserId, AuditConstants.ACTION_ADD,
+                    AuditConstants.ENTITY_INPATIENT_NOTE, inpatientId, refusal);
             throw refusal;
         }
     }
@@ -155,7 +152,8 @@ public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteSe
         InpatientRecord record = inpatientRepository.findById(inpatientId).orElse(null);
         if (record == null || !mayRead(caller, record)) {
             AppException refusal = new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND);
-            recordRefusal(caller.userId(), AuditConstants.ACTION_VIEW, inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_VIEW,
+                    AuditConstants.ENTITY_INPATIENT_NOTE, inpatientId, refusal);
             throw refusal;
         }
         Page<ProgressNoteResponse> notes = noteRepository.findHistory(inpatientId, pageable)
@@ -201,13 +199,6 @@ public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteSe
     // Retries
     // ------------------------------------------------------------------
 
-    /** A key must be sent, and must have the shape every idempotent operation of the system accepts. */
-    private static void requireWellFormedKey(String idempotencyKey) {
-        if (idempotencyKey == null || !IDEMPOTENCY_KEY_FORMAT.matcher(idempotencyKey).matches()) {
-            throw new AppException(ClinicalErrorCode.IDEMPOTENCY_KEY_INVALID);
-        }
-    }
-
     /**
      * The note an earlier request with this key added to the record, as a replay; empty when no note has the key.
      * Only the doctor who wrote the note is answered, and the same key with another content is refused. Must run
@@ -228,17 +219,6 @@ public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteSe
                 });
     }
 
-    /** SHA-256 of what the request asks for. Each part is written with its length, so no two requests read alike. */
-    private static String fingerprintOf(String inpatientId, RecordProgressNoteRequest request) {
-        StringBuilder content = new StringBuilder();
-        for (String part : new String[]{InpatientConstants.NOTE_FINGERPRINT_OPERATION, inpatientId,
-                request.clinicalNarrative(), request.assessment(), request.examinationFindings(),
-                request.treatmentAdjustments()}) {
-            content.append(part == null ? "-" : part.length() + ":" + part);
-        }
-        return SecretTokenUtil.sha256Hex(content.toString());
-    }
-
     // ------------------------------------------------------------------
     // Trace
     // ------------------------------------------------------------------
@@ -250,13 +230,5 @@ public class InpatientProgressNoteServiceImpl implements InpatientProgressNoteSe
                         .put("inpatientId", note.getInpatientRecord().getInpatientId())
                         .put("doctorId", staffId)
                         .build());
-    }
-
-    /** Keeps a trace of a refused request (in its own short transaction); the reason is the error code. */
-    private void recordRefusal(String actorUserId, String action, String inpatientId, AppException refusal) {
-        String target = inpatientId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? inpatientId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : inpatientId;
-        audit.recordRefusal(actorUserId, action, AuditConstants.ENTITY_INPATIENT_NOTE, target,
-                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 }

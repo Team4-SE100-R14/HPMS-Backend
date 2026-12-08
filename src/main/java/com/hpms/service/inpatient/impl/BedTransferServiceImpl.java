@@ -3,7 +3,6 @@ package com.hpms.service.inpatient.impl;
 import com.hpms.common.Idempotent;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.inpatient.Bed;
@@ -13,10 +12,8 @@ import com.hpms.enums.BedStatus;
 import com.hpms.enums.InpatientStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.InpatientErrorCode;
-import com.hpms.mapper.BedMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.inpatient.BedRepository;
-import com.hpms.repository.inpatient.BedRow;
 import com.hpms.repository.inpatient.BedUsageHistoryRepository;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.service.encounter.Caller;
@@ -34,8 +31,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -90,10 +85,12 @@ public class BedTransferServiceImpl implements BedTransferService {
         } catch (DataIntegrityViolationException violation) {
             // Past the locks only the unique indexes can still refuse: another request got the bed or the patient.
             AppException refusal = new AppException(InpatientErrorCode.BED_NOT_AVAILABLE);
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_UPDATE,
+                    AuditConstants.ENTITY_BED_ALLOCATION, inpatientId, refusal);
             throw refusal;
         } catch (AppException refusal) {
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_UPDATE,
+                    AuditConstants.ENTITY_BED_ALLOCATION, inpatientId, refusal);
             throw refusal;
         }
     }
@@ -103,11 +100,11 @@ public class BedTransferServiceImpl implements BedTransferService {
                                                    String reason) {
         InpatientRecord record = inpatientRepository.findByIdForUpdate(inpatientId)
                 .orElseThrow(() -> new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND));
-        requireWorksInTreatingDepartment(caller, record);
+        InpatientBedSupport.requireWorksInTreatingDepartment(caller, record);
         String staffId = accessPolicy.staffIdOf(caller.userId()).orElse(null);
 
         if (alreadyMovedBy(staffId, record, targetBedId)) {
-            return Idempotent.replay(detailOf(targetBedId, clock.instant()));
+            return Idempotent.replay(InpatientBedSupport.detailOf(bedRepository, targetBedId, clock.instant()));
         }
         requireUnderTreatment(record);
         Bed source = record.getCurrentBed();
@@ -126,8 +123,8 @@ public class BedTransferServiceImpl implements BedTransferService {
         if (!BedStatus.OCCUPIED.name().equals(lockedSource.getBedStatus())) {
             throw new AppException(InpatientErrorCode.SOURCE_BED_NOT_LINKED);
         }
-        requireBedOfTreatingDepartment(record, target);
-        requireFree(target);
+        InpatientBedSupport.requireBedOfTreatingDepartment(record, target);
+        InpatientBedSupport.requireFree(target);
 
         Instant now = clock.instant();
         MedicalStaff mover = staffId == null ? null : medicalStaffRepository.getReferenceById(staffId);
@@ -154,7 +151,7 @@ public class BedTransferServiceImpl implements BedTransferService {
         recordTransfer(caller.userId(), newStayId, record, lockedSource, target, staffId);
         bedEvents.bedChanged(lockedSource.getBedId());
         bedEvents.bedChanged(target.getBedId());
-        return Idempotent.fresh(detailOf(target.getBedId(), now));
+        return Idempotent.fresh(InpatientBedSupport.detailOf(bedRepository, target.getBedId(), now));
     }
 
     /**
@@ -195,41 +192,14 @@ public class BedTransferServiceImpl implements BedTransferService {
         return usageRepository.existsTransferEndedByInpatient(inpatientId, InpatientConstants.BED_TRANSFER_RELEASE_REASON);
     }
 
-    private BedDetailResponse detailOf(String bedId, Instant now) {
-        BedRow row = bedRepository.findBedRow(bedId, InpatientConstants.BED_OCCUPANT_STATUS).orElseThrow();
-        return BedMapper.toDetail(row, List.of(), now);
-    }
-
     // ------------------------------------------------------------------
     // Who may, and in which state
     // ------------------------------------------------------------------
-
-    /** A record of another department is not told apart from one that does not exist. */
-    private static void requireWorksInTreatingDepartment(Caller caller, InpatientRecord record) {
-        Collection<String> departments = caller.departmentCodes();
-        if (departments == null || !departments.contains(record.getAdmittingDepartment().getDepartmentCode())) {
-            throw new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND);
-        }
-    }
 
     /** Only a patient who lies in a bed is moved. */
     private static void requireUnderTreatment(InpatientRecord record) {
         if (!InpatientStatus.UNDER_TREATMENT.name().equals(record.getStatus())) {
             throw new AppException(InpatientErrorCode.INPATIENT_NOT_UNDER_TREATMENT);
-        }
-    }
-
-    private static void requireBedOfTreatingDepartment(InpatientRecord record, Bed bed) {
-        String treating = record.getAdmittingDepartment().getDepartmentCode();
-        if (!treating.equals(bed.getDepartment().getDepartmentCode())) {
-            throw new AppException(InpatientErrorCode.BED_OUTSIDE_TREATMENT_DEPARTMENT);
-        }
-    }
-
-    /** Only a free bed is given: one in use, under maintenance or waiting for disinfection is refused. */
-    private static void requireFree(Bed bed) {
-        if (!BedStatus.AVAILABLE.name().equals(bed.getBedStatus())) {
-            throw new AppException(InpatientErrorCode.BED_NOT_AVAILABLE);
         }
     }
 
@@ -248,13 +218,5 @@ public class BedTransferServiceImpl implements BedTransferService {
                         .put("departmentCode", target.getDepartment().getDepartmentCode())
                         .put("movedBy", staffId)
                         .build());
-    }
-
-    /** Keeps a trace of a refused request (in its own short transaction); the reason is the error code. */
-    private void recordRefusal(String actorUserId, String inpatientId, AppException refusal) {
-        String target = inpatientId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? inpatientId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : inpatientId;
-        audit.recordRefusal(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_BED_ALLOCATION, target,
-                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 }

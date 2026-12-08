@@ -3,7 +3,6 @@ package com.hpms.service.inpatient.impl;
 import com.hpms.common.Idempotent;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.InpatientConstants;
-import com.hpms.constant.PiiConstants;
 import com.hpms.dto.request.inpatient.DischargeRequest;
 import com.hpms.dto.response.inpatient.DischargeResponse;
 import com.hpms.dto.response.inpatient.DischargeResponse.ReleasedBed;
@@ -88,10 +87,12 @@ public class InpatientDischargeServiceImpl implements InpatientDischargeService 
         } catch (DataIntegrityViolationException violation) {
             // The database refused the closing: the record or its bed no longer agree with what was checked.
             AppException refusal = new AppException(InpatientErrorCode.SOURCE_BED_NOT_LINKED);
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_UPDATE,
+                    AuditConstants.ENTITY_INPATIENT, inpatientId, refusal);
             throw refusal;
         } catch (AppException refusal) {
-            recordRefusal(caller.userId(), inpatientId, refusal);
+            InpatientBedSupport.recordRefusal(audit, caller.userId(), AuditConstants.ACTION_UPDATE,
+                    AuditConstants.ENTITY_INPATIENT, inpatientId, refusal);
             throw refusal;
         }
     }
@@ -203,13 +204,5 @@ public class InpatientDischargeServiceImpl implements InpatientDischargeService 
                         .put("bedId", bed.getBedId())
                         .put("doctorId", staffId)
                         .build());
-    }
-
-    /** Keeps a trace of a refused request (in its own short transaction); the reason is the error code. */
-    private void recordRefusal(String actorUserId, String inpatientId, AppException refusal) {
-        String target = inpatientId.length() > PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH
-                ? inpatientId.substring(0, PiiConstants.MAX_AUDIT_TARGET_ID_LENGTH) : inpatientId;
-        audit.recordRefusal(actorUserId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_INPATIENT, target,
-                AuditJson.object().put("reason", refusal.getCode()).build());
     }
 }
