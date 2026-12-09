@@ -1,5 +1,6 @@
 package com.hpms.service.auth.impl;
 
+import com.hpms.dto.response.auth.RecoveryCodeStatusResponse;
 import com.hpms.dto.response.auth.RecoveryCodesResponse;
 import com.hpms.entity.auth.MfaRecoveryCode;
 import com.hpms.entity.auth.UserAccount;
@@ -264,5 +265,37 @@ class MfaRecoveryCodeServiceImplTest {
         assertThat(MfaRecoveryCodeServiceImpl.class
                 .getMethod("regenerate", String.class, String.class, String.class, String.class)
                 .isAnnotationPresent(Transactional.class)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Status should count the unused codes themselves, not the copy kept on the account")
+    void statusCountsUnusedCodes() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(recoveryCodes.countByUser_UserIdAndIsUsedFalse(USER_ID)).thenReturn(5L);
+
+        RecoveryCodeStatusResponse status = service.status(USER_ID);
+
+        assertThat(status).isEqualTo(new RecoveryCodeStatusResponse(5, 8, true));
+    }
+
+    @Test
+    @DisplayName("Status of an account without an authenticator should be zero codes and MFA off")
+    void statusWithoutMfa() {
+        user.setMfaEnrolled(false);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+        assertThat(service.status(USER_ID)).isEqualTo(new RecoveryCodeStatusResponse(0, 8, false));
+        verify(recoveryCodes, never()).countByUser_UserIdAndIsUsedFalse(anyString());
+    }
+
+    @Test
+    @DisplayName("Status should refuse an unknown account with 401 and a disabled one with 403")
+    void statusOfUnknownOrDisabledAccount() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+        assertRefusedWith(() -> service.status(USER_ID), "SYS_008");
+
+        user.setIsActive(false);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        assertRefusedWith(() -> service.status(USER_ID), "AUTH_003");
     }
 }

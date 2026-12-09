@@ -2,6 +2,7 @@ package com.hpms.service.auth.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.AuthConstants;
+import com.hpms.dto.response.auth.RecoveryCodeStatusResponse;
 import com.hpms.dto.response.auth.RecoveryCodesResponse;
 import com.hpms.enums.LoginAudience;
 import com.hpms.entity.auth.MfaRecoveryCode;
@@ -113,6 +114,20 @@ public class MfaRecoveryCodeServiceImpl implements MfaRecoveryCodeService {
         notifier.notifyRecoveryCodesRegenerated(userId);
         log.info("Recovery codes regenerated for user ID: {}", userId);
         return new RecoveryCodesResponse(codes);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RecoveryCodeStatusResponse status(String userId) {
+        UserAccount user = userRepository.findById(userId)
+                .orElseThrow(() -> new AppException(SystemErrorCode.UNAUTHORIZED));
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new AppException(AuthErrorCode.ACCOUNT_DISABLED);
+        }
+        boolean enrolled = Boolean.TRUE.equals(user.getMfaEnrolled());
+        // The codes are the truth; the counter kept on the account is only a copy.
+        long remaining = enrolled ? recoveryCodeRepository.countByUser_UserIdAndIsUsedFalse(userId) : 0;
+        return new RecoveryCodeStatusResponse(remaining, AuthConstants.RECOVERY_CODE_COUNT, enrolled);
     }
 
     private boolean isValidTotp(UserAccount user, String code) {
