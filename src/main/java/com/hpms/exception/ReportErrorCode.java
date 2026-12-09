@@ -18,8 +18,6 @@ public enum ReportErrorCode implements BaseErrorCode {
     NO_VITAL_DATA("RPT_007", "Bệnh nhân chưa có dữ liệu dấu hiệu sinh tồn để phân tích", HttpStatus.NOT_FOUND),
     PATIENT_ACCESS_DENIED("RPT_008", "Bạn chưa từng khám hoặc điều trị bệnh nhân này nên không được xem diễn tiến sinh hiệu",
             HttpStatus.FORBIDDEN),
-    AUDIT_SCOPE_FORBIDDEN("RPT_009",
-            "Bạn không có quyền tra cứu nhật ký ngoài phạm vi khoa/phòng được cấp", HttpStatus.FORBIDDEN),
     AUDIT_LOG_NOT_FOUND("RPT_010", "Không tìm thấy bản ghi nhật ký này", HttpStatus.NOT_FOUND),
     EXPORT_FORBIDDEN("RPT_011", "Bạn không có quyền xuất báo cáo này", HttpStatus.FORBIDDEN),
     REPORT_UNKNOWN("RPT_012", "Không có báo cáo với mã này", HttpStatus.NOT_FOUND),

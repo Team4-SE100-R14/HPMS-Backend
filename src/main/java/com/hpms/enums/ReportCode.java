@@ -14,7 +14,7 @@ public enum ReportCode {
     ICD_FREQUENCY("UC-REPORT-02", "Thống kê tần suất bệnh theo mã ICD-10", Role.ADMIN, Role.DOCTOR),
     VITAL_TRENDS("UC-REPORT-03", "Thống kê diễn tiến dấu hiệu sinh tồn", Role.DOCTOR),
     MEDICATION_SAFETY("UC-REPORT-04", "Thống kê an toàn thuốc và ghi đè cảnh báo lâm sàng", Role.ADMIN, Role.DOCTOR),
-    AUDIT_LOGS("UC-REPORT-05", "Nhật ký kiểm toán và truy vết hoạt động người dùng", Role.ADMIN, Role.DOCTOR);
+    AUDIT_LOGS("UC-REPORT-05", "Nhật ký kiểm toán và truy vết hoạt động người dùng", Role.ADMIN);
 
     private final String code;
     private final String title;

@@ -13,14 +13,16 @@ import java.util.regex.Pattern;
 /**
  * Makes the stored {@code change_diff} of an audit entry safe to show (UC-REPORT-05): the writers are meant to keep
  * secrets out, and this is the second line. A value under a key that names a secret or an identity number is
- * replaced, and so is any run of 9 to 12 digits in a text (a national ID number).
+ * replaced (this covers phone, email, address, name and birth date), and so is any run of 9 to 12 digits in a text
+ * (a national ID number or a phone number).
  */
 public final class AuditDetailSanitizer {
 
     public static final String MASK = "***";
 
     private static final Pattern SECRET_KEY =
-            Pattern.compile("(?i).*(password|passwd|secret|token|otp|citizen|cccd|hash|apikey|api_key).*");
+            Pattern.compile("(?i).*(password|passwd|secret|token|otp|citizen|cccd|hash|apikey|api_key"
+                    + "|phone|mobile|email|address|fullname|full_name|dateofbirth|date_of_birth|dob).*");
     private static final Pattern ID_NUMBER = Pattern.compile("(?<!\\d)\\d{9,12}(?!\\d)");
 
     private AuditDetailSanitizer() {

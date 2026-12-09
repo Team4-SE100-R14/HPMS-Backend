@@ -4,7 +4,6 @@ import com.hpms.dto.response.report.AuditLogDetail;
 import com.hpms.dto.response.report.AuditLogItem;
 import com.hpms.exception.AppException;
 import com.hpms.integration.AbstractIntegrationTest;
-import com.hpms.service.encounter.Caller;
 import com.hpms.service.report.AuditLogReportService;
 import com.hpms.service.report.AuditLogReportService.Filter;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,7 +15,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDate;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,7 +31,6 @@ class AuditLogReportIntegrationTest extends AbstractIntegrationTest {
     private ReportIntegrationFixture fixture;
     private String[] inA;   // a doctor of DEP_A: userId, staffId
     private String[] inB;   // a nurse of DEP_B
-    private final Caller admin = new Caller("usr_admin", "ADMIN", List.of());
     private String sensitiveId;
     private String bRowId;
 
@@ -48,8 +45,9 @@ class AuditLogReportIntegrationTest extends AbstractIntegrationTest {
         fixture.staffDepartment(inB[1], "DEP_B");
         fixture.audit(inA[0], "2026-01-05T03:00:00Z", "VIEW", "health_record", "BN-26-0001", "SUCCESS", null);
         sensitiveId = fixture.audit(inA[0], "2026-01-06T03:00:00Z", "UPDATE", "patient", "BN-26-0001", "SUCCESS",
-                "{\"password\":\"hunter2\",\"note\":\"CCCD 012345678901 da kiem tra\",\"nested\":{\"apiToken\":\"abc\","
-                        + "\"field\":{\"from\":\"a\",\"to\":\"b\"}}}");
+                "{\"password\":\"hunter2\",\"note\":\"CCCD 012345678901 da kiem tra\",\"phone\":\"0912345678\","
+                        + "\"email\":\"a@b.vn\",\"fullName\":{\"from\":\"Tran\",\"to\":\"Nguyen\"},"
+                        + "\"nested\":{\"apiToken\":\"abc\",\"field\":{\"from\":\"a\",\"to\":\"b\"}}}");
         bRowId = fixture.audit(inB[0], "2026-01-07T03:00:00Z", "LOGIN", "auth.login", null, "FAILURE", null);
         fixture.audit(null, "2026-01-08T03:00:00Z", "LOGIN", "auth.login", null, "FAILURE", null); // unknown user
         fixture.audit(inA[0], "2026-02-05T03:00:00Z", "VIEW", "health_record", "BN-26-0009", "SUCCESS", null); // outside
@@ -60,7 +58,7 @@ class AuditLogReportIntegrationTest extends AbstractIntegrationTest {
     }
 
     private Page<AuditLogItem> adminSearch(Filter filter) {
-        return service.search(admin, filter, PageRequest.of(0, 50));
+        return service.search(filter, PageRequest.of(0, 50));
     }
 
     private static void assertCode(Runnable call, String code) {
@@ -79,7 +77,7 @@ class AuditLogReportIntegrationTest extends AbstractIntegrationTest {
         assertThat(all.getContent().get(2).hasDetail()).isTrue();
         assertThat(all.getContent().get(3).actorStaffId()).isEqualTo(inA[1]);
 
-        Page<AuditLogItem> second = service.search(admin, filter(null, null, null, null, null), PageRequest.of(1, 3));
+        Page<AuditLogItem> second = service.search(filter(null, null, null, null, null), PageRequest.of(1, 3));
         assertThat(second.getContent()).hasSize(1);
         assertThat(second.getTotalElements()).isEqualTo(4);
     }
@@ -100,59 +98,33 @@ class AuditLogReportIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("A doctor or nurse only sees what staff of their own departments did")
-    void scope() {
-        Caller doctorA = new Caller(inA[0], "DOCTOR", List.of("DEP_A"));
-        Caller nurseB = new Caller(inB[0], "NURSE", List.of("DEP_B"));
-        Caller both = new Caller(inA[0], "DOCTOR", List.of("DEP_A", "DEP_B"));
-
-        assertThat(service.search(doctorA, filter(null, null, null, null, null), PageRequest.of(0, 50)).getContent())
-                .extracting(AuditLogItem::actorUserId).containsOnly(inA[0]).hasSize(2);
-        assertThat(service.search(nurseB, filter(null, null, null, null, null), PageRequest.of(0, 50)).getContent())
-                .extracting(AuditLogItem::logId).containsExactly(bRowId);
-        assertThat(service.search(both, filter(null, null, null, null, null), PageRequest.of(0, 50))
-                .getTotalElements()).isEqualTo(3); // never the entry of the unknown user
-    }
-
-    @Test
-    @DisplayName("Asking for an actor outside the departments is a 403; a caller with no department is a 403")
-    void scopeRefusals() {
-        Caller doctorA = new Caller(inA[0], "DOCTOR", List.of("DEP_A"));
-
-        assertCode(() -> service.search(doctorA, filter(inB[1], null, null, null, null), PageRequest.of(0, 50)),
-                "RPT_009");
-        assertCode(() -> service.search(new Caller(inA[0], "DOCTOR", List.of()),
-                filter(null, null, null, null, null), PageRequest.of(0, 50)), "RPT_009");
-        // an actor that does not exist is just an empty answer
-        assertThat(service.search(doctorA, filter("nobody", null, null, null, null), PageRequest.of(0, 50)).isEmpty())
-                .isTrue();
-    }
-
-    @Test
-    @DisplayName("The detail masks secrets and identity numbers at any depth and keeps the rest")
+    @DisplayName("The detail masks secrets, contact data and identity numbers at any depth and keeps the rest")
     void detailIsSanitised() {
-        AuditLogDetail detail = service.detail(admin, sensitiveId);
+        AuditLogDetail detail = service.detail(sensitiveId);
 
         String json = detail.changeDiff().toString();
-        assertThat(json).doesNotContain("hunter2").doesNotContain("012345678901").doesNotContain("abc");
+        assertThat(json).doesNotContain("hunter2").doesNotContain("012345678901").doesNotContain("abc")
+                .doesNotContain("0912345678").doesNotContain("a@b.vn").doesNotContain("Nguyen");
         assertThat(detail.changeDiff().get("password").asString()).isEqualTo("***");
         assertThat(detail.changeDiff().get("note").asString()).isEqualTo("CCCD *** da kiem tra");
+        assertThat(detail.changeDiff().get("phone").asString()).isEqualTo("***");
+        assertThat(detail.changeDiff().get("email").asString()).isEqualTo("***");
+        assertThat(detail.changeDiff().get("fullName").asString()).isEqualTo("***");
         assertThat(detail.changeDiff().get("nested").get("field").get("to").asString()).isEqualTo("b");
         assertThat(detail.entry().logId()).isEqualTo(sensitiveId);
     }
 
     @Test
-    @DisplayName("An entry without a diff has none, and an entry outside the scope looks like a missing one")
+    @DisplayName("An entry without a diff has none; an unknown entry is a 404")
     void detailRules() {
-        assertThat(service.detail(admin, bRowId).changeDiff()).isNull();
-        assertCode(() -> service.detail(new Caller(inA[0], "DOCTOR", List.of("DEP_A")), bRowId), "RPT_010");
-        assertCode(() -> service.detail(admin, "log_nope"), "RPT_010");
+        assertThat(service.detail(bRowId).changeDiff()).isNull();
+        assertCode(() -> service.detail("log_nope"), "RPT_010");
     }
 
     @Test
     @DisplayName("A bad period or filter value is refused")
     void invalid() {
-        assertCode(() -> service.search(admin, new Filter(TO, FROM, null, null, null, null, null),
+        assertCode(() -> service.search(new Filter(TO, FROM, null, null, null, null, null),
                 PageRequest.of(0, 50)), "RPT_001");
         assertCode(() -> adminSearch(filter(null, "Xem", null, null, null)), "RPT_004");
         assertCode(() -> adminSearch(filter(null, null, null, null, "OK")), "RPT_004");
