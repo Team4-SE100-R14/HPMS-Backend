@@ -34,6 +34,16 @@ public interface MedicalStaffRepository
             + "where sd.staff.account.userId = :userId order by sd.department.departmentCode")
     List<String> findDepartmentCodesByAccountId(@Param("userId") String userId);
 
+    /** The departments of the staff member who owns the account, with their names, by department code. */
+    @Query("select new com.hpms.repository.auth.StaffDepartmentRow(sd.department.departmentCode, "
+            + "sd.department.departmentName) from StaffDepartment sd "
+            + "where sd.staff.account.userId = :userId order by sd.department.departmentCode")
+    List<StaffDepartmentRow> findDepartmentsByAccountId(@Param("userId") String userId);
+
+    /** Full name of the staff member who owns the account; empty when the account belongs to no staff member. */
+    @Query("select s.fullName from MedicalStaff s where s.account.userId = :userId")
+    Optional<String> findFullNameByAccountId(@Param("userId") String userId);
+
     /** Whether some staff member's phone number has this blind index (see {@code PiiBlindIndex}). */
     boolean existsByPhoneNumberHash(String phoneNumberHash);
 
