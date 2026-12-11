@@ -150,6 +150,7 @@ class PatientUnmaskIntegrationTest extends AbstractIntegrationTest {
         unmask(doctor.token(), patientId, "PHONE_NUMBER").andExpect(status().isForbidden());
 
         admission.setStatus("UNDER_TREATMENT");
+        admission.setAdmissionDateTime(Instant.now()); // the patient was given a bed
         inpatientRepository.save(admission);
         unmask(doctor.token(), patientId, "PHONE_NUMBER")
                 .andExpect(status().isOk())
@@ -382,7 +383,7 @@ class PatientUnmaskIntegrationTest extends AbstractIntegrationTest {
                     .healthRecord(entityManager.getReference(HealthRecord.class, "rec_" + patientId))
                     .admittingDepartment(department).admissionDiagnosis("Pneumonia")
                     .attendingDoctor(entityManager.getReference(MedicalStaff.class, doctor.getStaffId()))
-                    .status(status).build();
+                    .status(status).admissionDateTime("INITIALIZED".equals(status) ? null : Instant.now()).build();
             entityManager.persist(admission);
             return admission;
         });

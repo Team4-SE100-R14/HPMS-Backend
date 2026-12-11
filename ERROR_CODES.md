@@ -230,6 +230,33 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | CANCELLATION_DEADLINE_PASSED | APPT_006 | Đã quá hạn hủy lịch hẹn |
 | PATIENT_DOUBLE_BOOKING | APPT_007 | Bệnh nhân đã có lịch hẹn trong khung giờ này |
 
+## Inpatient Admission (`InpatientErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| ACTIVE_ADMISSION_EXISTS | INP_001 | Bệnh nhân đã có bệnh án nội trú đang hoạt động. Không được nhập viện đồng thời nhiều bệnh án. (HTTP 409) |
+| TREATMENT_DEPARTMENT_INVALID | INP_002 | Khoa điều trị không tồn tại, đã ngừng hoạt động hoặc không nhận bệnh nhân nội trú. (HTTP 422) |
+| ATTENDING_DOCTOR_INVALID | INP_003 | Bác sĩ phụ trách phải là bác sĩ đang hoạt động và thuộc khoa điều trị đã chọn. (HTTP 422) |
+| ADMISSION_KEY_REUSED | INP_004 | Khóa chống gửi trùng này đã được dùng cho một yêu cầu nhập viện khác. (HTTP 422) |
+| HEALTH_RECORD_LOCKED | INP_005 | Hồ sơ sức khỏe của bệnh nhân đã bị khóa nên chưa thể lập bệnh án nội trú. (HTTP 409) |
+| INPATIENT_RECORD_NOT_FOUND | INP_006 | Không tìm thấy bệnh án nội trú. (HTTP 404) |
+| INPATIENT_NOT_UNDER_TREATMENT | INP_007 | Bệnh án nội trú không ở trạng thái đang điều trị nên không thể thực hiện thao tác này. (HTTP 409) |
+| NOT_ATTENDING_DOCTOR | INP_008 | Chỉ bác sĩ phụ trách của bệnh án mới được ghi nhận diễn biến điều trị hoặc hoàn tất xuất viện. (HTTP 403) |
+| PROGRESS_NOTE_KEY_REUSED | INP_009 | Khóa chống gửi trùng này đã được dùng cho một diễn biến điều trị khác. (HTTP 422) |
+| BED_NOT_FOUND | INP_010 | Không tìm thấy giường bệnh. (HTTP 404) |
+| BED_DEPARTMENT_FORBIDDEN | INP_011 | Bạn không có quyền xem giường của khoa này. (HTTP 403) |
+| BED_NOT_AVAILABLE | INP_012 | Giường vừa được người khác nhận hoặc không còn trống. Vui lòng chọn giường khác. (HTTP 409) |
+| INPATIENT_NOT_WAITING_FOR_BED | INP_013 | Bệnh án nội trú không còn ở trạng thái chờ giường hoặc đã được xếp giường. (HTTP 409) |
+| BED_OUTSIDE_TREATMENT_DEPARTMENT | INP_014 | Giường không thuộc khoa điều trị của bệnh án. (HTTP 422) |
+| SOURCE_BED_NOT_LINKED | INP_015 | Giường hiện tại không còn gắn với bệnh nhân. Vui lòng tải lại dữ liệu. (HTTP 409) |
+| BED_NOT_IN_MAINTENANCE | INP_016 | Giường không ở trạng thái bảo trì hoặc vẫn còn bệnh nhân nên không thể xác nhận sẵn sàng. (HTTP 409) |
+| TRANSFER_TO_SAME_BED | INP_017 | Giường đích phải khác giường hiện tại của bệnh nhân. (HTTP 422) |
+
+An admission also answers with the clinical codes: `CLI_001` no such visit, `CLI_004` not the examining doctor,
+`CLI_006` the visit is not in progress, `CLI_007` and `CLI_005` the examination is incomplete, `CLI_008` and `CLI_009`
+work is still open, `CLI_003` the ICD-10 code is not in the catalog, `CLI_011` a missing or malformed
+`Idempotency-Key`.
+
 ## Prescription & Pharmacy (`PrescriptionErrorCode`)
 
 | Enum Name | Code | Message |

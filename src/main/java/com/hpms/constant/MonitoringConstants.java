@@ -65,6 +65,8 @@ public final class MonitoringConstants {
     public static final String EVENT_RESYNC = "RESYNC";
     /** A sheet was voided: its bed card falls back to the newest valid sheet and its alerts are marked. */
     public static final String EVENT_VITALS_VOIDED = "VITALS_VOIDED";
+    /** A bed was given to a patient, released or put out of use: its card changes on every board of the ward. */
+    public static final String EVENT_BED_UPDATED = "BED_UPDATED";
     /** The data line of the RESYNC event. */
     public static final String RESYNC_DATA = "{\"reason\":\"REPLAY_INCOMPLETE\"}";
 

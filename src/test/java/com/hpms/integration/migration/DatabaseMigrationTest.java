@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 33;
+    private static final int MIGRATION_COUNT = 38;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -204,6 +204,26 @@ class DatabaseMigrationTest {
             var admitted = stmt.executeQuery("SELECT count(*) FROM inpatient_record WHERE status = 'UNDER_TREATMENT'");
             admitted.next();
             assertThat(admitted.getInt(1)).isEqualTo(2);
+        }
+    }
+
+    @Test
+    @DisplayName("Should enforce the three-state chk_bed_status constraint and reject PENDING_DISINFECTION")
+    void shouldEnforceThreeStateBedStatus() throws Exception {
+        String url = newDatabase();
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            stmt.execute("INSERT INTO department (department_code, department_name, department_type) "
+                    + "VALUES ('DEP_TEST', 'Test Inpatient', 'INPATIENT')");
+            stmt.execute("INSERT INTO bed (bed_id, room_number, department_code, bed_status) "
+                    + "VALUES ('B1', '101', 'DEP_TEST', 'AVAILABLE'), "
+                    + "('B2', '101', 'DEP_TEST', 'OCCUPIED'), "
+                    + "('B3', '101', 'DEP_TEST', 'MAINTENANCE')");
+            assertThatThrownBy(() -> stmt.execute(
+                    "INSERT INTO bed (bed_id, room_number, department_code, bed_status) "
+                            + "VALUES ('B4', '101', 'DEP_TEST', 'PENDING_DISINFECTION')"))
+                    .isInstanceOf(SQLException.class);
         }
     }
 }

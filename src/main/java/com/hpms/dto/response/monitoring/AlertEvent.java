@@ -1,8 +1,10 @@
 package com.hpms.dto.response.monitoring;
 
+import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.service.monitoring.AlertAcknowledgement;
 import com.hpms.service.monitoring.AlertNotification;
 import com.hpms.service.monitoring.BedLocation;
+import com.hpms.service.monitoring.BedUpdatedNotification;
 import com.hpms.service.monitoring.SheetVoidedNotification;
 import com.hpms.service.monitoring.VitalsTelemetry;
 import com.hpms.service.monitoring.rule.ParameterReading;
@@ -80,6 +82,14 @@ public final class AlertEvent {
                     voided.currentMeasuredAt(), voided.current().stream().map(Parameter::of).toList());
             return new Voided(voided.vitalsId(), voided.inpatientId(), where.departmentCode(), where.roomNumber(),
                     where.bedId(), voided.voidedAt(), voided.alertIds(), current);
+        }
+    }
+
+    /** {@code BED_UPDATED}: the card of a bed as {@code GET /beds} shows it, no id. */
+    public record BedUpdated(String department, BedCardResponse card) {
+
+        public static BedUpdated of(BedUpdatedNotification bed) {
+            return new BedUpdated(bed.departmentCode(), bed.card());
         }
     }
 

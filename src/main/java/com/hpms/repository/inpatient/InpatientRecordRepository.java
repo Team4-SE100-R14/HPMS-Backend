@@ -24,6 +24,31 @@ public interface InpatientRecordRepository extends JpaRepository<InpatientRecord
                                              @Param("status") String status);
 
     /**
+     * The inpatient records in this status in the departments, with their patient, department and doctor in one
+     * query, the ones admitted longest ago first.
+     */
+    @Query(value = "select new com.hpms.repository.inpatient.InpatientQueueRow("
+            + "r.inpatientId, p.patientId, p.fullName, d.departmentCode, d.departmentName, r.admissionDiagnosis, "
+            + "i.icd10Code, s.staffId, s.fullName, r.indicatedAt) "
+            + "from InpatientRecord r join r.healthRecord h join h.patient p join r.admittingDepartment d "
+            + "join r.attendingDoctor s left join r.icd10Diagnosis i "
+            + "where d.departmentCode in :departmentCodes and r.status = :status "
+            + "order by r.indicatedAt, r.inpatientId",
+            countQuery = "select count(r) from InpatientRecord r join r.admittingDepartment d "
+                    + "where d.departmentCode in :departmentCodes and r.status = :status")
+    Page<InpatientQueueRow> findQueueRows(@Param("departmentCodes") Collection<String> departmentCodes,
+                                          @Param("status") String status, Pageable pageable);
+
+    /** The record admitted from this visit; a visit admits at most once. */
+    Optional<InpatientRecord> findBySourceEncounterId(String sourceEncounterId);
+
+    /** Whether the health record has an inpatient record in one of these statuses (the open ones). */
+    @Query("select count(r) > 0 from InpatientRecord r "
+            + "where r.healthRecord.recordId = :healthRecordId and r.status in :statuses")
+    boolean existsByHealthRecordAndStatusIn(@Param("healthRecordId") String healthRecordId,
+                                            @Param("statuses") Collection<String> statuses);
+
+    /**
      * Loads the record and takes its row {@code FOR SHARE} until the transaction ends: charting vital signs and
      * a discharge (which updates the row) cannot interleave, so no sheet lands on a record being discharged.
      */

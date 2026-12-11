@@ -18,4 +18,7 @@ public interface AlertPublisher {
 
     /** A voided sheet, broadcast so the bed card falls back to the newest valid sheet and its alerts are marked. */
     void publishVoided(SheetVoidedNotification voided);
+
+    /** A bed that was given, released or put out of use, broadcast silently so the bed card changes on every board. */
+    void publishBedUpdated(BedUpdatedNotification bed);
 }
