@@ -67,7 +67,7 @@ public class ReportDocumentFactory {
             case ICD_FREQUENCY -> icdFrequency(r, caller);
             case VITAL_TRENDS -> vitalTrends(r, caller);
             case MEDICATION_SAFETY -> medicationSafety(r, caller);
-            case AUDIT_LOGS -> auditLogs(r, caller);
+            case AUDIT_LOGS -> auditLogs(r);
         };
         return new ReportDocument(report.code(), report.title(), filterLines(r), sections);
     }
@@ -209,13 +209,13 @@ public class ReportDocumentFactory {
 
     // ------------------------------------------------------------------ 05
 
-    private List<ReportDocument.Section> auditLogs(ExportReportRequest r, Caller caller) {
+    private List<ReportDocument.Section> auditLogs(ExportReportRequest r) {
         var filter = new AuditLogReportService.Filter(require(r.from()), require(r.to()), r.actor(), r.actionType(),
                 r.dataEntity(), r.targetId(), r.outcome());
         return List.of(new ReportDocument.Section("Nhật ký kiểm toán",
                 List.of("Thời điểm", "Mã bản ghi", "Tài khoản", "Mã nhân viên", "Hành động", "Đối tượng", "Mã đối tượng",
                         "Kết quả"),
-                () -> new PagedRows<AuditLogItem>(page -> auditLogs.search(caller, filter,
+                () -> new PagedRows<AuditLogItem>(page -> auditLogs.search(filter,
                         PageRequest.of(page, ReportConstants.EXPORT_PAGE_SIZE)), i -> row(i.timestamp(), i.logId(),
                         i.actorUsername(), i.actorStaffId(), i.actionType(), i.dataEntity(), i.targetId(),
                         i.outcome()))));
