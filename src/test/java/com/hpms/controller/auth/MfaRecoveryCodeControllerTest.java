@@ -1,5 +1,6 @@
 package com.hpms.controller.auth;
 
+import com.hpms.dto.response.auth.RecoveryCodeStatusResponse;
 import com.hpms.dto.response.auth.RecoveryCodesResponse;
 import com.hpms.enums.Role;
 import com.hpms.service.auth.MfaRecoveryCodeService;
@@ -18,6 +19,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,6 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MfaRecoveryCodeControllerTest {
 
     private static final String URL = "/api/v1/auth/mfa/recovery-codes/regenerate";
+    private static final String STATUS_URL = "/api/v1/auth/mfa/recovery-codes/status";
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private MfaRecoveryCodeService recoveryCodeService;
@@ -90,6 +93,30 @@ class MfaRecoveryCodeControllerTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(post(URL).with(TestTokens.passwordChangeOnly(Role.DOCTOR))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(recoveryCodeService);
+    }
+
+    @Test
+    @DisplayName("Status should return the unused count of the caller, uncached")
+    void readStatus() throws Exception {
+        when(recoveryCodeService.status(TestTokens.USER_ID)).thenReturn(new RecoveryCodeStatusResponse(6, 8, true));
+
+        mockMvc.perform(get(STATUS_URL).with(TestTokens.access(Role.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.remainingCount").value(6))
+                .andExpect(jsonPath("$.data.totalCount").value(8))
+                .andExpect(jsonPath("$.data.mfaEnabled").value(true));
+    }
+
+    @Test
+    @DisplayName("Status needs a full access token as well")
+    void statusNeedsFullAccessToken() throws Exception {
+        mockMvc.perform(get(STATUS_URL)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(STATUS_URL).with(TestTokens.mfaPending())).andExpect(status().isForbidden());
+        mockMvc.perform(get(STATUS_URL).with(TestTokens.passwordChangeOnly(Role.NURSE)))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(recoveryCodeService);
