@@ -39,7 +39,9 @@ public enum AuthErrorCode implements BaseErrorCode {
             "Nhập sai mật khẩu mở khóa quá 5 lần. Phiên làm việc đã bị hủy, vui lòng đăng nhập lại.",
             HttpStatus.UNAUTHORIZED),
     WORKSTATION_LOCK_FORBIDDEN("AUTH_018",
-            "Chức năng khóa máy trạm chỉ áp dụng cho tài khoản nhân viên bệnh viện.", HttpStatus.FORBIDDEN);
+            "Chức năng khóa máy trạm chỉ áp dụng cho tài khoản nhân viên bệnh viện.", HttpStatus.FORBIDDEN),
+    WORKSTATION_LOCK_UNAVAILABLE("AUTH_019",
+            "Không kiểm tra được trạng thái khóa máy trạm. Vui lòng thử lại sau.", HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String code;
     private final String message;

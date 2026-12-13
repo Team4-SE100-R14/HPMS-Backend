@@ -1,7 +1,7 @@
 package com.hpms.dto.response.auth;
 
 /**
- * Current workstation lock status returned to authenticated staff clients (UC-AUTH-04).
+ * Current workstation lock status returned to authenticated staff clients.
  *
  * @param locked                   whether the workstation session is currently locked
  * @param failedAttempts           consecutive wrong unlock passwords recorded in this lock cycle

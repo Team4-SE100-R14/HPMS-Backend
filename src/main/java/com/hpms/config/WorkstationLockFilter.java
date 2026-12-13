@@ -2,7 +2,8 @@ package com.hpms.config;
 
 import com.hpms.constant.AuthConstants;
 import com.hpms.exception.AuthErrorCode;
-import com.hpms.service.security.workstation.WorkstationLockStore;
+import com.hpms.exception.AppException;
+import com.hpms.service.security.workstation.WorkstationLockGuard;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,8 +19,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * Blocks authenticated requests whose session is temporarily locked at a workstation (UC-AUTH-04),
- * allowing only unlock, lock-status and logout endpoints until unlocked.
+ * Blocks requests whose session has its workstation locked, leaving only unlock, lock status and logout open.
+ * When the lock state cannot be read at all the request is refused rather than let through.
  */
 class WorkstationLockFilter extends OncePerRequestFilter {
 
@@ -27,11 +28,11 @@ class WorkstationLockFilter extends OncePerRequestFilter {
     private static final String PATH_STATUS = "/api/v1/auth/workstation/status";
     private static final String PATH_LOGOUT = "/api/v1/auth/logout";
 
-    private final WorkstationLockStore lockStore;
+    private final WorkstationLockGuard lockGuard;
 
     /** Creates the filter wired into {@link SecurityConfig} after bearer token authentication. */
-    WorkstationLockFilter(WorkstationLockStore lockStore) {
-        this.lockStore = lockStore;
+    WorkstationLockFilter(WorkstationLockGuard lockGuard) {
+        this.lockGuard = lockGuard;
     }
 
     /** Skips requests that remain permitted even while a workstation screen is locked. */
@@ -53,12 +54,19 @@ class WorkstationLockFilter extends OncePerRequestFilter {
             Jwt jwt = jwtAuth.getToken();
             String tokenType = jwt.getClaimAsString(AuthConstants.CLAIM_TOKEN_TYPE);
             String sessionId = jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID);
-            if (AuthConstants.TOKEN_TYPE_ACCESS.equals(tokenType)
-                    && sessionId != null
-                    && lockStore.isSessionLocked(sessionId)) {
-                JsonAuthErrorHandler.writeError(response, HttpStatus.LOCKED,
-                        AuthErrorCode.WORKSTATION_LOCKED, AuthErrorCode.WORKSTATION_LOCKED.message());
-                return;
+            if (AuthConstants.TOKEN_TYPE_ACCESS.equals(tokenType) && sessionId != null) {
+                try {
+                    if (lockGuard.isLocked(sessionId)) {
+                        JsonAuthErrorHandler.writeError(response, HttpStatus.LOCKED,
+                                AuthErrorCode.WORKSTATION_LOCKED, AuthErrorCode.WORKSTATION_LOCKED.message());
+                        return;
+                    }
+                } catch (AppException e) {
+                    JsonAuthErrorHandler.writeError(response, HttpStatus.SERVICE_UNAVAILABLE,
+                            AuthErrorCode.WORKSTATION_LOCK_UNAVAILABLE,
+                            AuthErrorCode.WORKSTATION_LOCK_UNAVAILABLE.message());
+                    return;
+                }
             }
         }
         chain.doFilter(request, response);

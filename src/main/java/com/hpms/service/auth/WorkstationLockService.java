@@ -3,7 +3,7 @@ package com.hpms.service.auth;
 import com.hpms.dto.response.auth.WorkstationLockStatusResponse;
 
 /**
- * Manages temporary workstation screen locking and password-based unlocking (UC-AUTH-04).
+ * Manages temporary workstation screen locking and password-based unlocking.
  */
 public interface WorkstationLockService {
 

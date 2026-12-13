@@ -47,4 +47,18 @@ public class Session {
     /** Set when a refresh replaced this session; presenting a rotated session again signals token reuse. */
     @Column(name = "rotated_at")
     private Instant rotatedAt;
+
+    /** Set while the workstation screen of this session is locked; {@code null} means unlocked. */
+    @Column(name = "workstation_locked_at")
+    private Instant workstationLockedAt;
+
+    /** Wrong unlock passwords entered since the workstation was locked. */
+    @Builder.Default
+    @Column(name = "unlock_failed_attempts", nullable = false)
+    private int unlockFailedAttempts = 0;
+
+    /** Tells whether the workstation screen of this session is locked. */
+    public boolean isWorkstationLocked() {
+        return workstationLockedAt != null;
+    }
 }

@@ -24,7 +24,11 @@ public interface SessionRepository extends JpaRepository<Session, String> {
     @Query("SELECT s FROM Session s WHERE s.refreshToken = :refreshTokenHash")
     Optional<Session> findByRefreshTokenReadOnly(@Param("refreshTokenHash") String refreshTokenHash);
 
-    /** Looks a session up by id with a pessimistic write lock for atomic unlock and rotation. */
+    /** Returns when the workstation of a session was locked; empty when it is not locked. */
+    @Query("SELECT s.workstationLockedAt FROM Session s WHERE s.id = :id")
+    Optional<Instant> findWorkstationLockedAtById(@Param("id") String id);
+
+    /** Looks a session up by id with a pessimistic write lock for atomic lock, unlock and rotation. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM Session s WHERE s.id = :id")
     Optional<Session> findByIdForUpdate(@Param("id") String id);

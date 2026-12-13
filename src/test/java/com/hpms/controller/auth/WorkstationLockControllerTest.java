@@ -9,7 +9,7 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
 import com.hpms.service.auth.IssuedTokens;
 import com.hpms.service.auth.WorkstationLockService;
-import com.hpms.service.security.workstation.WorkstationLockStore;
+import com.hpms.service.security.workstation.WorkstationLockGuard;
 import com.hpms.support.ControllerSliceTest;
 import com.hpms.support.TestTokens;
 import org.hamcrest.Matchers;
@@ -56,7 +56,7 @@ class WorkstationLockControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private WorkstationLockService workstationLockService;
-    @MockitoBean private WorkstationLockStore workstationLockStore;
+    @MockitoBean private WorkstationLockGuard workstationLockGuard;
 
     /** Verifies POST /lock delegates caller identity and session to service with no-store caching. */
     @Test
@@ -89,12 +89,26 @@ class WorkstationLockControllerTest {
     @Test
     @DisplayName("Filter rejects non-exempt requests with HTTP 423 when workstation is locked")
     void shouldBlockLockedSessionWith423() throws Exception {
-        when(workstationLockStore.isSessionLocked(TestTokens.SESSION_ID)).thenReturn(true);
+        when(workstationLockGuard.isLocked(TestTokens.SESSION_ID)).thenReturn(true);
 
         mockMvc.perform(post(BASE + "/lock").with(TestTokens.access(Role.DOCTOR)))
                 .andExpect(status().isLocked())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.errorCode").value("AUTH_014"));
+
+        verifyNoInteractions(workstationLockService);
+    }
+
+    /** Verifies the filter refuses the request when the lock state cannot be read at all. */
+    @Test
+    @DisplayName("Filter answers 503 instead of letting the request through when the lock state is unreadable")
+    void shouldRefuseRequestWhenLockStateUnavailable() throws Exception {
+        when(workstationLockGuard.isLocked(TestTokens.SESSION_ID))
+                .thenThrow(new AppException(AuthErrorCode.WORKSTATION_LOCK_UNAVAILABLE));
+
+        mockMvc.perform(post(BASE + "/lock").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_019"));
 
         verifyNoInteractions(workstationLockService);
     }

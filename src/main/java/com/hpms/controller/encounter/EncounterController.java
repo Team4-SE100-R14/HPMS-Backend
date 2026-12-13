@@ -1,5 +1,6 @@
 package com.hpms.controller.encounter;
 
+import com.hpms.constant.AuthConstants;
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.PatientConstants;
@@ -109,7 +110,8 @@ public class EncounterController {
             Caller caller, @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
         // the stream lasts as long as the token, which is why it also needs the token itself
-        SseEmitter emitter = queueStream.openQueueStream(caller, jwt.getExpiresAt(), lastEventId);
+        SseEmitter emitter = queueStream.openQueueStream(caller,
+                jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), jwt.getExpiresAt(), lastEventId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 // tell a reverse proxy not to hold the events back

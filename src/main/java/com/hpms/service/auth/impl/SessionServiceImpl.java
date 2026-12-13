@@ -12,7 +12,6 @@ import com.hpms.service.auth.SessionService;
 import com.hpms.service.security.audit.AuthAuditRecorder;
 import com.hpms.service.security.token.SessionTokenIssuer;
 import com.hpms.service.security.token.TokenRevocationStore;
-import com.hpms.service.security.workstation.WorkstationLockStore;
 import com.hpms.util.SecretTokenUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,21 +31,18 @@ public class SessionServiceImpl implements SessionService {
     private final SessionRepository sessionRepository;
     private final SessionTokenIssuer tokenIssuer;
     private final TokenRevocationStore revocationStore;
-    private final WorkstationLockStore workstationLockStore;
     private final AuthAuditRecorder audit;
     private final Clock clock;
 
-    /** Creates the session service with token, revocation and workstation lock dependencies. */
+    /** Creates the session service with its token and revocation dependencies. */
     public SessionServiceImpl(SessionRepository sessionRepository,
                               SessionTokenIssuer tokenIssuer,
                               TokenRevocationStore revocationStore,
-                              WorkstationLockStore workstationLockStore,
                               AuthAuditRecorder audit,
                               Clock clock) {
         this.sessionRepository = sessionRepository;
         this.tokenIssuer = tokenIssuer;
         this.revocationStore = revocationStore;
-        this.workstationLockStore = workstationLockStore;
         this.audit = audit;
         this.clock = clock;
     }
@@ -73,7 +69,8 @@ public class SessionServiceImpl implements SessionService {
         if (session.getRevokeAt() != null || !now.isBefore(session.getExpiredAt())) {
             throw invalid();
         }
-        if (workstationLockStore.isSessionLocked(session.getId())) {
+        // read from the locked row, so a Redis outage cannot let a locked workstation refresh
+        if (session.isWorkstationLocked()) {
             throw new AppException(AuthErrorCode.WORKSTATION_LOCKED);
         }
 
@@ -108,7 +105,6 @@ public class SessionServiceImpl implements SessionService {
         revokeSessions(targets, now);
         // Covers the presented token even when its row is already gone.
         revocationStore.revokeSession(sessionId, now.plus(AuthConstants.ACCESS_TOKEN_TTL));
-        workstationLockStore.clearLock(sessionId);
 
         audit.record(userId, AuditConstants.ACTION_LOGOUT,
                 allDevices ? AuditConstants.ENTITY_LOGOUT_ALL : AuditConstants.ENTITY_LOGOUT,
@@ -163,8 +159,10 @@ public class SessionServiceImpl implements SessionService {
             if (session.getRevokeAt() == null) {
                 session.setRevokeAt(now);
             }
+            // an ended session has nothing left to unlock
+            session.setWorkstationLockedAt(null);
+            session.setUnlockFailedAttempts(0);
             revocationStore.revokeSession(session.getId(), accessTokensExpireAt);
-            workstationLockStore.clearLock(session.getId());
         }
         sessionRepository.saveAll(sessions);
     }

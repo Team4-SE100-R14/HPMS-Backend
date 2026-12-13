@@ -3,7 +3,7 @@ package com.hpms.config;
 import com.hpms.constant.AuthConstants;
 import com.hpms.enums.Role;
 import com.hpms.service.security.ticket.StreamTicketService;
-import com.hpms.service.security.workstation.WorkstationLockStore;
+import com.hpms.service.security.workstation.WorkstationLockGuard;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -47,7 +47,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JsonAuthErrorHandler errorHandler,
                                                    StreamTicketService streamTicketService,
-                                                   WorkstationLockStore workstationLockStore) throws Exception {
+                                                   WorkstationLockGuard workstationLockGuard) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -58,7 +58,7 @@ public class SecurityConfig {
                 .addFilterBefore(new StreamTicketFilter(streamTicketService, errorHandler),
                         BearerTokenAuthenticationFilter.class)
                 // after the bearer filter: rejects tokens whose workstation screen is temporarily locked
-                .addFilterAfter(new WorkstationLockFilter(workstationLockStore),
+                .addFilterAfter(new WorkstationLockFilter(workstationLockGuard),
                         BearerTokenAuthenticationFilter.class)
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(errorHandler)

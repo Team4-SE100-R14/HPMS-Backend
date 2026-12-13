@@ -2,6 +2,7 @@ package com.hpms.integration.auth;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.AuthConstants;
+import com.hpms.constant.RedisKeys;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.integration.AbstractIntegrationTest;
@@ -15,6 +16,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -33,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * End-to-end integration tests for temporary workstation screen lock and unlock (UC-AUTH-04)
+ * End-to-end integration tests for temporary workstation screen lock and unlock
  * using real PostgreSQL and Redis containers.
  */
 class WorkstationLockIntegrationTest extends AbstractIntegrationTest {
@@ -46,6 +48,7 @@ class WorkstationLockIntegrationTest extends AbstractIntegrationTest {
     @Autowired private SessionRepository sessionRepository;
     @Autowired private SystemAuditLogRepository auditLogRepository;
     @Autowired private AesGcmCipher mfaCipher;
+    @Autowired private StringRedisTemplate redis;
 
     private record AuthenticatedSession(String accessToken, Cookie refreshCookie, String sessionId) {
     }
@@ -150,6 +153,39 @@ class WorkstationLockIntegrationTest extends AbstractIntegrationTest {
                         .cookie(session.refreshCookie()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.errorCode").value("AUTH_011"));
+    }
+
+    /** Verifies the lock and the wrong-password count live on the session row, not only in Redis. */
+    @Test
+    @DisplayName("Should keep the workstation locked and count wrong passwords when the Redis copy is gone")
+    void shouldKeepLockWhenCacheIsLost() throws Exception {
+        UserAccount doctor = createEnrolledUser("doc_cache", "DOCTOR");
+        AuthenticatedSession session = signIn(doctor, "/api/v1/auth/staff/login");
+
+        mockMvc.perform(post(WORKSTATION_BASE + "/lock")
+                        .header("Authorization", "Bearer " + session.accessToken()))
+                .andExpect(status().isOk());
+        redis.delete(RedisKeys.WORKSTATION_LOCK + session.sessionId());
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + session.accessToken()))
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_014"));
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            redis.delete(RedisKeys.WORKSTATION_LOCK + session.sessionId());
+            mockMvc.perform(post(WORKSTATION_BASE + "/unlock")
+                            .cookie(session.refreshCookie())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"password\":\"WrongPassword@1\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.errorCode").value("AUTH_016"));
+        }
+
+        assertThat(sessionRepository.findById(session.sessionId())).hasValueSatisfying(stored -> {
+            assertThat(stored.getWorkstationLockedAt()).isNotNull();
+            assertThat(stored.getUnlockFailedAttempts()).isEqualTo(2);
+        });
     }
 
     /** Verifies logout remains allowed while workstation is locked and clears the session. */

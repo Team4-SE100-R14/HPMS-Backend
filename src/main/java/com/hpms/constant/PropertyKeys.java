@@ -13,7 +13,7 @@ public final class PropertyKeys {
     public static final String LOGIN_ATTEMPT_STORE = "app.security.login-attempt-store";
     public static final String MFA_SESSION_STORE = "app.security.mfa-session-store";
     public static final String TOKEN_REVOCATION_STORE = "app.security.token-revocation-store";
-    public static final String WORKSTATION_LOCK_STORE = "app.security.workstation-lock-store";
+    public static final String WORKSTATION_LOCK_CACHE = "app.security.workstation-lock-cache";
     public static final String PII_BACKFILL_ON_STARTUP = "app.security.pii.backfill-on-startup";
 
     public static final String STORAGE_TYPE = "app.storage.type";

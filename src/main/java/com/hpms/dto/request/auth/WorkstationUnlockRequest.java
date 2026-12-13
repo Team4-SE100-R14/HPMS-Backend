@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * Request body sent when unlocking a locked workstation screen (UC-AUTH-04).
+ * Request body sent when unlocking a locked workstation screen.
  */
 public record WorkstationUnlockRequest(
         @NotBlank(message = "Vui lòng nhập mật khẩu để mở khóa")

@@ -13,7 +13,8 @@ import com.hpms.service.auth.IssuedTokens;
 import com.hpms.service.auth.SessionService;
 import com.hpms.service.security.audit.AuthAuditRecorder;
 import com.hpms.service.security.token.SessionTokenIssuer;
-import com.hpms.service.security.workstation.WorkstationLockStore;
+import com.hpms.service.security.workstation.WorkstationLockGuard;
+import com.hpms.service.security.workstation.WorkstationLockedEvent;
 import com.hpms.support.MutableClock;
 import com.hpms.util.SecretTokenUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Duration;
@@ -39,7 +41,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for {@link WorkstationLockServiceImpl} covering UC-AUTH-04 rules.
+ * Unit tests for {@link WorkstationLockServiceImpl} covering the workstation lock rules.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -50,7 +52,8 @@ class WorkstationLockServiceImplTest {
     @Mock private SessionRepository sessionRepository;
     @Mock private SessionService sessionService;
     @Mock private SessionTokenIssuer tokenIssuer;
-    @Mock private WorkstationLockStore lockStore;
+    @Mock private WorkstationLockGuard lockGuard;
+    @Mock private ApplicationEventPublisher events;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuthAuditRecorder audit;
 
@@ -65,7 +68,7 @@ class WorkstationLockServiceImplTest {
     void setUp() {
         clock = new MutableClock(Instant.parse("2026-12-13T10:00:00Z"));
         service = new WorkstationLockServiceImpl(sessionRepository, sessionService, tokenIssuer,
-                lockStore, passwordEncoder, audit, clock);
+                lockGuard, passwordEncoder, audit, events, clock);
         doctor = UserAccount.builder().userId("usr_doc").username("bs_an")
                 .passwordHash("{argon2}hash").role("DOCTOR").isActive(true).build();
         activeSession = Session.builder().id("ses_1").familyId("ses_1").user(doctor)
@@ -85,18 +88,23 @@ class WorkstationLockServiceImplTest {
         when(tokenIssuer.issue(doctor, "ses_1")).thenReturn(rotatedTokens);
     }
 
-    /** Verifies clinical staff get 15-minute idle threshold and admin gets 10-minute threshold. */
+    /** Verifies clinical staff get the 15-minute idle threshold and admins the 10-minute one. */
     @Test
-    @DisplayName("Lock stores session lock and returns role-specific inactivity timeout")
+    @DisplayName("Lock writes the lock on the session row, closes its streams and returns the role timeout")
     void shouldLockStaffSessionWithRoleTimeout() {
-        when(lockStore.isSessionLocked("ses_1")).thenReturn(true);
+        activeSession.setUnlockFailedAttempts(3);
 
         WorkstationLockStatusResponse docStatus = service.lock("usr_doc", "ses_1", "DOCTOR");
 
         assertThat(docStatus.locked()).isTrue();
+        assertThat(docStatus.failedAttempts()).isZero();
         assertThat(docStatus.maxAttempts()).isEqualTo(5);
         assertThat(docStatus.inactivityTimeoutSeconds()).isEqualTo(900);
-        verify(lockStore).lockSession("ses_1", activeSession.getExpiredAt());
+        assertThat(activeSession.getWorkstationLockedAt()).isEqualTo(clock.instant());
+        assertThat(activeSession.getUnlockFailedAttempts()).isZero();
+        verify(sessionRepository).save(activeSession);
+        verify(lockGuard).rememberAfterCommit("ses_1", true);
+        verify(events).publishEvent(new WorkstationLockedEvent("ses_1"));
         verify(audit).record("usr_doc", AuditConstants.ACTION_LOCK,
                 AuditConstants.ENTITY_WORKSTATION_LOCK, AuditConstants.OUTCOME_SUCCESS);
 
@@ -105,11 +113,25 @@ class WorkstationLockServiceImplTest {
         Session adminSession = Session.builder().id("ses_adm").familyId("ses_adm").user(admin)
                 .refreshToken("h2").createdAt(clock.instant()).expiredAt(clock.instant().plus(Duration.ofDays(7)))
                 .build();
-        when(sessionRepository.findById("ses_adm")).thenReturn(Optional.of(adminSession));
-        when(lockStore.isSessionLocked("ses_adm")).thenReturn(true);
+        when(sessionRepository.findByIdForUpdate("ses_adm")).thenReturn(Optional.of(adminSession));
 
         WorkstationLockStatusResponse adminStatus = service.lock("usr_adm", "ses_adm", "ADMIN");
         assertThat(adminStatus.inactivityTimeoutSeconds()).isEqualTo(600);
+    }
+
+    /** Verifies locking again keeps the original lock time and the wrong-password count. */
+    @Test
+    @DisplayName("Locking an already locked session does not reset its wrong-password count")
+    void shouldKeepAttemptsWhenLockedAgain() {
+        Instant lockedAt = clock.instant().minus(Duration.ofMinutes(2));
+        activeSession.setWorkstationLockedAt(lockedAt);
+        activeSession.setUnlockFailedAttempts(4);
+
+        WorkstationLockStatusResponse status = service.lock("usr_doc", "ses_1", "DOCTOR");
+
+        assertThat(status.failedAttempts()).isEqualTo(4);
+        assertThat(activeSession.getWorkstationLockedAt()).isEqualTo(lockedAt);
+        verify(sessionRepository, never()).save(any());
     }
 
     /** Verifies patient accounts are forbidden from workstation locking. */
@@ -121,36 +143,38 @@ class WorkstationLockServiceImplTest {
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.WORKSTATION_LOCK_FORBIDDEN.code()));
     }
 
-    /** Verifies successful password unlock using the refresh cookie rotates the session and clears lock state. */
+    /** Verifies a right password through the refresh cookie unlocks, rotates the session and issues tokens. */
     @Test
     @DisplayName("Unlocks session and issues rotated tokens even when called via refresh cookie only")
     void shouldUnlockWithValidPasswordAndCookie() {
-        when(lockStore.isSessionLocked("ses_1")).thenReturn(true);
+        activeSession.setWorkstationLockedAt(clock.instant().minus(Duration.ofMinutes(20)));
+        activeSession.setUnlockFailedAttempts(2);
         when(passwordEncoder.matches("Secret@123", "{argon2}hash")).thenReturn(true);
 
         IssuedTokens result = service.unlock(null, null, RAW_COOKIE, "Secret@123");
 
         assertThat(result).isSameAs(rotatedTokens);
+        assertThat(activeSession.isWorkstationLocked()).isFalse();
+        assertThat(activeSession.getUnlockFailedAttempts()).isZero();
         assertThat(activeSession.getRotatedAt()).isEqualTo(clock.instant());
-        verify(lockStore).clearLock("ses_1");
         verify(sessionRepository).save(activeSession);
+        verify(lockGuard).rememberAfterCommit("ses_1", false);
         verify(audit).record("usr_doc", AuditConstants.ACTION_UPDATE,
                 AuditConstants.ENTITY_WORKSTATION_UNLOCK, AuditConstants.OUTCOME_SUCCESS);
     }
 
-    /** Verifies attempts 1 through 4 reject without revoking the session, while attempt 5 revokes the family. */
+    /** Verifies wrong passwords 1 to 4 are counted on the row and the 5th revokes the session family. */
     @Test
     @DisplayName("Revokes session family after 5 consecutive failed unlock passwords")
     void shouldRevokeSessionOnFifthFailedUnlockAttempt() {
-        when(lockStore.isSessionLocked("ses_1")).thenReturn(true);
+        activeSession.setWorkstationLockedAt(clock.instant());
         when(passwordEncoder.matches(any(), eq("{argon2}hash"))).thenReturn(false);
-        when(lockStore.recordFailedUnlockAttempt("ses_1", AuthConstants.WORKSTATION_LOCK_TTL))
-                .thenReturn(1, 2, 3, 4, 5);
 
         for (int attempt = 1; attempt <= 4; attempt++) {
             assertThatThrownBy(() -> service.unlock("usr_doc", "ses_1", null, "wrong"))
                     .isInstanceOfSatisfying(AppException.class, ex ->
                             assertThat(ex.getCode()).isEqualTo(AuthErrorCode.WORKSTATION_UNLOCK_INVALID.code()));
+            assertThat(activeSession.getUnlockFailedAttempts()).isEqualTo(attempt);
         }
         verify(sessionService, never()).revokeSessionFamily(any());
 
@@ -158,8 +182,9 @@ class WorkstationLockServiceImplTest {
                 .isInstanceOfSatisfying(AppException.class, ex ->
                         assertThat(ex.getCode()).isEqualTo(AuthErrorCode.WORKSTATION_UNLOCK_ATTEMPTS_EXCEEDED.code()));
 
+        assertThat(activeSession.getUnlockFailedAttempts()).isEqualTo(5);
         verify(sessionService).revokeSessionFamily(activeSession);
-        verify(lockStore).clearLock("ses_1");
+        verify(tokenIssuer, never()).issue(any(), any());
         verify(audit).record("usr_doc", AuditConstants.ACTION_AUTO_LOCK,
                 AuditConstants.ENTITY_WORKSTATION_UNLOCK, AuditConstants.OUTCOME_SUCCESS);
     }
@@ -168,19 +193,18 @@ class WorkstationLockServiceImplTest {
     @Test
     @DisplayName("Rejects unlock when workstation is not locked")
     void shouldRejectUnlockWhenNotLocked() {
-        when(lockStore.isSessionLocked("ses_1")).thenReturn(false);
-
         assertThatThrownBy(() -> service.unlock("usr_doc", "ses_1", null, "Secret@123"))
                 .isInstanceOfSatisfying(AppException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.WORKSTATION_NOT_LOCKED.code()));
+        verify(passwordEncoder, never()).matches(any(), any());
     }
 
-    /** Verifies reading lock status via refresh cookie reports locked state and failure count. */
+    /** Verifies the status read through the refresh cookie reports the lock and the count from the row. */
     @Test
-    @DisplayName("Reads workstation lock status using non-locking refresh token query")
+    @DisplayName("Reads workstation lock status from the session row using the non-locking query")
     void shouldReadStatusViaRefreshCookie() {
-        when(lockStore.isSessionLocked("ses_1")).thenReturn(true);
-        when(lockStore.getFailedUnlockAttempts("ses_1")).thenReturn(3);
+        activeSession.setWorkstationLockedAt(clock.instant());
+        activeSession.setUnlockFailedAttempts(3);
 
         WorkstationLockStatusResponse status = service.status(null, null, RAW_COOKIE);
 
@@ -188,5 +212,16 @@ class WorkstationLockServiceImplTest {
         assertThat(status.failedAttempts()).isEqualTo(3);
         assertThat(status.maxAttempts()).isEqualTo(5);
         verify(sessionRepository).findByRefreshTokenReadOnly(SecretTokenUtil.sha256Hex(RAW_COOKIE));
+    }
+
+    /** Verifies a token of another user cannot act on the session. */
+    @Test
+    @DisplayName("Rejects unlock when the token user does not own the session")
+    void shouldRejectForeignSession() {
+        activeSession.setWorkstationLockedAt(clock.instant());
+
+        assertThatThrownBy(() -> service.unlock("usr_other", "ses_1", null, "Secret@123"))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(AuthErrorCode.REFRESH_TOKEN_INVALID.code()));
     }
 }

@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Endpoints for locking and unlocking a staff workstation screen without losing form state (UC-AUTH-04).
+ * Endpoints for locking and unlocking a staff workstation screen without losing form state.
  */
 @RestController
 @RequestMapping("/api/v1/auth/workstation")

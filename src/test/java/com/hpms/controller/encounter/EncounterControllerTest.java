@@ -256,7 +256,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("A nurse opens the stream: an event stream that proxies must not buffer, with her departments and the last event id")
     void stream() throws Exception {
-        when(queueStream.openQueueStream(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
+        when(queueStream.openQueueStream(any(), any(), any(), any())).thenReturn(new SseEmitter(60_000L));
 
         mockMvc.perform(get("/api/v1/encounters/queue/stream").header("Last-Event-ID", "41")
                         .accept(MediaType.TEXT_EVENT_STREAM)
@@ -268,7 +268,7 @@ class EncounterControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
 
         ArgumentCaptor<Caller> viewer = ArgumentCaptor.forClass(Caller.class);
-        verify(queueStream).openQueueStream(viewer.capture(), any(), eq("41"));
+        verify(queueStream).openQueueStream(viewer.capture(), any(), any(), eq("41"));
         assertThat(viewer.getValue().role()).isEqualTo("NURSE");
         assertThat(viewer.getValue().departmentCodes()).containsExactly("DEP_EMERGENCY");
     }
@@ -276,7 +276,7 @@ class EncounterControllerTest {
     @Test
     @DisplayName("Receptionists, nurses and doctors may open the stream; an admin, a patient and a technician may not")
     void whoMayOpenTheStream() throws Exception {
-        when(queueStream.openQueueStream(any(), any(), any())).thenReturn(new SseEmitter(60_000L));
+        when(queueStream.openQueueStream(any(), any(), any(), any())).thenReturn(new SseEmitter(60_000L));
 
         for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.DOCTOR)) {
             mockMvc.perform(get("/api/v1/encounters/queue/stream").accept(MediaType.TEXT_EVENT_STREAM)
