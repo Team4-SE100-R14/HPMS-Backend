@@ -1,5 +1,6 @@
 package com.hpms.service.auth;
 
+import com.hpms.entity.auth.Session;
 
 /**
  * Lifecycle of an authenticated session after login.
@@ -30,4 +31,9 @@ public interface SessionService {
      * working immediately. Used when an administrator locks an account or resets a credential.
      */
     void endAllSessions(String userId);
+
+    /**
+     * Revokes every session belonging to the same token family as {@code session}.
+     */
+    void revokeSessionFamily(Session session);
 }

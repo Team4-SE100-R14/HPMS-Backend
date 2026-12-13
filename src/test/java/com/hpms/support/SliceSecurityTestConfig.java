@@ -1,6 +1,7 @@
 package com.hpms.support;
 
 import com.hpms.service.security.ticket.StreamTicketService;
+import com.hpms.service.security.workstation.WorkstationLockStore;
 import org.mockito.Mockito;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -21,6 +22,11 @@ public class SliceSecurityTestConfig {
     @Bean
     StreamTicketService streamTicketService() {
         return Mockito.mock(StreamTicketService.class);
+    }
+
+    @Bean
+    WorkstationLockStore workstationLockStore() {
+        return Mockito.mock(WorkstationLockStore.class);
     }
 
     @Bean

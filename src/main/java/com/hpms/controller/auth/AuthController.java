@@ -18,7 +18,6 @@ import com.hpms.service.auth.PasswordService;
 import com.hpms.service.auth.SessionService;
 import jakarta.validation.Valid;
 import java.time.Duration;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -66,13 +65,13 @@ public class AuthController {
 
     private ResponseEntity<BaseResponse<LoginResponse>> login(LoginAudience audience, LoginRequest request) {
         LoginResponse response = authService.login(audience, request);
-        return noStore().body(BaseResponse.ok("Xác thực mật khẩu thành công", response));
+        return AuthCookies.noStore().body(BaseResponse.ok("Xác thực mật khẩu thành công", response));
     }
 
     @PostMapping("/mfa/setup")
     public ResponseEntity<BaseResponse<MfaSetupResponse>> beginMfaSetup(@AuthenticationPrincipal Jwt jwt) {
         MfaSetupResponse response = authService.beginMfaSetup(jwt.getSubject(), jwt.getId());
-        return noStore().body(BaseResponse.ok("Đã khởi tạo thiết lập xác thực 2 bước", response));
+        return AuthCookies.noStore().body(BaseResponse.ok("Đã khởi tạo thiết lập xác thực 2 bước", response));
     }
 
     @PostMapping("/mfa/setup/confirm")
@@ -116,8 +115,8 @@ public class AuthController {
         boolean allDevices = request != null && request.endAllDevices();
         sessionService.logout(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), allDevices);
 
-        ResponseCookie expiredCookie = refreshCookie("").maxAge(Duration.ZERO).build();
-        return noStore()
+        ResponseCookie expiredCookie = AuthCookies.expiredRefreshCookie(authProperties);
+        return AuthCookies.noStore()
                 .header(HttpHeaders.SET_COOKIE, expiredCookie.toString())
                 .body(BaseResponse.ok(allDevices
                         ? "Đã đăng xuất khỏi tất cả thiết bị"
@@ -134,33 +133,17 @@ public class AuthController {
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ChangePasswordRequest request) {
         passwordService.changePassword(jwt.getSubject(), request.currentPassword(), request.newPassword());
 
-        ResponseCookie expiredCookie = refreshCookie("").maxAge(Duration.ZERO).build();
-        return noStore()
+        ResponseCookie expiredCookie = AuthCookies.expiredRefreshCookie(authProperties);
+        return AuthCookies.noStore()
                 .header(HttpHeaders.SET_COOKIE, expiredCookie.toString())
                 .body(BaseResponse.ok("Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới"));
     }
 
     private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens) {
-        return tokenResponse(tokens, "Đăng nhập thành công");
+        return AuthCookies.tokenResponse(authProperties, tokens, "Đăng nhập thành công");
     }
 
     private ResponseEntity<BaseResponse<AuthTokenResponse>> tokenResponse(IssuedTokens tokens, String message) {
-        ResponseCookie refreshCookie = refreshCookie(tokens.refreshToken()).maxAge(tokens.refreshTtl()).build();
-        return noStore()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
-                .body(BaseResponse.ok(message, tokens.body()));
-    }
-
-    /** Refresh cookie with the attributes shared by issuing and clearing it. */
-    private ResponseCookie.ResponseCookieBuilder refreshCookie(String value) {
-        return ResponseCookie.from(AuthConstants.REFRESH_COOKIE_NAME, value)
-                .httpOnly(true)
-                .secure(authProperties.cookieSecure())
-                .sameSite("Strict")
-                .path(AuthConstants.REFRESH_COOKIE_PATH);
-    }
-
-    private static ResponseEntity.BodyBuilder noStore() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore());
+        return AuthCookies.tokenResponse(authProperties, tokens, message);
     }
 }

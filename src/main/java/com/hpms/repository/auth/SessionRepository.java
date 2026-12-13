@@ -4,6 +4,8 @@ import com.hpms.entity.auth.Session;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +19,15 @@ public interface SessionRepository extends JpaRepository<Session, String> {
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Session> findByRefreshToken(String refreshTokenHash);
+
+    /** Reads a session by refresh token hash without taking a row lock, safe for read-only transactions. */
+    @Query("SELECT s FROM Session s WHERE s.refreshToken = :refreshTokenHash")
+    Optional<Session> findByRefreshTokenReadOnly(@Param("refreshTokenHash") String refreshTokenHash);
+
+    /** Looks a session up by id with a pessimistic write lock for atomic unlock and rotation. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM Session s WHERE s.id = :id")
+    Optional<Session> findByIdForUpdate(@Param("id") String id);
 
     List<Session> findByFamilyId(String familyId);
 

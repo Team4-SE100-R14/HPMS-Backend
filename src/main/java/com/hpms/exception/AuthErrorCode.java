@@ -28,7 +28,18 @@ public enum AuthErrorCode implements BaseErrorCode {
     REFRESH_TOKEN_INVALID("AUTH_011",
             "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.", HttpStatus.UNAUTHORIZED),
     CURRENT_PASSWORD_INCORRECT("AUTH_012", "Mật khẩu hiện tại không đúng", HttpStatus.BAD_REQUEST),
-    NEW_PASSWORD_UNCHANGED("AUTH_013", "Mật khẩu mới phải khác mật khẩu hiện tại", HttpStatus.BAD_REQUEST);
+    NEW_PASSWORD_UNCHANGED("AUTH_013", "Mật khẩu mới phải khác mật khẩu hiện tại", HttpStatus.BAD_REQUEST),
+    WORKSTATION_LOCKED("AUTH_014",
+            "Phiên làm việc trên máy trạm đang bị khóa. Vui lòng nhập mật khẩu để mở khóa.", HttpStatus.LOCKED),
+    WORKSTATION_NOT_LOCKED("AUTH_015",
+            "Máy trạm hiện không ở trạng thái khóa.", HttpStatus.CONFLICT),
+    WORKSTATION_UNLOCK_INVALID("AUTH_016",
+            "Mật khẩu mở khóa không chính xác. Vui lòng thử lại.", HttpStatus.UNAUTHORIZED),
+    WORKSTATION_UNLOCK_ATTEMPTS_EXCEEDED("AUTH_017",
+            "Nhập sai mật khẩu mở khóa quá 5 lần. Phiên làm việc đã bị hủy, vui lòng đăng nhập lại.",
+            HttpStatus.UNAUTHORIZED),
+    WORKSTATION_LOCK_FORBIDDEN("AUTH_018",
+            "Chức năng khóa máy trạm chỉ áp dụng cho tài khoản nhân viên bệnh viện.", HttpStatus.FORBIDDEN);
 
     private final String code;
     private final String message;

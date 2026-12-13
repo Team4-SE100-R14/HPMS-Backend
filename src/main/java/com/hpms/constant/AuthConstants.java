@@ -21,6 +21,16 @@ public final class AuthConstants {
     public static final int MAX_MFA_ATTEMPTS = 3;
     public static final Duration MFA_SESSION_TTL = Duration.ofMinutes(10);
 
+    // Workstation lock (UC-AUTH-04)
+    /** Consecutive wrong unlock passwords that immediately revoke the session. */
+    public static final int MAX_WORKSTATION_UNLOCK_ATTEMPTS = 5;
+    /** Inactivity timeout for clinical and front-desk workstations. */
+    public static final Duration WORKSTATION_CLINICAL_IDLE_TIMEOUT = Duration.ofMinutes(15);
+    /** Inactivity timeout for administrator workstations. */
+    public static final Duration WORKSTATION_ADMIN_IDLE_TIMEOUT = Duration.ofMinutes(10);
+    /** Maximum lifetime of a workstation lock record, bound to the refresh session. */
+    public static final Duration WORKSTATION_LOCK_TTL = Duration.ofDays(7);
+
     // Token lifetimes
     public static final Duration ACCESS_TOKEN_TTL = Duration.ofMinutes(15);
     public static final Duration REFRESH_TOKEN_TTL = Duration.ofDays(7);

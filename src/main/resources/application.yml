@@ -44,6 +44,8 @@ app:
     cookie-secure: ${COOKIE_SECURE:true}
     # Where revoked sessions are remembered: redis (shared by all nodes) or memory (single node only).
     token-revocation-store: ${TOKEN_REVOCATION_STORE:redis}
+    # Where workstation lock states and unlock failure counts live: redis or memory (single node).
+    workstation-lock-store: ${WORKSTATION_LOCK_STORE:redis}
     # Where attempt counters for public endpoints (patient self-registration) live: redis or memory (single node).
     rate-limit-store: ${RATE_LIMIT_STORE:redis}
     # Where failed-login counters and account locks live: redis (shared by all nodes, survives restarts) or memory (single node).

@@ -3,8 +3,10 @@ package com.hpms.config;
 import com.hpms.constant.AuthConstants;
 import com.hpms.enums.Role;
 import com.hpms.service.security.ticket.StreamTicketService;
+import com.hpms.service.security.workstation.WorkstationLockStore;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -44,7 +46,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JsonAuthErrorHandler errorHandler,
-                                                   StreamTicketService streamTicketService) throws Exception {
+                                                   StreamTicketService streamTicketService,
+                                                   WorkstationLockStore workstationLockStore) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -53,6 +56,9 @@ public class SecurityConfig {
                 .headers(headers -> headers.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER)))
                 // before the bearer filter: a stream URL with a ticket has no Authorization header to read
                 .addFilterBefore(new StreamTicketFilter(streamTicketService, errorHandler),
+                        BearerTokenAuthenticationFilter.class)
+                // after the bearer filter: rejects tokens whose workstation screen is temporarily locked
+                .addFilterAfter(new WorkstationLockFilter(workstationLockStore),
                         BearerTokenAuthenticationFilter.class)
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(errorHandler)
@@ -73,6 +79,9 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
                         ).permitAll()
+                        // Workstation status & unlock accept either an active token or the HttpOnly refresh cookie
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/workstation/status").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/workstation/unlock").permitAll()
                         // 2. A user on a temporary password may change it or log out, nothing else
                         .requestMatchers("/api/v1/auth/change-password", "/api/v1/auth/logout")
                         .hasAnyAuthority(AuthConstants.AUTHORITY_ACCESS, AuthConstants.AUTHORITY_PASSWORD_CHANGE)

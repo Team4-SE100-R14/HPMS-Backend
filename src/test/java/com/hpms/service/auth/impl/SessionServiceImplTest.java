@@ -11,6 +11,7 @@ import com.hpms.service.auth.IssuedTokens;
 import com.hpms.service.security.audit.AuthAuditRecorder;
 import com.hpms.service.security.token.SessionTokenIssuer;
 import com.hpms.service.security.token.TokenRevocationStore;
+import com.hpms.service.security.workstation.WorkstationLockStore;
 import com.hpms.support.MutableClock;
 import com.hpms.util.SecretTokenUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +48,7 @@ class SessionServiceImplTest {
     @Mock private SessionRepository sessionRepository;
     @Mock private SessionTokenIssuer tokenIssuer;
     @Mock private TokenRevocationStore revocationStore;
+    @Mock private WorkstationLockStore workstationLockStore;
     @Mock private AuthAuditRecorder audit;
 
     private MutableClock clock;
@@ -57,7 +59,8 @@ class SessionServiceImplTest {
     @BeforeEach
     void setUp() {
         clock = new MutableClock(Instant.parse("2026-11-03T08:00:00Z"));
-        service = new SessionServiceImpl(sessionRepository, tokenIssuer, revocationStore, audit, clock);
+        service = new SessionServiceImpl(sessionRepository, tokenIssuer, revocationStore,
+                workstationLockStore, audit, clock);
         user = UserAccount.builder().userId("usr_1").username("someone").passwordHash("x")
                 .role("DOCTOR").isActive(true).build();
         issued = new IssuedTokens(new AuthTokenResponse("access", "Bearer", 900, "DOCTOR", null),
@@ -282,5 +285,17 @@ class SessionServiceImplTest {
         service.logout("usr_1", "ses_1", false);
 
         assertThat(current.getRevokeAt()).isEqualTo(earlier);
+        verify(workstationLockStore, atLeastOnce()).clearLock("ses_1");
+    }
+
+    @Test
+    @DisplayName("Refresh should be rejected with AUTH_014 while the workstation session is locked")
+    void refreshRejectedWhileWorkstationLocked() {
+        Session current = session("ses_1", "ses_1");
+        stored(current);
+        when(workstationLockStore.isSessionLocked("ses_1")).thenReturn(true);
+
+        assertInvalid(() -> service.refresh(RAW_TOKEN), "AUTH_014");
+        verifyNoInteractions(tokenIssuer);
     }
 }
