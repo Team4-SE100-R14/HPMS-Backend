@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -65,6 +66,16 @@ class RedisWorkstationLockCacheTest {
         verify(values).set(KEY, "1", AuthConstants.WORKSTATION_LOCK_CACHE_TTL);
     }
 
+    /** Verifies a state read from the database is written only when the key is missing. */
+    @Test
+    @DisplayName("Writes a state read from the database with set-if-absent and the cache TTL")
+    void shouldWriteOnlyWhenAbsent() {
+        cache.putIfAbsent("ses_1", false);
+
+        verify(values).setIfAbsent(KEY, "0", AuthConstants.WORKSTATION_LOCK_CACHE_TTL);
+        verifyNoMoreInteractions(values);
+    }
+
     /** Verifies a Redis outage is a miss, never an unlocked answer. */
     @Test
     @DisplayName("Returns a miss when Redis is down so the caller reads the database")
@@ -81,6 +92,10 @@ class RedisWorkstationLockCacheTest {
         doThrow(new RedisConnectionFailureException("down"))
                 .when(values).set(anyString(), anyString(), any(Duration.class));
 
+        when(values.setIfAbsent(anyString(), anyString(), any(Duration.class)))
+                .thenThrow(new RedisConnectionFailureException("down"));
+
         assertThatCode(() -> cache.put("ses_1", false)).doesNotThrowAnyException();
+        assertThatCode(() -> cache.putIfAbsent("ses_1", false)).doesNotThrowAnyException();
     }
 }

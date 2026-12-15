@@ -43,7 +43,7 @@ public class WorkstationLockGuard {
             log.error("Workstation lock state of a session could not be read: {}", e.toString());
             throw new AppException(AuthErrorCode.WORKSTATION_LOCK_UNAVAILABLE, e);
         }
-        cache.put(sessionId, locked);
+        cache.putIfAbsent(sessionId, locked);
         return locked;
     }
 

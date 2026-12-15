@@ -3,6 +3,7 @@ package com.hpms.service.security.workstation;
 import com.hpms.exception.AppException;
 import com.hpms.exception.AuthErrorCode;
 import com.hpms.repository.auth.SessionRepository;
+import com.hpms.service.security.workstation.impl.InMemoryWorkstationLockCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,7 +12,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,7 +62,7 @@ class WorkstationLockGuardTest {
                 .thenReturn(Optional.of(Instant.parse("2026-12-13T10:00:00Z")));
 
         assertThat(guard.isLocked(SESSION_ID)).isTrue();
-        verify(cache).put(SESSION_ID, true);
+        verify(cache).putIfAbsent(SESSION_ID, true);
     }
 
     /** Verifies an unlocked row is reported as unlocked and cached. */
@@ -70,7 +73,24 @@ class WorkstationLockGuardTest {
         when(sessionRepository.findWorkstationLockedAtById(SESSION_ID)).thenReturn(Optional.empty());
 
         assertThat(guard.isLocked(SESSION_ID)).isFalse();
-        verify(cache).put(SESSION_ID, false);
+        verify(cache).putIfAbsent(SESSION_ID, false);
+    }
+
+    /** Verifies a lock committed while the old state is being read is not hidden by that read. */
+    @Test
+    @DisplayName("Keeps the lock when it commits while another request is still reading the unlocked row")
+    void shouldKeepLockCommittedDuringDatabaseRead() {
+        WorkstationLockCache sharedCache = new InMemoryWorkstationLockCache(
+                Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC));
+        WorkstationLockGuard racingGuard = new WorkstationLockGuard(sharedCache, sessionRepository);
+        when(sessionRepository.findWorkstationLockedAtById(SESSION_ID)).thenAnswer(call -> {
+            racingGuard.rememberAfterCommit(SESSION_ID, true);
+            return Optional.empty();
+        });
+
+        racingGuard.isLocked(SESSION_ID);
+
+        assertThat(racingGuard.isLocked(SESSION_ID)).isTrue();
     }
 
     /** Verifies the guard fails closed when neither Redis nor the database can answer. */
@@ -84,7 +104,7 @@ class WorkstationLockGuardTest {
         assertThatThrownBy(() -> guard.isLocked(SESSION_ID))
                 .isInstanceOfSatisfying(AppException.class, ex ->
                         assertThat(ex.getCode()).isEqualTo(AuthErrorCode.WORKSTATION_LOCK_UNAVAILABLE.code()));
-        verify(cache, never()).put(SESSION_ID, false);
+        verify(cache, never()).putIfAbsent(SESSION_ID, false);
     }
 
     /** Verifies the cache is written at once when no transaction is running. */

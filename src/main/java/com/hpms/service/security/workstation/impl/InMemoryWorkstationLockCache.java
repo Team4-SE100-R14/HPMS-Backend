@@ -45,9 +45,28 @@ public class InMemoryWorkstationLockCache implements WorkstationLockCache {
     @Override
     public void put(String sessionId, boolean locked) {
         Instant now = clock.instant();
+        purgeExpiredStates(now);
+        states.put(sessionId, stateFrom(locked, now));
+    }
+
+    /** Stores the state only when the session has none, or only an expired one. */
+    @Override
+    public void putIfAbsent(String sessionId, boolean locked) {
+        Instant now = clock.instant();
+        purgeExpiredStates(now);
+        states.compute(sessionId, (id, current) ->
+                current != null && current.expiresAt().isAfter(now) ? current : stateFrom(locked, now));
+    }
+
+    /** Drops expired states once the map has grown large. */
+    private void purgeExpiredStates(Instant now) {
         if (states.size() > PURGE_THRESHOLD) {
             states.values().removeIf(state -> !state.expiresAt().isAfter(now));
         }
-        states.put(sessionId, new CachedState(locked, now.plus(AuthConstants.WORKSTATION_LOCK_CACHE_TTL)));
+    }
+
+    /** Builds a state that lives for the cache lifetime from now. */
+    private static CachedState stateFrom(boolean locked, Instant now) {
+        return new CachedState(locked, now.plus(AuthConstants.WORKSTATION_LOCK_CACHE_TTL));
     }
 }

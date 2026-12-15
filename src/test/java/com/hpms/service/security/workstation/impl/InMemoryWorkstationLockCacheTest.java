@@ -47,4 +47,18 @@ class InMemoryWorkstationLockCacheTest {
         assertThat(cache.find("ses_1")).contains(false);
         assertThat(cache.find("ses_2")).isEmpty();
     }
+
+    /** Verifies a state read from the database never replaces a live one, but does replace an expired one. */
+    @Test
+    @DisplayName("Keeps the live state on putIfAbsent and replaces an expired one")
+    void shouldOnlyFillMissingState() {
+        cache.put("ses_1", true);
+        cache.putIfAbsent("ses_1", false);
+        assertThat(cache.find("ses_1")).contains(true);
+
+        clock.advance(AuthConstants.WORKSTATION_LOCK_CACHE_TTL);
+        cache.putIfAbsent("ses_1", false);
+
+        assertThat(cache.find("ses_1")).contains(false);
+    }
 }

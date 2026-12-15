@@ -11,6 +11,12 @@ public interface WorkstationLockCache {
     /** Returns the cached lock state, or empty when nothing is cached or the cache cannot be reached. */
     Optional<Boolean> find(String sessionId);
 
-    /** Remembers the lock state of a session for a short while; failures are ignored. */
+    /** Remembers the state a lock or an unlock has just committed, replacing any older one; failures are ignored. */
     void put(String sessionId, boolean locked);
+
+    /**
+     * Remembers a state read from the database only when nothing is cached yet, so a slow read cannot replace the
+     * newer state of a lock or an unlock; failures are ignored.
+     */
+    void putIfAbsent(String sessionId, boolean locked);
 }

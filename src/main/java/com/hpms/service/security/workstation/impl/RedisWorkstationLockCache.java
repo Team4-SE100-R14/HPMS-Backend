@@ -54,11 +54,26 @@ public class RedisWorkstationLockCache implements WorkstationLockCache {
     @Override
     public void put(String sessionId, boolean locked) {
         try {
-            redis.opsForValue().set(keyOf(sessionId), locked ? LOCKED : UNLOCKED,
+            redis.opsForValue().set(keyOf(sessionId), flagOf(locked), AuthConstants.WORKSTATION_LOCK_CACHE_TTL);
+        } catch (RuntimeException e) {
+            logUnavailable("write", e);
+        }
+    }
+
+    /** Writes the state in one atomic step, only when the key does not exist; a Redis error is only logged. */
+    @Override
+    public void putIfAbsent(String sessionId, boolean locked) {
+        try {
+            redis.opsForValue().setIfAbsent(keyOf(sessionId), flagOf(locked),
                     AuthConstants.WORKSTATION_LOCK_CACHE_TTL);
         } catch (RuntimeException e) {
             logUnavailable("write", e);
         }
+    }
+
+    /** Converts the lock state to the flag stored in Redis. */
+    private static String flagOf(boolean locked) {
+        return locked ? LOCKED : UNLOCKED;
     }
 
     /** Builds the Redis key of a session. */
