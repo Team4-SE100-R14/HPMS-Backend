@@ -4,7 +4,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * Switches on {@code @Scheduled} methods; today only the keep-alive line of the paraclinical event streams.
+ * Switches on {@code @Scheduled} methods: the keep-alive lines of the event streams and the auto-lock of
+ * overdue visits.
  */
 @Configuration
 @EnableScheduling

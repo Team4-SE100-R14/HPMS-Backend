@@ -6,6 +6,11 @@ spring:
     import: optional:file:.env[.properties]
   application:
     name: hpms-backend
+  # Two threads, so that a long auto-lock run does not hold up the keep-alive lines of the event streams.
+  task:
+    scheduling:
+      pool:
+        size: 2
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/hpms}
     username: ${DB_USERNAME:postgres}
@@ -80,6 +85,11 @@ app.paraclinical.upload:
   dicom-max: ${PARACLINICAL_DICOM_MAX:100MB}
   order-max: ${PARACLINICAL_ORDER_MAX:250MB}
   part-size: ${PARACLINICAL_PART_SIZE:10MB}
+
+# How often visits left open for more than 24 hours are locked. The 24 hours are a policy, not a setting.
+app.encounter.auto-lock:
+  initial-delay: ${ENCOUNTER_AUTO_LOCK_INITIAL_DELAY:PT1M}
+  interval: ${ENCOUNTER_AUTO_LOCK_INTERVAL:PT15M}
 
 # -------------------------------------------------------------------
 # CORS (Cross-Origin Resource Sharing) Configuration

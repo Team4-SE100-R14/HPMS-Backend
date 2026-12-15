@@ -2,6 +2,8 @@ package com.hpms.constant;
 
 import com.hpms.enums.PrescriptionStatus;
 
+import java.time.Duration;
+
 /**
  * Policy values for the clinical encounter: sign-off and lock (UC-EXAM-03) and post-lock addenda (UC-EXAM-04).
  */
@@ -27,6 +29,11 @@ public final class ClinicalConstants {
 
     /** {@code closure_note} the 24-hour auto-lock job writes; the database allows a jump to COMPLETED only with it. */
     public static final String AUTO_LOCK_NOTE = "AUTO_LOCKED_24H_INACTIVITY";
+
+    /** How long after the reception an unfinished visit is locked. Fixed by policy, so it is not a setting. */
+    public static final Duration AUTO_LOCK_AFTER = Duration.ofHours(24);
+    /** How many overdue visits the auto-lock job reads at a time. */
+    public static final int AUTO_LOCK_BATCH_SIZE = 100;
 
     /** Length of the clinical symptoms a doctor records (REQ-EXAM-03), once the edges are trimmed. */
     public static final int SYMPTOMS_MIN = 5;
