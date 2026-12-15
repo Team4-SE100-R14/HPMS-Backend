@@ -12,7 +12,7 @@ src/main/resources/db/seed/
 ├── 01_seed_departments.sql     # Baseline hospital departments (5 representative departments from SRS)
 ├── 02_seed_role_accounts.sql   # Pre-configured user accounts & domain profiles for each role
 ├── 03_seed_paraclinical_services.sql # Paraclinical service catalog (3 laboratory, 3 imaging)
-├── 04_seed_icd10_diagnoses.sql # ICD-10 diagnostic catalog (500 three-character categories)
+├── 04_seed_icd10_diagnoses.sql # ICD-10 diagnostic catalog (664 three-character categories)
 ├── 05_seed_inpatient_demo.sql # Three inpatient admissions of the demo patient (2 discharged, 1 in treatment)
 ├── 06_seed_inpatient_fixtures.sql # Two admitted patients in beds of the inpatient ward (vital sign monitoring dev data)
 ├── 07_seed_medications.sql    # Standardized hospital formulary (50 essential medications with clean INN)
