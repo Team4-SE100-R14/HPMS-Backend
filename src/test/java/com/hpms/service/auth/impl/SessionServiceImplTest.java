@@ -296,6 +296,36 @@ class SessionServiceImplTest {
     }
 
     @Test
+    @DisplayName("Logout by refresh token should end a locked session whose access token has expired")
+    void logoutByRefreshTokenEndsLockedSession() {
+        Session current = session("ses_1", "ses_1");
+        current.setWorkstationLockedAt(clock.instant().minusSeconds(3600));
+        stored(current);
+        when(sessionRepository.findById("ses_1")).thenReturn(Optional.of(current));
+        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(current));
+
+        service.logoutByRefreshToken(RAW_TOKEN, false);
+
+        assertThat(current.getRevokeAt()).isEqualTo(clock.instant());
+        assertThat(current.isWorkstationLocked()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Logout by refresh token should reject a missing token and end the family of a reused one")
+    void logoutByRefreshTokenRejectsUnusableTokens() {
+        assertInvalid(() -> service.logoutByRefreshToken(null, false), "AUTH_011");
+
+        Session rotated = session("ses_1", "ses_1");
+        rotated.setRotatedAt(clock.instant().minusSeconds(60));
+        Session current = session("ses_2", "ses_1");
+        stored(rotated);
+        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(rotated, current));
+
+        assertInvalid(() -> service.logoutByRefreshToken(RAW_TOKEN, false), "AUTH_011");
+        assertThat(current.getRevokeAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
     @DisplayName("Logout should clear the workstation lock of the ended session")
     void logoutClearsWorkstationLock() {
         Session current = session("ses_1", "ses_1");

@@ -30,6 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +49,7 @@ import static org.mockito.Mockito.when;
 class WorkstationLockServiceImplTest {
 
     private static final String RAW_COOKIE = "refresh-cookie-value";
+    private static final List<String> FAMILY_SESSION_IDS = List.of("ses_1", "ses_older");
 
     @Mock private SessionRepository sessionRepository;
     @Mock private SessionService sessionService;
@@ -85,6 +87,9 @@ class WorkstationLockServiceImplTest {
                 .thenReturn(Optional.of(activeSession));
         when(sessionRepository.findByRefreshTokenReadOnly(SecretTokenUtil.sha256Hex(RAW_COOKIE)))
                 .thenReturn(Optional.of(activeSession));
+        when(sessionRepository.findRecentSessionIdsOfFamily("ses_1", clock.instant()
+                .minus(AuthConstants.ACCESS_TOKEN_TTL).minus(AuthConstants.ACCESS_TOKEN_CLOCK_SKEW)))
+                .thenReturn(FAMILY_SESSION_IDS);
         when(tokenIssuer.issue(doctor, "ses_1")).thenReturn(rotatedTokens);
     }
 
@@ -103,8 +108,8 @@ class WorkstationLockServiceImplTest {
         assertThat(activeSession.getWorkstationLockedAt()).isEqualTo(clock.instant());
         assertThat(activeSession.getUnlockFailedAttempts()).isZero();
         verify(sessionRepository).save(activeSession);
-        verify(lockGuard).rememberAfterCommit("ses_1", true);
-        verify(events).publishEvent(new WorkstationLockedEvent("ses_1"));
+        verify(lockGuard).rememberAfterCommit(FAMILY_SESSION_IDS, true);
+        verify(events).publishEvent(new WorkstationLockedEvent(FAMILY_SESSION_IDS));
         verify(audit).record("usr_doc", AuditConstants.ACTION_LOCK,
                 AuditConstants.ENTITY_WORKSTATION_LOCK, AuditConstants.OUTCOME_SUCCESS);
 
@@ -158,7 +163,7 @@ class WorkstationLockServiceImplTest {
         assertThat(activeSession.getUnlockFailedAttempts()).isZero();
         assertThat(activeSession.getRotatedAt()).isEqualTo(clock.instant());
         verify(sessionRepository).save(activeSession);
-        verify(lockGuard).rememberAfterCommit("ses_1", false);
+        verify(lockGuard).rememberAfterCommit(FAMILY_SESSION_IDS, false);
         verify(audit).record("usr_doc", AuditConstants.ACTION_UPDATE,
                 AuditConstants.ENTITY_WORKSTATION_UNLOCK, AuditConstants.OUTCOME_SUCCESS);
     }

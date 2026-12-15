@@ -10,11 +10,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.Collection;
 import java.util.Optional;
 
 /**
  * Answers whether the workstation of a session is locked. Redis is asked first; on a miss or a Redis outage the
- * session row is read, so a locked workstation never counts as unlocked because the cache is down.
+ * session table is read, so a locked workstation never counts as unlocked because the cache is down.
  */
 @Component
 public class WorkstationLockGuard {
@@ -38,7 +39,7 @@ public class WorkstationLockGuard {
         }
         boolean locked;
         try {
-            locked = sessionRepository.findWorkstationLockedAtById(sessionId).isPresent();
+            locked = sessionRepository.existsLockedWorkstationInFamilyOf(sessionId);
         } catch (DataAccessException e) {
             log.error("Workstation lock state of a session could not be read: {}", e.toString());
             throw new AppException(AuthErrorCode.WORKSTATION_LOCK_UNAVAILABLE, e);
@@ -47,16 +48,16 @@ public class WorkstationLockGuard {
         return locked;
     }
 
-    /** Updates the cache once the current transaction has committed the new state. */
-    public void rememberAfterCommit(String sessionId, boolean locked) {
+    /** Updates the cache of every given session once the current transaction has committed the new state. */
+    public void rememberAfterCommit(Collection<String> sessionIds, boolean locked) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            cache.put(sessionId, locked);
+            sessionIds.forEach(sessionId -> cache.put(sessionId, locked));
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                cache.put(sessionId, locked);
+                sessionIds.forEach(sessionId -> cache.put(sessionId, locked));
             }
         });
     }

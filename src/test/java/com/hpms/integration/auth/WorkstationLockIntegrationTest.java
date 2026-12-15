@@ -4,6 +4,7 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.AuthConstants;
 import com.hpms.constant.RedisKeys;
 import com.hpms.entity.analytics.SystemAuditLog;
+import com.hpms.entity.auth.Session;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.repository.analytics.SystemAuditLogRepository;
@@ -206,6 +207,80 @@ class WorkstationLockIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(sessionRepository.findById(session.sessionId())).hasValueSatisfying(stored ->
                 assertThat(stored.getRevokeAt()).isNotNull());
+    }
+
+    /** Verifies an access token issued before a refresh is blocked by the lock and works again after the unlock. */
+    @Test
+    @DisplayName("Should block an older access token of the same login while locked, with and without the Redis copy")
+    void shouldBlockTokenIssuedBeforeRefresh() throws Exception {
+        UserAccount doctor = createEnrolledUser("doc_older_token", "DOCTOR");
+        AuthenticatedSession original = signIn(doctor, "/api/v1/auth/staff/login");
+        MvcResult refreshed = mockMvc.perform(post("/api/v1/auth/refresh").cookie(original.refreshCookie()))
+                .andExpect(status().isOk())
+                .andReturn();
+        String currentToken = JsonPath.read(refreshed.getResponse().getContentAsString(), "$.data.accessToken");
+        Cookie currentCookie = refreshed.getResponse().getCookie(AuthConstants.REFRESH_COOKIE_NAME);
+        expectProfileStatus(original.accessToken(), 200);
+
+        mockMvc.perform(post(WORKSTATION_BASE + "/lock").header("Authorization", "Bearer " + currentToken))
+                .andExpect(status().isOk());
+
+        expectProfileStatus(original.accessToken(), 423);
+        redis.delete(RedisKeys.WORKSTATION_LOCK + original.sessionId());
+        expectProfileStatus(original.accessToken(), 423);
+
+        mockMvc.perform(post(WORKSTATION_BASE + "/unlock")
+                        .cookie(currentCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isOk());
+        expectProfileStatus(original.accessToken(), 200);
+    }
+
+    /** Verifies the lock of one login does not reach another device of the same user. */
+    @Test
+    @DisplayName("Should not lock another login of the same user")
+    void shouldNotLockAnotherLogin() throws Exception {
+        UserAccount doctor = createEnrolledUser("doc_two_devices", "DOCTOR");
+        AuthenticatedSession desktop = signIn(doctor, "/api/v1/auth/staff/login");
+        assertThat(sessionRepository.existsLockedWorkstationInFamilyOf(desktop.sessionId())).isFalse();
+
+        mockMvc.perform(post(WORKSTATION_BASE + "/lock").header("Authorization", "Bearer " + desktop.accessToken()))
+                .andExpect(status().isOk());
+        Session laptop = sessionRepository.save(Session.builder()
+                .id("ses_laptop").familyId("ses_laptop").user(doctor).refreshToken("laptop-hash")
+                .expiredAt(Instant.now().plusSeconds(3600)).build());
+
+        assertThat(sessionRepository.existsLockedWorkstationInFamilyOf(desktop.sessionId())).isTrue();
+        assertThat(sessionRepository.existsLockedWorkstationInFamilyOf(laptop.getId())).isFalse();
+    }
+
+    /** Verifies a locked workstation can be logged out with the cookie alone, once its access token has expired. */
+    @Test
+    @DisplayName("Should log a locked workstation out with only the refresh cookie")
+    void shouldLogOutLockedWorkstationWithCookieOnly() throws Exception {
+        UserAccount nurse = createEnrolledUser("nurse_cookie_logout", "NURSE");
+        AuthenticatedSession session = signIn(nurse, "/api/v1/auth/staff/login");
+        mockMvc.perform(post(WORKSTATION_BASE + "/lock").header("Authorization", "Bearer " + session.accessToken()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(session.refreshCookie()))
+                .andExpect(status().isOk())
+                .andExpect(cookie().maxAge(AuthConstants.REFRESH_COOKIE_NAME, 0));
+
+        assertThat(sessionRepository.findById(session.sessionId())).hasValueSatisfying(stored -> {
+            assertThat(stored.getRevokeAt()).isNotNull();
+            assertThat(stored.isWorkstationLocked()).isFalse();
+        });
+        expectProfileStatus(session.accessToken(), 401);
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(session.refreshCookie()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    /** Reads the caller's profile with the token and checks the HTTP status. */
+    private void expectProfileStatus(String accessToken, int expectedStatus) throws Exception {
+        mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().is(expectedStatus));
     }
 
     /** Verifies patient accounts are denied access to workstation locking with HTTP 403. */

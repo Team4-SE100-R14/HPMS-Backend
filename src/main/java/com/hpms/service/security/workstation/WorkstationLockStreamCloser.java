@@ -22,10 +22,12 @@ public class WorkstationLockStreamCloser {
         this.queueStreams = queueStreams;
     }
 
-    /** Ends the alert and reception-queue streams of the locked session. */
+    /** Ends the alert and reception-queue streams of every session of the locked workstation. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void closeStreamsOfLockedSession(WorkstationLockedEvent event) {
-        alertStreams.closeSession(event.sessionId());
-        queueStreams.closeSessionStreams(event.sessionId());
+    public void closeStreamsOfLockedWorkstation(WorkstationLockedEvent event) {
+        event.sessionIds().forEach(sessionId -> {
+            alertStreams.closeSession(sessionId);
+            queueStreams.closeSessionStreams(sessionId);
+        });
     }
 }

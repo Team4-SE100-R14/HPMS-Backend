@@ -27,6 +27,15 @@ public interface SessionService {
     void logout(String userId, String sessionId, boolean allDevices);
 
     /**
+     * Ends the session that owns the refresh token, for a caller whose access token has already expired. A locked
+     * workstation may be logged out this way; an invalid, expired or reused token is rejected as in a refresh.
+     *
+     * @param refreshToken the raw token from the {@code refresh_token} cookie; may be {@code null}
+     * @param allDevices   {@code true} to end every active session of the user, not only this one
+     */
+    void logoutByRefreshToken(String refreshToken, boolean allDevices);
+
+    /**
      * Ends every active session of the user: refresh tokens are revoked and their access tokens stop
      * working immediately. Used when an administrator locks an account or resets a credential.
      */

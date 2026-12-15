@@ -15,6 +15,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,8 +59,8 @@ class WorkstationLockGuardTest {
     @DisplayName("Still reports a locked session when Redis is down, by reading the session row")
     void shouldReadDatabaseWhenCacheUnavailable() {
         when(cache.find(SESSION_ID)).thenReturn(Optional.empty());
-        when(sessionRepository.findWorkstationLockedAtById(SESSION_ID))
-                .thenReturn(Optional.of(Instant.parse("2026-12-13T10:00:00Z")));
+        when(sessionRepository.existsLockedWorkstationInFamilyOf(SESSION_ID))
+                .thenReturn(true);
 
         assertThat(guard.isLocked(SESSION_ID)).isTrue();
         verify(cache).putIfAbsent(SESSION_ID, true);
@@ -70,7 +71,7 @@ class WorkstationLockGuardTest {
     @DisplayName("Reports an unlocked session from the database and caches it")
     void shouldReportUnlockedFromDatabase() {
         when(cache.find(SESSION_ID)).thenReturn(Optional.empty());
-        when(sessionRepository.findWorkstationLockedAtById(SESSION_ID)).thenReturn(Optional.empty());
+        when(sessionRepository.existsLockedWorkstationInFamilyOf(SESSION_ID)).thenReturn(false);
 
         assertThat(guard.isLocked(SESSION_ID)).isFalse();
         verify(cache).putIfAbsent(SESSION_ID, false);
@@ -83,9 +84,9 @@ class WorkstationLockGuardTest {
         WorkstationLockCache sharedCache = new InMemoryWorkstationLockCache(
                 Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC));
         WorkstationLockGuard racingGuard = new WorkstationLockGuard(sharedCache, sessionRepository);
-        when(sessionRepository.findWorkstationLockedAtById(SESSION_ID)).thenAnswer(call -> {
-            racingGuard.rememberAfterCommit(SESSION_ID, true);
-            return Optional.empty();
+        when(sessionRepository.existsLockedWorkstationInFamilyOf(SESSION_ID)).thenAnswer(call -> {
+            racingGuard.rememberAfterCommit(List.of(SESSION_ID), true);
+            return false;
         });
 
         racingGuard.isLocked(SESSION_ID);
@@ -98,7 +99,7 @@ class WorkstationLockGuardTest {
     @DisplayName("Throws AUTH_019 instead of answering unlocked when the database is also unreachable")
     void shouldFailClosedWhenDatabaseUnavailable() {
         when(cache.find(SESSION_ID)).thenReturn(Optional.empty());
-        when(sessionRepository.findWorkstationLockedAtById(SESSION_ID))
+        when(sessionRepository.existsLockedWorkstationInFamilyOf(SESSION_ID))
                 .thenThrow(new DataAccessResourceFailureException("db down"));
 
         assertThatThrownBy(() -> guard.isLocked(SESSION_ID))
@@ -111,8 +112,9 @@ class WorkstationLockGuardTest {
     @Test
     @DisplayName("Writes the cache immediately outside a transaction")
     void shouldRememberImmediatelyWithoutTransaction() {
-        guard.rememberAfterCommit(SESSION_ID, true);
+        guard.rememberAfterCommit(List.of(SESSION_ID, "ses_older"), true);
 
         verify(cache).put(SESSION_ID, true);
+        verify(cache).put("ses_older", true);
     }
 }

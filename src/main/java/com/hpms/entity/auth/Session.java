@@ -61,4 +61,9 @@ public class Session {
     public boolean isWorkstationLocked() {
         return workstationLockedAt != null;
     }
+
+    /** Returns the token family of this session; a session without one is its own family. */
+    public String familyIdOrOwnId() {
+        return familyId != null ? familyId : id;
+    }
 }

@@ -33,6 +33,8 @@ public final class AuthConstants {
 
     // Token lifetimes
     public static final Duration ACCESS_TOKEN_TTL = Duration.ofMinutes(15);
+    /** How long past its expiry an access token may still be accepted (the default of Spring's token check). */
+    public static final Duration ACCESS_TOKEN_CLOCK_SKEW = Duration.ofMinutes(1);
     public static final Duration REFRESH_TOKEN_TTL = Duration.ofDays(7);
 
     // Stream tickets: let a browser EventSource, which cannot send a Bearer header, open an SSE stream

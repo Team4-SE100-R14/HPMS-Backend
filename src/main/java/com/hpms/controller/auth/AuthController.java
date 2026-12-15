@@ -107,13 +107,20 @@ public class AuthController {
 
     /**
      * Ends the caller's session, or every session of the user with {@code {"allDevices": true}}.
-     * Needs a full access token, so a revoked or expired token gets 401 instead of a second logout.
+     * The caller is known by the access token, or by the refresh cookie when no token is sent, so a workstation
+     * locked for longer than the token lives can still be logged out. A revoked or expired one gets 401.
      */
     @PostMapping("/logout")
     public ResponseEntity<BaseResponse<Void>> logout(
-            @AuthenticationPrincipal Jwt jwt, @RequestBody(required = false) LogoutRequest request) {
+            @AuthenticationPrincipal Jwt jwt,
+            @CookieValue(name = AuthConstants.REFRESH_COOKIE_NAME, required = false) String refreshToken,
+            @RequestBody(required = false) LogoutRequest request) {
         boolean allDevices = request != null && request.endAllDevices();
-        sessionService.logout(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), allDevices);
+        if (jwt != null) {
+            sessionService.logout(jwt.getSubject(), jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), allDevices);
+        } else {
+            sessionService.logoutByRefreshToken(refreshToken, allDevices);
+        }
 
         ResponseCookie expiredCookie = AuthCookies.expiredRefreshCookie(authProperties);
         return AuthCookies.noStore()

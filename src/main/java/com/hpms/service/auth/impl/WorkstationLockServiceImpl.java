@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -79,8 +80,9 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
             session.setUnlockFailedAttempts(0);
             sessionRepository.save(session);
         }
-        lockGuard.rememberAfterCommit(session.getId(), true);
-        events.publishEvent(new WorkstationLockedEvent(session.getId()));
+        List<String> sessionIds = findSessionIdsWithLiveTokens(session);
+        lockGuard.rememberAfterCommit(sessionIds, true);
+        events.publishEvent(new WorkstationLockedEvent(sessionIds));
         audit.record(user.getUserId(), AuditConstants.ACTION_LOCK,
                 AuditConstants.ENTITY_WORKSTATION_LOCK, AuditConstants.OUTCOME_SUCCESS);
         log.info("Workstation locked for user ID: {}, session ID: {}", user.getUserId(), session.getId());
@@ -115,12 +117,22 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
         session.setUnlockFailedAttempts(0);
         session.setRotatedAt(now);
         sessionRepository.save(session);
-        lockGuard.rememberAfterCommit(session.getId(), false);
+        lockGuard.rememberAfterCommit(findSessionIdsWithLiveTokens(session), false);
         audit.record(user.getUserId(), AuditConstants.ACTION_UPDATE,
                 AuditConstants.ENTITY_WORKSTATION_UNLOCK, AuditConstants.OUTCOME_SUCCESS);
         log.info("Workstation unlocked for user ID: {}, session ID: {}", user.getUserId(), session.getId());
-        String familyId = session.getFamilyId() != null ? session.getFamilyId() : session.getId();
-        return tokenIssuer.issue(user, familyId);
+        return tokenIssuer.issue(user, session.familyIdOrOwnId());
+    }
+
+    /**
+     * Finds the sessions of the same login whose access tokens may still be accepted: the current one and those
+     * rotated less than a token lifetime ago, plus the clock skew the token check allows.
+     */
+    private List<String> findSessionIdsWithLiveTokens(Session session) {
+        Instant rotatedAfter = clock.instant()
+                .minus(AuthConstants.ACCESS_TOKEN_TTL)
+                .minus(AuthConstants.ACCESS_TOKEN_CLOCK_SKEW);
+        return sessionRepository.findRecentSessionIdsOfFamily(session.familyIdOrOwnId(), rotatedAfter);
     }
 
     /** Counts a wrong password and ends the session once the limit is reached. */
