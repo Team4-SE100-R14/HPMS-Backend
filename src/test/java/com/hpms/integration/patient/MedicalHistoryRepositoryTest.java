@@ -122,8 +122,7 @@ class MedicalHistoryRepositoryTest {
 
         assertThat(rows).extracting(MedicalHistoryRow::icd10Code).containsExactly("E11", "J18", null, "E11");
         assertThat(rows).extracting(MedicalHistoryRow::chronicDisease).containsExactly(true, false, false, true);
-        assertThat(rows).extracting(MedicalHistoryRow::isOngoingChronicDisease)
-                .containsExactly(true, false, false, false);
+        assertThat(rows).extracting(MedicalHistoryRow::historyId).containsExactly("TS-1", "TS-2", "TS-3", "TS-4");
     }
 
     @Test
@@ -136,6 +135,17 @@ class MedicalHistoryRepositoryTest {
         assertThatThrownBy(() -> codedCondition("TS-2", "HSSK-26-0001", "E11", LocalDate.of(2025, 5, 2), "ONGOING"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("uq_medical_history_ongoing_icd10");
+    }
+
+    @Test
+    @DisplayName("A condition is found only through the health record it belongs to")
+    void conditionOfAnotherRecord() {
+        patientWithRecord("BN-26-0001", "HSSK-26-0001");
+        patientWithRecord("BN-26-0002", "HSSK-26-0002");
+        condition("TS-1", "HSSK-26-0001", "Đau lưng", LocalDate.of(2022, 5, 2), null, "ONGOING");
+
+        assertThat(histories.findByHistoryIdAndHealthRecord_RecordId("TS-1", "HSSK-26-0001")).isPresent();
+        assertThat(histories.findByHistoryIdAndHealthRecord_RecordId("TS-1", "HSSK-26-0002")).isEmpty();
     }
 
     @Test

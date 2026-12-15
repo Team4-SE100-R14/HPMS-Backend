@@ -53,6 +53,16 @@ public class DrugAllergyHistory {
     @Column(name = "encounter_id", length = 50)
     private String encounterId;
 
+    /** Doctor who stopped the allergy from applying; empty while it applies. */
+    @Column(name = "deactivated_by_staff_id", length = 50)
+    private String deactivatedByStaffId;
+
+    @Column(name = "deactivated_at")
+    private Instant deactivatedAt;
+
+    @Column(name = "deactivation_reason", length = 500)
+    private String deactivationReason;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

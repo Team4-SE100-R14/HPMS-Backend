@@ -42,6 +42,7 @@ import java.util.concurrent.Future;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -265,7 +266,7 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("An allergy recorded during the visit makes the earlier safety check stale, and the next one blocks the draft")
+    @DisplayName("An allergy recorded during the visit blocks the draft, and stopping it lets the draft through again")
     void allergyRecordedDuringTheVisitBlocksTheDraft() throws Exception {
         Doctor doctor = doctor();
         String encounterId = newEncounter(newPatient(), doctor);
@@ -276,7 +277,7 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.systemDecision").value("ALLOW"));
 
-        mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/health-record/allergies")
+        ResultActions recorded = mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/health-record/allergies")
                         .header("Authorization", "Bearer " + doctor.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"activeIngredient\": \"paracetamol\", \"severity\": \"SEVERE\"}"))
@@ -293,11 +294,26 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post(safetyCheckUrl).header("Authorization", "Bearer " + doctor.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.systemDecision").value("BLOCK"));
+
+        String allergyId = dataOf(recorded).path("allergyId").asString();
+        mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/health-record/allergies/" + allergyId
+                        + "/deactivate")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"Nhập nhầm hoạt chất\"}"))
+                .andExpect(status().isOk());
+        assertThat(count("SELECT count(*) FROM drug_allergy_history WHERE allergy_id = ? AND NOT is_active "
+                + "AND deactivated_at IS NOT NULL AND deactivation_reason IS NOT NULL", allergyId)).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/encounters/" + encounterId + "/health-record")
+                        .header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(jsonPath("$.data.allergies.length()").value(0));
+        mockMvc.perform(post(safetyCheckUrl).header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.systemDecision").value("ALLOW"));
     }
 
     @Test
-    @DisplayName("A chronic disease recorded during the visit is read back from the health record, once")
-    void chronicDiseaseRecordedDuringTheVisit() throws Exception {
+    @DisplayName("A condition recorded during the visit is read back once, and its status can be changed")
+    void conditionRecordedAndChangedDuringTheVisit() throws Exception {
         Doctor doctor = doctor();
         String encounterId = newEncounter(newPatient(), doctor);
         jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi, is_chronic_disease) "
@@ -305,11 +321,12 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
         String body = "{\"icd10Code\": \"E11\", \"diagnosisDate\": \"2024-05-02\", \"status\": \"ONGOING\"}";
         String healthRecordUrl = "/api/v1/encounters/" + encounterId + "/health-record";
 
-        mockMvc.perform(post(healthRecordUrl + "/medical-histories")
+        ResultActions recorded = mockMvc.perform(post(healthRecordUrl + "/medical-histories")
                         .header("Authorization", "Bearer " + doctor.token())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.chronicDisease").value(true));
+        String historyId = dataOf(recorded).path("historyId").asString();
         mockMvc.perform(post(healthRecordUrl + "/medical-histories")
                         .header("Authorization", "Bearer " + doctor.token())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -318,10 +335,17 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
 
         mockMvc.perform(get(healthRecordUrl).header("Authorization", "Bearer " + doctor.token()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.chronicConditions.length()").value(1))
-                .andExpect(jsonPath("$.data.chronicConditions[0].icd10Code").value("E11"))
-                .andExpect(jsonPath("$.data.chronicConditions[0].firstDiagnosedDate").value("2024-05-02"))
-                .andExpect(jsonPath("$.data.medicalHistory.length()").value(0));
+                .andExpect(jsonPath("$.data.medicalHistory.length()").value(1))
+                .andExpect(jsonPath("$.data.medicalHistory[0].icd10Code").value("E11"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].diagnosisDate").value("2024-05-02"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].chronicDisease").value(true));
+
+        mockMvc.perform(patch(healthRecordUrl + "/medical-histories/" + historyId)
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\": \"TREATED\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(healthRecordUrl).header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(jsonPath("$.data.medicalHistory[0].status").value("TREATED"));
     }
 
     @Test

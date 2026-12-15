@@ -74,10 +74,9 @@ public class PatientPortalServiceImpl implements PatientPortalService {
         List<PatientProfileResponse.Allergy> allergies = allergyRepository
                 .findActiveByPatientId(patient.getPatientId()).stream().map(PatientPortalServiceImpl::toAllergy)
                 .toList();
-        List<PatientProfileResponse.ChronicCondition> chronicConditions = healthRecordId == null ? List.of()
+        List<PatientProfileResponse.MedicalHistoryItem> medicalHistory = healthRecordId == null ? List.of()
                 : historyRepository.findRowsByRecordId(healthRecordId).stream()
-                        .filter(MedicalHistoryRow::isOngoingChronicDisease)
-                        .map(PatientPortalServiceImpl::toChronicCondition).toList();
+                        .map(PatientPortalServiceImpl::toMedicalHistoryItem).toList();
 
         PatientProfileResponse profile = new PatientProfileResponse(patient.getPatientId(), healthRecordId,
                 patient.getFullName(), patient.getDateOfBirth(), patient.getGender(), patient.getAddress(),
@@ -86,13 +85,13 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                 new PatientProfileResponse.EmergencyContact(patient.getEmergencyContactName(),
                         protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone())),
                 decryptStoredValue(patient.getHealthInsuranceNumber(), patient.getPatientId()),
-                patient.getRegistrationDate(), allergies, chronicConditions);
+                patient.getRegistrationDate(), allergies, medicalHistory);
 
         audit.record(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, patient.getPatientId(),
                 AuditJson.object()
                         .put("card", CARD_PROFILE)
                         .put("allergyCount", String.valueOf(allergies.size()))
-                        .put("chronicConditionCount", String.valueOf(chronicConditions.size()))
+                        .put("medicalHistoryCount", String.valueOf(medicalHistory.size()))
                         .build());
         return profile;
     }
@@ -149,9 +148,9 @@ public class PatientPortalServiceImpl implements PatientPortalService {
         }
     }
 
-    private static PatientProfileResponse.ChronicCondition toChronicCondition(MedicalHistoryRow row) {
-        return new PatientProfileResponse.ChronicCondition(row.icd10Code(), row.conditionName(),
-                row.diagnosisDate(), row.diagnosisDate());
+    private static PatientProfileResponse.MedicalHistoryItem toMedicalHistoryItem(MedicalHistoryRow row) {
+        return new PatientProfileResponse.MedicalHistoryItem(row.icd10Code(), row.conditionName(),
+                row.diagnosisDate(), row.status(), row.chronicDisease());
     }
 
     private static PatientProfileResponse.Allergy toAllergy(DrugAllergyRow row) {

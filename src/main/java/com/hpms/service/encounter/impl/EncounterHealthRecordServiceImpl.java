@@ -5,11 +5,14 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.InpatientConstants;
 import com.hpms.constant.PatientConstants;
 import com.hpms.constant.PiiConstants;
+import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
 import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
+import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
+import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.MedicalHistoryEntryResponse;
 import com.hpms.dto.response.encounter.RecordedAllergyResponse;
-import com.hpms.dto.response.encounter.RecordedMedicalHistoryResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.patient.DrugAllergyHistory;
@@ -55,16 +58,17 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * Lets the doctor who is examining a visit read the health record of its patient and add to it. The visit decides
+ * Lets the doctor who is examining a visit read the health record of its patient and keep it up to date. The visit decides
  * which patient it is, so a doctor cannot reach the record of any other patient, and only the doctor of a visit that
  * is in progress (or waiting for results) and not locked is let in.
  *
  * <p>The allergies and the conditions come only from what doctors entered in the two tables of the record; diagnoses
  * of visits are not added to them.
  *
- * <p>Each read or entry and its audit entry are one transaction, so nothing happens that was not recorded. A refusal is
+ * <p>Each read or change and its audit entry are one transaction, so nothing happens that was not recorded. A refusal is
  * recorded after that transaction has ended, so that it is kept.
  */
 @Service
@@ -146,7 +150,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
     }
 
     @Override
-    public RecordedMedicalHistoryResponse recordMedicalHistory(Caller caller, String encounterId,
+    public MedicalHistoryEntryResponse recordMedicalHistory(Caller caller, String encounterId,
                                                                RecordMedicalHistoryRequest request) {
         try {
             String staffId = staffIdOf(caller);
@@ -162,6 +166,119 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                     refusal);
             throw refusal;
         }
+    }
+
+    @Override
+    public DeactivatedAllergyResponse deactivateAllergy(Caller caller, String encounterId, String allergyId,
+                                                        DeactivateAllergyRequest request) {
+        try {
+            String staffId = staffIdOf(caller);
+            return transaction.execute(
+                    status -> deactivateAllergyInTransaction(caller, encounterId, staffId, allergyId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_DRUG_ALLERGY, encounterId,
+                    refusal);
+            throw refusal;
+        }
+    }
+
+    @Override
+    public MedicalHistoryEntryResponse updateMedicalHistory(Caller caller, String encounterId, String historyId,
+                                                            UpdateMedicalHistoryRequest request) {
+        try {
+            String staffId = staffIdOf(caller);
+            return transaction.execute(
+                    status -> updateMedicalHistoryInTransaction(caller, encounterId, staffId, historyId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_MEDICAL_HISTORY, encounterId,
+                    refusal);
+            throw refusal;
+        }
+    }
+
+    /** Keeps the entry but stops it from applying, and makes the safety check of the visit's draft outdated. */
+    private DeactivatedAllergyResponse deactivateAllergyInTransaction(Caller caller, String encounterId,
+                                                                      String staffId, String allergyId,
+                                                                      DeactivateAllergyRequest request) {
+        ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
+        DrugAllergyHistory allergy = allergyRepository
+                .findByAllergyIdAndPatient_PatientIdAndIsActiveTrue(allergyId, encounter.getPatient().getPatientId())
+                .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_ENTRY_NOT_FOUND));
+        Instant now = clock.instant();
+        allergy.setIsActive(false);
+        allergy.setDeactivatedByStaffId(staffId);
+        allergy.setDeactivatedAt(now);
+        allergy.setDeactivationReason(TextUtil.blankToNull(request.reason()));
+        allergy.setUpdatedAt(now);
+        int draftsToRecheck = prescriptionRepository.markChanged(encounterId, PrescriptionStatus.DRAFT.name(), now);
+
+        // the reason is free text that may hold clinical data: it stays in the entry and out of the audit
+        audit.record(caller.userId(), AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_DRUG_ALLERGY, allergyId,
+                AuditJson.object()
+                        .put("encounterId", encounterId)
+                        .change("active", "true", "false")
+                        .put("severity", allergy.getSeverity())
+                        .put("draftPrescriptionsToRecheck", String.valueOf(draftsToRecheck))
+                        .build());
+        return DeactivatedAllergyResponse.from(allergy);
+    }
+
+    /** Saves what changed of the condition; sending what is already there changes and records nothing. */
+    private MedicalHistoryEntryResponse updateMedicalHistoryInTransaction(Caller caller, String encounterId,
+                                                                          String staffId, String historyId,
+                                                                          UpdateMedicalHistoryRequest request) {
+        if (request.status() == null && request.description() == null) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Cần gửi ít nhất một trường: tình trạng bệnh hoặc mô tả");
+        }
+        ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
+        HealthRecord record = requireOpenRecord(encounter.getPatient().getPatientId());
+        MedicalHistory history = historyRepository
+                .findByHistoryIdAndHealthRecord_RecordId(historyId, record.getRecordId())
+                .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_ENTRY_NOT_FOUND));
+
+        AuditJson changes = AuditJson.object().put("encounterId", encounterId);
+        boolean changed = false;
+        if (request.status() != null && !request.status().is(history.getStatus())) {
+            if (request.status() == MedicalHistoryStatus.ONGOING && isOngoingInAnotherEntry(record, history)) {
+                throw new AppException(EncounterErrorCode.MEDICAL_HISTORY_ALREADY_RECORDED);
+            }
+            changes.change("status", history.getStatus(), request.status().name());
+            history.setStatus(request.status().name());
+            changed = true;
+        }
+        String description = TextUtil.blankToNull(request.description());
+        if (request.description() != null && !Objects.equals(description, history.getDescription())) {
+            changes.changed("description");
+            history.setDescription(description);
+            changed = true;
+        }
+        if (changed) {
+            history.setUpdatedAt(clock.instant());
+            audit.record(caller.userId(), AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_MEDICAL_HISTORY,
+                    historyId, changes.build());
+        }
+        boolean chronicDisease = history.getIcd10Code() != null && icd10Repository.findById(history.getIcd10Code())
+                .map(diagnosis -> Boolean.TRUE.equals(diagnosis.getIsChronicDisease())).orElse(false);
+        return MedicalHistoryEntryResponse.from(history, chronicDisease);
+    }
+
+    /** Whether the same disease is already ongoing in another entry of the record. */
+    private boolean isOngoingInAnotherEntry(HealthRecord record, MedicalHistory history) {
+        return historyRepository.findRowsByRecordId(record.getRecordId()).stream()
+                .filter(existing -> !existing.historyId().equals(history.getHistoryId()))
+                .filter(existing -> MedicalHistoryStatus.ONGOING.is(existing.status()))
+                .anyMatch(existing -> isSameCondition(existing, history.getIcd10Code(), history.getConditionName()));
+    }
+
+    /** The health record of the patient, as long as it still takes entries and changes. */
+    private HealthRecord requireOpenRecord(String patientId) {
+        HealthRecord record = healthRecordRepository.findByPatient_PatientId(patientId)
+                .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING));
+        if (InpatientConstants.LOCKED_HEALTH_RECORD_STATUS.equals(record.getStatus())) {
+            throw new AppException(EncounterErrorCode.HEALTH_RECORD_LOCKED);
+        }
+        return record;
     }
 
     /** Saves the allergy and makes the safety check of the visit's draft prescription outdated. */
@@ -209,7 +326,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
     }
 
     /** Saves the condition, named after the ICD-10 catalog when a code was chosen. */
-    private RecordedMedicalHistoryResponse recordMedicalHistoryInTransaction(Caller caller, String encounterId,
+    private MedicalHistoryEntryResponse recordMedicalHistoryInTransaction(Caller caller, String encounterId,
                                                                              String staffId,
                                                                              RecordMedicalHistoryRequest request) {
         // drawn first: the generator clears the persistence context, which would detach what is loaded before it
@@ -227,11 +344,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
             throw new AppException(SystemErrorCode.INVALID_PARAMETER, "Cần chọn mã ICD-10 hoặc nhập tên bệnh");
         }
 
-        HealthRecord record = healthRecordRepository.findByPatient_PatientId(patient.getPatientId())
-                .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING));
-        if (InpatientConstants.LOCKED_HEALTH_RECORD_STATUS.equals(record.getStatus())) {
-            throw new AppException(EncounterErrorCode.HEALTH_RECORD_LOCKED);
-        }
+        HealthRecord record = requireOpenRecord(patient.getPatientId());
         boolean alreadyRecorded = historyRepository.findRowsByRecordId(record.getRecordId()).stream()
                 .filter(existing -> isSameCondition(existing, icd10Code, conditionName))
                 .anyMatch(existing -> existing.diagnosisDate().equals(request.diagnosisDate())
@@ -260,12 +373,12 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                         .put("status", history.getStatus())
                         .put("hasIcd10Code", String.valueOf(icd10Code != null))
                         .build());
-        return RecordedMedicalHistoryResponse.from(history,
+        return MedicalHistoryEntryResponse.from(history,
                 diagnosis != null && Boolean.TRUE.equals(diagnosis.getIsChronicDisease()));
     }
 
     /**
-     * Locks the visit, so that it cannot be signed off while an entry is being added to its patient's record, and
+     * Locks the visit, so that it cannot be signed off while its patient's record is being changed, and
      * lets in only the doctor who is examining it.
      */
     private ClinicalEncounter lockExaminedEncounter(String encounterId, String staffId) {
@@ -366,13 +479,8 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                 .sorted(Comparator.comparingInt((DrugAllergyRow row) -> AllergySeverity.rankOf(row.severity())))
                 .map(ExaminationHealthRecordResponse.Allergy::from)
                 .toList();
-        List<MedicalHistoryRow> conditions = historyRepository.findRowsByRecordId(record.getRecordId());
-        List<ExaminationHealthRecordResponse.ChronicCondition> chronicConditions = conditions.stream()
-                .filter(MedicalHistoryRow::isOngoingChronicDisease)
-                .map(ExaminationHealthRecordResponse.ChronicCondition::from)
-                .toList();
-        List<ExaminationHealthRecordResponse.MedicalHistoryItem> history = conditions.stream()
-                .filter(condition -> !condition.isOngoingChronicDisease())
+        List<ExaminationHealthRecordResponse.MedicalHistoryItem> history = historyRepository
+                .findRowsByRecordId(record.getRecordId()).stream()
                 .map(ExaminationHealthRecordResponse.MedicalHistoryItem::from)
                 .toList();
 
@@ -381,11 +489,10 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                 AuditJson.object()
                         .put("encounterId", encounterId)
                         .put("allergyCount", String.valueOf(allergies.size()))
-                        .put("chronicConditionCount", String.valueOf(chronicConditions.size()))
                         .put("medicalHistoryCount", String.valueOf(history.size()))
                         .build());
         return RecordReadResult.found(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
-                allergies, chronicConditions, history));
+                allergies, history));
     }
 
     /**

@@ -78,10 +78,10 @@ class PatientPortalServiceImplTest {
         when(healthRecordRepository.findByPatient_PatientId("BN-26-0001"))
                 .thenReturn(Optional.of(HealthRecord.builder().recordId("HSSK-26-0001").patient(patient).build()));
         when(allergyRepository.findActiveByPatientId("BN-26-0001")).thenReturn(List.of(
-                new DrugAllergyRow("Penicillin", "ANAPHYLAXIS", "Sốc phản vệ", LocalDate.of(2024, 3, 2)),
-                new DrugAllergyRow("Aspirin", "MILD", "Phát ban nhẹ", LocalDate.of(2025, 6, 11))));
+                new DrugAllergyRow("DU-1", "Penicillin", "ANAPHYLAXIS", "Sốc phản vệ", LocalDate.of(2024, 3, 2)),
+                new DrugAllergyRow("DU-1", "Aspirin", "MILD", "Phát ban nhẹ", LocalDate.of(2025, 6, 11))));
         when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of(
-                new MedicalHistoryRow("I10", "Bệnh tăng huyết áp vô căn (nguyên phát)", LocalDate.of(2025, 9, 28),
+                new MedicalHistoryRow("TS-1", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)", LocalDate.of(2025, 9, 28),
                         null, "ONGOING", true)));
         service = new PatientPortalServiceImpl(new PortalPatientResolver(patientRepository, audit),
                 healthRecordRepository, allergyRepository, historyRepository, protector, audit);
@@ -112,26 +112,20 @@ class PatientPortalServiceImplTest {
     }
 
     @Test
-    @DisplayName("The chronic diseases come from the health record, with the ICD-10 code, the name and the date")
-    void chronicConditions() {
+    @DisplayName("The whole medical history of the record is shown, with the status and the chronic flag")
+    void medicalHistory() {
+        when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of(
+                new MedicalHistoryRow("TS-1", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
+                        LocalDate.of(2025, 9, 28), "Ghi chú của bác sĩ", "ONGOING", true),
+                new MedicalHistoryRow("TS-2", null, "Mổ ruột thừa", LocalDate.of(2019, 7, 9), null, "PAST", false)));
+
         PatientProfileResponse profile = service.profile("usr_patient", null);
 
-        assertThat(profile.chronicConditions()).hasSize(1);
-        PatientProfileResponse.ChronicCondition condition = profile.chronicConditions().get(0);
-        assertThat(condition.icd10Code()).isEqualTo("I10");
-        assertThat(condition.diseaseName()).isEqualTo("Bệnh tăng huyết áp vô căn (nguyên phát)");
-        assertThat(condition.firstDiagnosedDate()).isEqualTo(LocalDate.of(2025, 9, 28));
-        assertThat(condition.lastDiagnosedDate()).isEqualTo(LocalDate.of(2025, 9, 28));
-    }
-
-    @Test
-    @DisplayName("A condition that is not chronic, or a chronic one that is over, is not listed as a chronic disease")
-    void onlyOngoingChronicDiseases() {
-        when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of(
-                new MedicalHistoryRow("J18", "Viêm phổi", LocalDate.of(2026, 1, 5), null, "ONGOING", false),
-                new MedicalHistoryRow("J45", "Hen phế quản", LocalDate.of(2010, 1, 5), null, "TREATED", true)));
-
-        assertThat(service.profile("usr_patient", null).chronicConditions()).isEmpty();
+        assertThat(profile.medicalHistory()).containsExactly(
+                new PatientProfileResponse.MedicalHistoryItem("I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
+                        LocalDate.of(2025, 9, 28), "ONGOING", true),
+                new PatientProfileResponse.MedicalHistoryItem(null, "Mổ ruột thừa", LocalDate.of(2019, 7, 9),
+                        "PAST", false));
     }
 
     @Test
@@ -162,7 +156,7 @@ class PatientPortalServiceImplTest {
         assertThat(profile.address()).isNull();
         assertThat(profile.healthRecordId()).isNull();
         assertThat(profile.allergies()).isEmpty();
-        assertThat(profile.chronicConditions()).isEmpty();
+        assertThat(profile.medicalHistory()).isEmpty();
     }
 
     @Test

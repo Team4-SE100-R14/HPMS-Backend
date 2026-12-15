@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * A patient's own profile as the portal shows it: who they are, how to reach them, their insurance, the drug
- * allergies and the ongoing chronic diseases on record. The citizen ID and the phone numbers are
+ * allergies and the past and ongoing conditions on record. The citizen ID and the phone numbers are
  * display-masked; revealing them is a separate call. The health insurance number is shown as it is, since the
  * patient is the owner of the data. A value that was never recorded is {@code null}; a list with nothing in it is
  * empty.
@@ -23,7 +23,7 @@ public record PatientProfileResponse(
         String healthInsuranceNumber,
         LocalDate registrationDate,
         List<Allergy> allergies,
-        List<ChronicCondition> chronicConditions
+        List<MedicalHistoryItem> medicalHistory
 ) {
 
     public record EmergencyContact(String name, String phoneMasked) {
@@ -33,10 +33,11 @@ public record PatientProfileResponse(
     }
 
     /**
-     * An ongoing condition of the health record whose ICD-10 code the catalog marks as chronic. The record keeps one
-     * diagnosis date, so the first and the last are the same.
+     * A past or ongoing condition of the health record; {@code status} is ONGOING, PAST or TREATED. The code is empty
+     * when the doctor chose none, and {@code chronicDisease} is what the ICD-10 catalog says of it. The doctor's
+     * notes on the condition are not part of it.
      */
-    public record ChronicCondition(String icd10Code, String diseaseName, LocalDate firstDiagnosedDate,
-                                   LocalDate lastDiagnosedDate) {
+    public record MedicalHistoryItem(String icd10Code, String conditionName, LocalDate diagnosisDate, String status,
+                                     boolean chronicDisease) {
     }
 }

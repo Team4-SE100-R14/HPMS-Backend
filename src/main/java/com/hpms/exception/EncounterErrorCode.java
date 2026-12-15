@@ -35,7 +35,9 @@ public enum EncounterErrorCode implements BaseErrorCode {
     MEDICAL_HISTORY_ALREADY_RECORDED("ENC_011",
             "Bệnh này đã có trong tiền sử của bệnh nhân.", HttpStatus.CONFLICT),
     HEALTH_RECORD_LOCKED("ENC_012",
-            "Hồ sơ sức khỏe của bệnh nhân đang bị khóa nên không thể ghi thêm tiền sử.", HttpStatus.CONFLICT);
+            "Hồ sơ sức khỏe của bệnh nhân đang bị khóa nên không thể ghi hoặc sửa tiền sử.", HttpStatus.CONFLICT),
+    HEALTH_RECORD_ENTRY_NOT_FOUND("ENC_013",
+            "Không tìm thấy mục này trong hồ sơ của bệnh nhân, hoặc mục đã ngưng áp dụng.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;

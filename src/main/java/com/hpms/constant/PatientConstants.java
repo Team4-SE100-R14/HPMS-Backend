@@ -30,6 +30,9 @@ public final class PatientConstants {
     public static final int HEALTH_RECORD_NAME_MAX_LENGTH = 255;
     public static final int HEALTH_RECORD_NOTE_MAX_LENGTH = 2000;
 
+    /** Longest reason for stopping a recorded allergy ({@code drug_allergy_history.deactivation_reason}). */
+    public static final int ALLERGY_DEACTIVATION_REASON_MAX_LENGTH = 500;
+
     /** A lookup returns at most this many patients; a longer list is not something a receptionist can verify. */
     public static final int MAX_SEARCH_RESULTS = 20;
 

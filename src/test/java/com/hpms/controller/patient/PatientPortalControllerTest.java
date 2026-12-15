@@ -60,8 +60,8 @@ class PatientPortalControllerTest {
             "DN4797912345678", LocalDate.of(2026, 11, 12),
             List.of(new PatientProfileResponse.Allergy("Penicillin", "ANAPHYLAXIS", "Sốc phản vệ",
                     LocalDate.of(2024, 3, 2))),
-            List.of(new PatientProfileResponse.ChronicCondition("I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
-                    LocalDate.of(2025, 9, 28), LocalDate.of(2026, 9, 28))));
+            List.of(new PatientProfileResponse.MedicalHistoryItem("I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
+                    LocalDate.of(2025, 9, 28), "ONGOING", true)));
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PatientPortalService portalService;
@@ -87,10 +87,12 @@ class PatientPortalControllerTest {
                 .andExpect(jsonPath("$.data.healthInsuranceNumber").value("DN4797912345678"))
                 .andExpect(jsonPath("$.data.allergies[0].activeIngredient").value("Penicillin"))
                 .andExpect(jsonPath("$.data.allergies[0].manifestation").value("Sốc phản vệ"))
-                .andExpect(jsonPath("$.data.chronicConditions[0].icd10Code").value("I10"))
-                .andExpect(jsonPath("$.data.chronicConditions[0].diseaseName")
+                .andExpect(jsonPath("$.data.medicalHistory[0].icd10Code").value("I10"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].conditionName")
                         .value("Bệnh tăng huyết áp vô căn (nguyên phát)"))
-                .andExpect(jsonPath("$.data.chronicConditions[0].firstDiagnosedDate").value("2025-09-28"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].diagnosisDate").value("2025-09-28"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].status").value("ONGOING"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].chronicDisease").value(true))
                 .andExpect(jsonPath("$.data.citizenId").doesNotExist());
 
         verify(portalService).profile(TestTokens.USER_ID, null);
