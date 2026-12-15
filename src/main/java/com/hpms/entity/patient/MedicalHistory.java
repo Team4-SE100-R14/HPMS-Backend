@@ -25,6 +25,10 @@ public class MedicalHistory {
     @JoinColumn(name = "record_id", nullable = false)
     private HealthRecord healthRecord;
 
+    /** Code of the ICD-10 catalog; empty for a condition that was entered without one. */
+    @Column(name = "icd10_code", length = 20)
+    private String icd10Code;
+
     @Column(name = "condition_name", nullable = false)
     private String conditionName;
 
@@ -36,6 +40,14 @@ public class MedicalHistory {
 
     @Column(name = "status", nullable = false, length = 30)
     private String status;
+
+    /** Doctor who recorded the entry; empty for entries written before this was kept. */
+    @Column(name = "recorded_by_staff_id", length = 50)
+    private String recordedByStaffId;
+
+    /** Visit the entry was recorded in. */
+    @Column(name = "encounter_id", length = 50)
+    private String encounterId;
 
     @Builder.Default
     @Column(name = "created_at", nullable = false)

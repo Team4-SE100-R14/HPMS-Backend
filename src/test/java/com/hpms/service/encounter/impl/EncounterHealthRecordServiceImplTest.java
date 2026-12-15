@@ -1,24 +1,37 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.dto.request.encounter.RecordAllergyRequest;
+import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.RecordedAllergyResponse;
+import com.hpms.dto.response.encounter.RecordedMedicalHistoryResponse;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.entity.patient.DrugAllergyHistory;
 import com.hpms.entity.patient.HealthRecord;
+import com.hpms.entity.patient.MedicalHistory;
 import com.hpms.entity.patient.Patient;
-import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.entity.prescription.Medication;
+import com.hpms.enums.AllergySeverity;
+import com.hpms.enums.MedicalHistoryStatus;
 import com.hpms.exception.AppException;
-import com.hpms.repository.consultation.ChronicConditionRow;
+import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.MedicalHistoryRepository;
 import com.hpms.repository.patient.MedicalHistoryRow;
 import com.hpms.repository.patient.PatientRepository;
+import com.hpms.repository.prescription.MedicationRepository;
+import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,6 +78,9 @@ class EncounterHealthRecordServiceImplTest {
     @Mock private DrugAllergyHistoryRepository allergyRepository;
     @Mock private MedicalHistoryRepository historyRepository;
     @Mock private PatientRepository patientRepository;
+    @Mock private Icd10DiagnosisRepository icd10Repository;
+    @Mock private MedicationRepository medicationRepository;
+    @Mock private PrescriptionRepository prescriptionRepository;
     @Mock private MedicalStaffRepository medicalStaffRepository;
     @Mock private AccountAuditRecorder audit;
     @Mock private CodeGenerator codeGenerator;
@@ -78,7 +94,8 @@ class EncounterHealthRecordServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        Patient patient = Patient.builder().patientId(PATIENT).fullName("Nguyễn Văn An").build();
+        Patient patient = Patient.builder().patientId(PATIENT).fullName("Nguyễn Văn An")
+                .dateOfBirth(LocalDate.of(1985, 8, 15)).build();
         MedicalStaff doctor = MedicalStaff.builder().staffId("NV-26-0002").fullName("Phan Huỳnh Hùng").build();
         encounter = ClinicalEncounter.builder().encounterId(ENCOUNTER).patient(patient).doctor(doctor)
                 .status("IN_PROGRESS").isLocked(false).build();
@@ -88,14 +105,23 @@ class EncounterHealthRecordServiceImplTest {
         when(encounterRepository.findById(ENCOUNTER)).thenReturn(Optional.of(encounter));
         when(healthRecordRepository.findByPatient_PatientId(PATIENT)).thenReturn(Optional.of(record));
         when(allergyRepository.findActiveByPatientId(PATIENT)).thenReturn(List.of());
-        when(encounterRepository.findChronicConditions(PATIENT, "COMPLETED")).thenReturn(List.of());
+        when(encounterRepository.findByIdForUpdate(ENCOUNTER)).thenReturn(Optional.of(encounter));
+        when(allergyRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(historyRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(codeGenerator.next("DU")).thenReturn("DU-26-0001");
+        when(codeGenerator.next("TS")).thenReturn("TS-26-0001");
+        when(medicationRepository.findByIsActiveTrue()).thenReturn(List.of(
+                Medication.builder().medicationId("TH-1").activeIngredient("Amoxicillin").build()));
+        when(icd10Repository.findById("E11")).thenReturn(Optional.of(Icd10Diagnosis.builder().icd10Code("E11")
+                .diseaseNameVi("Đái tháo đường type 2").isChronicDisease(true).isActive(true).build()));
         when(historyRepository.findRowsByRecordId(RECORD)).thenReturn(List.of());
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
 
         // the real policy: who may read is decided there, and this test checks that the service asks it
         accessPolicy = new EncounterAccessPolicy(medicalStaffRepository, encounterRepository);
         service = new EncounterHealthRecordServiceImpl(encounterRepository, healthRecordRepository, allergyRepository,
-                historyRepository, patientRepository, accessPolicy, audit, codeGenerator,
+                historyRepository, patientRepository, icd10Repository, medicationRepository, prescriptionRepository,
+                accessPolicy, audit, codeGenerator,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -106,7 +132,6 @@ class EncounterHealthRecordServiceImplTest {
 
     private void verifyNothingOfThePatientWasRead() {
         verify(allergyRepository, never()).findActiveByPatientId(anyString());
-        verify(encounterRepository, never()).findChronicConditions(anyString(), anyString());
         verify(historyRepository, never()).findRowsByRecordId(anyString());
         verify(audit, never()).record(anyString(), eq("VIEW"), anyString(), anyString(), anyString());
     }
@@ -122,12 +147,11 @@ class EncounterHealthRecordServiceImplTest {
                 new DrugAllergyRow("Ibuprofen", "SEVERE", "Khó thở", LocalDate.of(2026, 9, 1)),
                 new DrugAllergyRow("Paracetamol", "MODERATE", null, LocalDate.of(2026, 8, 1)),
                 new DrugAllergyRow("Lạ", "UNKNOWN", null, LocalDate.of(2026, 11, 1))));
-        when(encounterRepository.findChronicConditions(PATIENT, "COMPLETED")).thenReturn(List.of(
-                new ChronicConditionRow("I10", "Tăng huyết áp vô căn", Instant.parse("2026-03-01T01:00:00Z"),
-                        Instant.parse("2026-10-01T17:30:00Z"))));
         when(historyRepository.findRowsByRecordId(RECORD)).thenReturn(List.of(
-                new MedicalHistoryRow("Đái tháo đường type 2", LocalDate.of(2024, 5, 2), "Đang dùng metformin", "ONGOING"),
-                new MedicalHistoryRow("Viêm ruột thừa", LocalDate.of(2019, 7, 9), null, "TREATED")));
+                new MedicalHistoryRow("I10", "Tăng huyết áp vô căn", LocalDate.of(2026, 3, 1), "Đang dùng amlodipine",
+                        "ONGOING", true),
+                new MedicalHistoryRow(null, "Đau lưng", LocalDate.of(2024, 5, 2), "Tái phát", "ONGOING", false),
+                new MedicalHistoryRow("J45", "Hen phế quản", LocalDate.of(2019, 7, 9), null, "TREATED", true)));
 
         ExaminationHealthRecordResponse response = service.read(caller, ENCOUNTER);
 
@@ -143,10 +167,11 @@ class EncounterHealthRecordServiceImplTest {
         assertThat(chronic.icd10Code()).isEqualTo("I10");
         assertThat(chronic.diseaseName()).isEqualTo("Tăng huyết áp vô căn");
         assertThat(chronic.firstDiagnosedDate()).isEqualTo(LocalDate.of(2026, 3, 1));
-        // 17:30 UTC is already the next day in the hospital's time zone
-        assertThat(chronic.lastDiagnosedDate()).isEqualTo(LocalDate.of(2026, 10, 2));
+        assertThat(chronic.lastDiagnosedDate()).isEqualTo(LocalDate.of(2026, 3, 1));
+        assertThat(chronic.description()).isEqualTo("Đang dùng amlodipine");
+        // a chronic disease that is over stays in the history, with its status
         assertThat(response.medicalHistory()).extracting(ExaminationHealthRecordResponse.MedicalHistoryItem::conditionName)
-                .containsExactly("Đái tháo đường type 2", "Viêm ruột thừa");
+                .containsExactly("Đau lưng", "Hen phế quản");
         assertThat(response.medicalHistory().get(0).status()).isEqualTo("ONGOING");
     }
 
@@ -286,5 +311,195 @@ class EncounterHealthRecordServiceImplTest {
 
         verify(healthRecordRepository, times(2)).findByPatient_PatientId(PATIENT);
         verifyNothingOfThePatientWasRead();
+    }
+
+    // ---------------- recording an allergy ----------------
+
+    private static RecordAllergyRequest allergy(String ingredient, AllergySeverity severity, LocalDate recordedDate) {
+        return new RecordAllergyRequest(ingredient, severity, " Khó thở ", recordedDate);
+    }
+
+    private static void assertRefused(ThrowingCallable call, String code) {
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+    @Test
+    @DisplayName("An allergy is saved in the formulary's spelling with today's date, its doctor and its visit, and the draft must be checked again")
+    void recordsAnAllergy() {
+        RecordedAllergyResponse response = service.recordAllergy(caller, ENCOUNTER,
+                allergy("  amoxicillin ", AllergySeverity.SEVERE, null));
+
+        ArgumentCaptor<DrugAllergyHistory> saved = ArgumentCaptor.forClass(DrugAllergyHistory.class);
+        verify(allergyRepository).save(saved.capture());
+        assertThat(saved.getValue().getAllergyId()).isEqualTo("DU-26-0001");
+        assertThat(saved.getValue().getPatient().getPatientId()).isEqualTo(PATIENT);
+        assertThat(saved.getValue().getActiveIngredient()).isEqualTo("Amoxicillin");
+        assertThat(saved.getValue().getSeverity()).isEqualTo("SEVERE");
+        assertThat(saved.getValue().getClinicalManifestation()).isEqualTo("Khó thở");
+        assertThat(saved.getValue().getRecordedDate()).isEqualTo(LocalDate.of(2026, 11, 26));
+        assertThat(saved.getValue().getIsActive()).isTrue();
+        assertThat(saved.getValue().getRecordedByStaffId()).isEqualTo("NV-26-0002");
+        assertThat(saved.getValue().getEncounterId()).isEqualTo(ENCOUNTER);
+        assertThat(response.matchesFormulary()).isTrue();
+        verify(prescriptionRepository).markChanged(ENCOUNTER, "DRAFT", NOW);
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("ADD"), eq("drug_allergy_history"), eq("DU-26-0001"), diff.capture());
+        assertThat(diff.getValue()).contains(ENCOUNTER).doesNotContain("Amoxicillin").doesNotContain("Khó thở");
+    }
+
+    @Test
+    @DisplayName("A substance outside the formulary is recorded as typed and reported as not matched")
+    void recordsASubstanceOutsideTheFormulary() {
+        RecordedAllergyResponse response = service.recordAllergy(caller, ENCOUNTER,
+                allergy("Penicillin", AllergySeverity.ANAPHYLAXIS, LocalDate.of(2026, 1, 5)));
+
+        assertThat(response.activeIngredient()).isEqualTo("Penicillin");
+        assertThat(response.recordedDate()).isEqualTo(LocalDate.of(2026, 1, 5));
+        assertThat(response.matchesFormulary()).isFalse();
+    }
+
+    @Test
+    @DisplayName("The same substance is refused at the same or a milder severity, and accepted at a worse one")
+    void sameSubstanceAgain() {
+        when(allergyRepository.findActiveByPatientId(PATIENT)).thenReturn(List.of(
+                new DrugAllergyRow("Amoxicillin", "MODERATE", null, LocalDate.of(2026, 1, 5))));
+
+        assertRefused(() -> service.recordAllergy(caller, ENCOUNTER,
+                allergy("AMOXICILLIN", AllergySeverity.MODERATE, null)), "ENC_010");
+        assertRefused(() -> service.recordAllergy(caller, ENCOUNTER,
+                allergy("Amoxicillin", AllergySeverity.MILD, null)), "ENC_010");
+        verify(allergyRepository, never()).save(any());
+
+        service.recordAllergy(caller, ENCOUNTER, allergy("Amoxicillin", AllergySeverity.ANAPHYLAXIS, null));
+        verify(allergyRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("A date in the future or before the patient was born is refused")
+    void impossibleDates() {
+        assertRefused(() -> service.recordAllergy(caller, ENCOUNTER,
+                allergy("Aspirin", AllergySeverity.MILD, LocalDate.of(2026, 11, 27))), "SYS_006");
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("E11", null, LocalDate.of(1985, 8, 14), MedicalHistoryStatus.ONGOING)), "SYS_006");
+
+        verify(allergyRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Only the doctor examining an open visit may add to the record; the refusal is recorded")
+    void onlyTheExaminingDoctorRecords() {
+        encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").build());
+        assertRefused(() -> service.recordAllergy(caller, ENCOUNTER,
+                allergy("Aspirin", AllergySeverity.MILD, null)), "CLI_004");
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("E11", null, LocalDate.of(2024, 5, 2), MedicalHistoryStatus.ONGOING)), "CLI_004");
+
+        encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0002").build());
+        encounter.setIsLocked(true);
+        assertRefused(() -> service.recordAllergy(caller, ENCOUNTER,
+                allergy("Aspirin", AllergySeverity.MILD, null)), "CLI_004");
+
+        verify(allergyRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+        verify(audit, times(2)).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("drug_allergy_history"), eq(ENCOUNTER),
+                anyString());
+        verify(audit).recordRefusal(eq("usr_doctor"), eq("ADD"), eq("medical_history"), eq(ENCOUNTER), anyString());
+    }
+
+    // ---------------- recording a condition ----------------
+
+    private static RecordMedicalHistoryRequest condition(String code, String name, LocalDate diagnosed,
+                                                         MedicalHistoryStatus status) {
+        return new RecordMedicalHistoryRequest(code, name, diagnosed, " ", status);
+    }
+
+    @Test
+    @DisplayName("A condition with a code takes its name and its chronic flag from the ICD-10 catalog")
+    void recordsACodedCondition() {
+        RecordedMedicalHistoryResponse response = service.recordMedicalHistory(caller, ENCOUNTER,
+                condition(" e11 ", "tiểu đường", LocalDate.of(2024, 5, 2), MedicalHistoryStatus.ONGOING));
+
+        assertThat(response.icd10Code()).isEqualTo("E11");
+        assertThat(response.conditionName()).isEqualTo("Đái tháo đường type 2");
+        assertThat(response.chronicDisease()).isTrue();
+        ArgumentCaptor<MedicalHistory> saved = ArgumentCaptor.forClass(MedicalHistory.class);
+        verify(historyRepository).save(saved.capture());
+        assertThat(saved.getValue().getHistoryId()).isEqualTo("TS-26-0001");
+        assertThat(saved.getValue().getHealthRecord().getRecordId()).isEqualTo(RECORD);
+        assertThat(saved.getValue().getDescription()).isNull();
+        assertThat(saved.getValue().getRecordedByStaffId()).isEqualTo("NV-26-0002");
+        assertThat(saved.getValue().getEncounterId()).isEqualTo(ENCOUNTER);
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("ADD"), eq("medical_history"), eq("TS-26-0001"), diff.capture());
+        assertThat(diff.getValue()).doesNotContain("Đái tháo đường");
+    }
+
+    @Test
+    @DisplayName("A condition without a code is saved by its name and is not chronic; with neither it is refused")
+    void recordsAConditionWithoutACode() {
+        RecordedMedicalHistoryResponse response = service.recordMedicalHistory(caller, ENCOUNTER,
+                condition(null, "  Mổ   ruột thừa ", LocalDate.of(2019, 7, 9), MedicalHistoryStatus.TREATED));
+
+        assertThat(response.conditionName()).isEqualTo("Mổ ruột thừa");
+        assertThat(response.icd10Code()).isNull();
+        assertThat(response.chronicDisease()).isFalse();
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition(" ", " ", LocalDate.of(2019, 7, 9), MedicalHistoryStatus.TREATED)), "SYS_006");
+    }
+
+    @Test
+    @DisplayName("A code that is unknown or no longer used is refused")
+    void codeOutsideTheCatalog() {
+        when(icd10Repository.findById("E10")).thenReturn(Optional.of(Icd10Diagnosis.builder().icd10Code("E10")
+                .diseaseNameVi("Đái tháo đường type 1").isActive(false).build()));
+
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("X99", null, LocalDate.of(2024, 5, 2), MedicalHistoryStatus.ONGOING)), "CLI_003");
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("E10", null, LocalDate.of(2024, 5, 2), MedicalHistoryStatus.ONGOING)), "CLI_003");
+    }
+
+    @Test
+    @DisplayName("A disease that is already ongoing, or already recorded on that day, is refused")
+    void sameConditionAgain() {
+        when(historyRepository.findRowsByRecordId(RECORD)).thenReturn(List.of(
+                new MedicalHistoryRow("E11", "Đái tháo đường type 2", LocalDate.of(2024, 5, 2), null, "ONGOING", true),
+                new MedicalHistoryRow(null, "Gãy xương", LocalDate.of(2020, 1, 1), null, "PAST", false)));
+
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("E11", null, LocalDate.of(2025, 5, 2), MedicalHistoryStatus.ONGOING)), "ENC_011");
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition(null, "gãy xương", LocalDate.of(2020, 1, 1), MedicalHistoryStatus.TREATED)), "ENC_011");
+        verify(historyRepository, never()).save(any());
+
+        // a second fracture on another day is a new entry
+        service.recordMedicalHistory(caller, ENCOUNTER,
+                condition(null, "Gãy xương", LocalDate.of(2023, 1, 1), MedicalHistoryStatus.TREATED));
+        verify(historyRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("A locked health record takes no new condition")
+    void lockedHealthRecord() {
+        record.setStatus("LOCKED");
+
+        assertRefused(() -> service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("E11", null, LocalDate.of(2024, 5, 2), MedicalHistoryStatus.ONGOING)), "ENC_012");
+    }
+
+    @Test
+    @DisplayName("A patient with no health record is given one before the condition is saved")
+    void createsTheMissingRecordBeforeSaving() {
+        when(healthRecordRepository.findByPatient_PatientId(PATIENT))
+                .thenReturn(Optional.empty(), Optional.of(record));
+        when(codeGenerator.next("HSSK")).thenReturn("HSSK-26-0002");
+
+        service.recordMedicalHistory(caller, ENCOUNTER,
+                condition("E11", null, LocalDate.of(2024, 5, 2), MedicalHistoryStatus.ONGOING));
+
+        verify(healthRecordRepository).saveAndFlush(any());
+        verify(historyRepository).save(any());
     }
 }

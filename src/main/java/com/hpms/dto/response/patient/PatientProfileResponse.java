@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * A patient's own profile as the portal shows it: who they are, how to reach them, their insurance, the drug
- * allergies on record and the chronic diseases a doctor has diagnosed. The citizen ID and the phone numbers are
+ * allergies and the ongoing chronic diseases on record. The citizen ID and the phone numbers are
  * display-masked; revealing them is a separate call. The health insurance number is shown as it is, since the
  * patient is the owner of the data. A value that was never recorded is {@code null}; a list with nothing in it is
  * empty.
@@ -33,8 +33,8 @@ public record PatientProfileResponse(
     }
 
     /**
-     * A chronic disease from the final diagnosis of the patient's signed visits: its ICD-10 code and name, and the
-     * dates it was first and last diagnosed.
+     * An ongoing condition of the health record whose ICD-10 code the catalog marks as chronic. The record keeps one
+     * diagnosis date, so the first and the last are the same.
      */
     public record ChronicCondition(String icd10Code, String diseaseName, LocalDate firstDiagnosedDate,
                                    LocalDate lastDiagnosedDate) {

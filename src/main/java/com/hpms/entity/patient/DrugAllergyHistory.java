@@ -45,6 +45,14 @@ public class DrugAllergyHistory {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    /** Doctor who recorded the entry; empty for entries written before this was kept. */
+    @Column(name = "recorded_by_staff_id", length = 50)
+    private String recordedByStaffId;
+
+    /** Visit the entry was recorded in. */
+    @Column(name = "encounter_id", length = 50)
+    private String encounterId;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

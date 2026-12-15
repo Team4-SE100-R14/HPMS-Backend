@@ -11,11 +11,13 @@ public interface MedicalHistoryRepository extends JpaRepository<MedicalHistory, 
 
     /**
      * The conditions on a health record: the ones still going on first, then the most recently diagnosed. A single
-     * query that reads only the columns a doctor needs.
+     * query that reads only the columns a screen needs, with the chronic flag of the ICD-10 catalog.
      */
     @Query("select new com.hpms.repository.patient.MedicalHistoryRow("
-            + "h.conditionName, h.diagnosisDate, h.description, h.status) "
-            + "from MedicalHistory h where h.healthRecord.recordId = :recordId "
+            + "h.icd10Code, h.conditionName, h.diagnosisDate, h.description, h.status, "
+            + "coalesce(i.isChronicDisease, false)) "
+            + "from MedicalHistory h left join Icd10Diagnosis i on i.icd10Code = h.icd10Code "
+            + "where h.healthRecord.recordId = :recordId "
             + "order by case when h.status = 'ONGOING' then 0 else 1 end, h.diagnosisDate desc, h.historyId")
     List<MedicalHistoryRow> findRowsByRecordId(@Param("recordId") String recordId);
 }

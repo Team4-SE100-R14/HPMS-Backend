@@ -2,28 +2,47 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AccountConstants;
 import com.hpms.constant.AuditConstants;
+import com.hpms.constant.InpatientConstants;
 import com.hpms.constant.PatientConstants;
 import com.hpms.constant.PiiConstants;
+import com.hpms.dto.request.encounter.RecordAllergyRequest;
+import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.RecordedAllergyResponse;
+import com.hpms.dto.response.encounter.RecordedMedicalHistoryResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.entity.patient.DrugAllergyHistory;
 import com.hpms.entity.patient.HealthRecord;
+import com.hpms.entity.patient.MedicalHistory;
+import com.hpms.entity.patient.Patient;
+import com.hpms.entity.prescription.Medication;
 import com.hpms.enums.AllergySeverity;
-import com.hpms.enums.EncounterStatus;
+import com.hpms.enums.MedicalHistoryStatus;
+import com.hpms.enums.PrescriptionStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
+import com.hpms.exception.SystemErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.MedicalHistoryRepository;
+import com.hpms.repository.patient.MedicalHistoryRow;
 import com.hpms.repository.patient.PatientRepository;
+import com.hpms.repository.prescription.MedicationRepository;
+import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.encounter.EncounterHealthRecordService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
+import com.hpms.util.IngredientMatcher;
+import com.hpms.util.TextUtil;
+import com.hpms.util.VietnameseText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,15 +52,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * Lets the doctor who is examining a visit read the health record of its patient. The visit decides which patient is
- * read, so a doctor cannot ask for the record of any other patient, and only the doctor of a visit that is in progress
- * (or waiting for results) and not locked is let in.
+ * Lets the doctor who is examining a visit read the health record of its patient and add to it. The visit decides
+ * which patient it is, so a doctor cannot reach the record of any other patient, and only the doctor of a visit that
+ * is in progress (or waiting for results) and not locked is let in.
  *
- * <p>The read and its audit entry are one transaction, so nothing is returned that was not recorded. A refusal is
+ * <p>The allergies and the conditions come only from what doctors entered in the two tables of the record; diagnoses
+ * of visits are not added to them.
+ *
+ * <p>Each read or entry and its audit entry are one transaction, so nothing happens that was not recorded. A refusal is
  * recorded after that transaction has ended, so that it is kept.
  */
 @Service
@@ -49,13 +72,14 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
 
     private static final Logger log = LoggerFactory.getLogger(EncounterHealthRecordServiceImpl.class);
 
-
-
     private final ClinicalEncounterRepository encounterRepository;
     private final HealthRecordRepository healthRecordRepository;
     private final DrugAllergyHistoryRepository allergyRepository;
     private final MedicalHistoryRepository historyRepository;
     private final PatientRepository patientRepository;
+    private final Icd10DiagnosisRepository icd10Repository;
+    private final MedicationRepository medicationRepository;
+    private final PrescriptionRepository prescriptionRepository;
     private final EncounterAccessPolicy accessPolicy;
     private final AccountAuditRecorder audit;
     private final CodeGenerator codeGenerator;
@@ -67,6 +91,9 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                                             DrugAllergyHistoryRepository allergyRepository,
                                             MedicalHistoryRepository historyRepository,
                                             PatientRepository patientRepository,
+                                            Icd10DiagnosisRepository icd10Repository,
+                                            MedicationRepository medicationRepository,
+                                            PrescriptionRepository prescriptionRepository,
                                             EncounterAccessPolicy accessPolicy,
                                             AccountAuditRecorder audit,
                                             CodeGenerator codeGenerator,
@@ -77,6 +104,9 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         this.allergyRepository = allergyRepository;
         this.historyRepository = historyRepository;
         this.patientRepository = patientRepository;
+        this.icd10Repository = icd10Repository;
+        this.medicationRepository = medicationRepository;
+        this.prescriptionRepository = prescriptionRepository;
         this.accessPolicy = accessPolicy;
         this.audit = audit;
         this.codeGenerator = codeGenerator;
@@ -87,8 +117,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
     @Override
     public ExaminationHealthRecordResponse read(Caller caller, String encounterId) {
         try {
-            String staffId = accessPolicy.staffIdOf(caller.userId())
-                    .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+            String staffId = staffIdOf(caller);
             RecordReadResult readResult = transaction.execute(status -> readInTransaction(caller, encounterId, staffId));
             if (readResult.response() == null) {
                 // the record that every patient is given when registered is not there: make it, then read again
@@ -100,18 +129,232 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
             }
             return readResult.response();
         } catch (AppException refusal) {
-            audit.recordRefusal(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_HEALTH_RECORD,
-                    fitAuditTargetLength(encounterId), AuditJson.object().put("reason", refusal.getCode()).build());
+            recordRefusal(caller, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_HEALTH_RECORD, encounterId, refusal);
             throw refusal;
         }
     }
 
-    private RecordReadResult readInTransaction(Caller caller, String encounterId, String staffId) {
-        ClinicalEncounter encounter = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
+    @Override
+    public RecordedAllergyResponse recordAllergy(Caller caller, String encounterId, RecordAllergyRequest request) {
+        try {
+            String staffId = staffIdOf(caller);
+            return transaction.execute(status -> recordAllergyInTransaction(caller, encounterId, staffId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_DRUG_ALLERGY, encounterId, refusal);
+            throw refusal;
+        }
+    }
+
+    @Override
+    public RecordedMedicalHistoryResponse recordMedicalHistory(Caller caller, String encounterId,
+                                                               RecordMedicalHistoryRequest request) {
+        try {
+            String staffId = staffIdOf(caller);
+            String patientWithoutRecord = transaction.execute(
+                    status -> findPatientWithoutRecord(encounterId, staffId));
+            if (patientWithoutRecord != null) {
+                createMissingRecord(patientWithoutRecord, caller.userId());
+            }
+            return transaction.execute(
+                    status -> recordMedicalHistoryInTransaction(caller, encounterId, staffId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_MEDICAL_HISTORY, encounterId,
+                    refusal);
+            throw refusal;
+        }
+    }
+
+    /** Saves the allergy and makes the safety check of the visit's draft prescription outdated. */
+    private RecordedAllergyResponse recordAllergyInTransaction(Caller caller, String encounterId, String staffId,
+                                                               RecordAllergyRequest request) {
+        // drawn first: the generator clears the persistence context, which would detach what is loaded before it
+        String allergyId = codeGenerator.next(PatientConstants.ALLERGY_CODE_PREFIX);
+        ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
+        Patient patient = encounter.getPatient();
+        Instant now = clock.instant();
+        LocalDate recordedDate = request.recordedDate() == null ? hospitalDateOf(now) : request.recordedDate();
+        requirePossibleDate(recordedDate, patient, now, "Ngày ghi nhận dị ứng");
+
+        List<String> formularyIngredients = medicationRepository.findByIsActiveTrue().stream()
+                .map(Medication::getActiveIngredient).toList();
+        String ingredient = toFormularySpelling(request.activeIngredient(), formularyIngredients);
+        if (isAllergyCovered(patient.getPatientId(), ingredient, request.severity())) {
+            throw new AppException(EncounterErrorCode.ALLERGY_ALREADY_RECORDED);
+        }
+
+        DrugAllergyHistory allergy = allergyRepository.save(DrugAllergyHistory.builder()
+                .allergyId(allergyId)
+                .patient(patient)
+                .activeIngredient(ingredient)
+                .severity(request.severity().name())
+                .clinicalManifestation(TextUtil.blankToNull(request.clinicalManifestation()))
+                .recordedDate(recordedDate)
+                .recordedByStaffId(staffId)
+                .encounterId(encounterId)
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+        int draftsToRecheck = prescriptionRepository.markChanged(encounterId, PrescriptionStatus.DRAFT.name(), now);
+
+        // what the patient is allergic to is clinical data, so the audit names the entry and not the substance
+        audit.record(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_DRUG_ALLERGY, allergyId,
+                AuditJson.object()
+                        .put("encounterId", encounterId)
+                        .put("severity", allergy.getSeverity())
+                        .put("draftPrescriptionsToRecheck", String.valueOf(draftsToRecheck))
+                        .build());
+        boolean matchesFormulary = formularyIngredients.stream()
+                .anyMatch(known -> IngredientMatcher.matchesAllergen(known, ingredient));
+        return RecordedAllergyResponse.from(allergy, matchesFormulary);
+    }
+
+    /** Saves the condition, named after the ICD-10 catalog when a code was chosen. */
+    private RecordedMedicalHistoryResponse recordMedicalHistoryInTransaction(Caller caller, String encounterId,
+                                                                             String staffId,
+                                                                             RecordMedicalHistoryRequest request) {
+        // drawn first: the generator clears the persistence context, which would detach what is loaded before it
+        String historyId = codeGenerator.next(PatientConstants.MEDICAL_HISTORY_CODE_PREFIX);
+        ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
+        Patient patient = encounter.getPatient();
+        Instant now = clock.instant();
+        requirePossibleDate(request.diagnosisDate(), patient, now, "Ngày chẩn đoán");
+
+        Icd10Diagnosis diagnosis = findActiveDiagnosis(TextUtil.normalizeCode(request.icd10Code()));
+        String icd10Code = diagnosis == null ? null : diagnosis.getIcd10Code();
+        String conditionName = diagnosis == null ? TextUtil.collapseWhitespace(request.conditionName())
+                : diagnosis.getDiseaseNameVi();
+        if (conditionName == null) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER, "Cần chọn mã ICD-10 hoặc nhập tên bệnh");
+        }
+
+        HealthRecord record = healthRecordRepository.findByPatient_PatientId(patient.getPatientId())
+                .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING));
+        if (InpatientConstants.LOCKED_HEALTH_RECORD_STATUS.equals(record.getStatus())) {
+            throw new AppException(EncounterErrorCode.HEALTH_RECORD_LOCKED);
+        }
+        boolean alreadyRecorded = historyRepository.findRowsByRecordId(record.getRecordId()).stream()
+                .filter(existing -> isSameCondition(existing, icd10Code, conditionName))
+                .anyMatch(existing -> existing.diagnosisDate().equals(request.diagnosisDate())
+                        || (request.status() == MedicalHistoryStatus.ONGOING
+                                && MedicalHistoryStatus.ONGOING.is(existing.status())));
+        if (alreadyRecorded) {
+            throw new AppException(EncounterErrorCode.MEDICAL_HISTORY_ALREADY_RECORDED);
+        }
+
+        MedicalHistory history = historyRepository.save(MedicalHistory.builder()
+                .historyId(historyId)
+                .healthRecord(record)
+                .icd10Code(icd10Code)
+                .conditionName(conditionName)
+                .diagnosisDate(request.diagnosisDate())
+                .description(TextUtil.blankToNull(request.description()))
+                .status(request.status().name())
+                .recordedByStaffId(staffId)
+                .encounterId(encounterId)
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+        audit.record(caller.userId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_MEDICAL_HISTORY, historyId,
+                AuditJson.object()
+                        .put("encounterId", encounterId)
+                        .put("status", history.getStatus())
+                        .put("hasIcd10Code", String.valueOf(icd10Code != null))
+                        .build());
+        return RecordedMedicalHistoryResponse.from(history,
+                diagnosis != null && Boolean.TRUE.equals(diagnosis.getIsChronicDisease()));
+    }
+
+    /**
+     * Locks the visit, so that it cannot be signed off while an entry is being added to its patient's record, and
+     * lets in only the doctor who is examining it.
+     */
+    private ClinicalEncounter lockExaminedEncounter(String encounterId, String staffId) {
+        return requireExaminingDoctor(staffId, encounterRepository.findByIdForUpdate(encounterId)
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND)));
+    }
+
+    private ClinicalEncounter requireExaminingDoctor(String staffId, ClinicalEncounter encounter) {
         if (!accessPolicy.mayReadExamination(staffId, encounter)) {
             throw new AppException(ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
+        return encounter;
+    }
+
+    /** The patient of the visit when they have no health record yet, otherwise {@code null}. */
+    private String findPatientWithoutRecord(String encounterId, String staffId) {
+        ClinicalEncounter encounter = requireExaminingDoctor(staffId, encounterRepository.findById(encounterId)
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND)));
+        String patientId = encounter.getPatient().getPatientId();
+        return healthRecordRepository.findByPatient_PatientId(patientId).isPresent() ? null : patientId;
+    }
+
+    private String staffIdOf(Caller caller) {
+        return accessPolicy.staffIdOf(caller.userId())
+                .orElseThrow(() -> new AppException(EncounterErrorCode.DOCTOR_PROFILE_MISSING));
+    }
+
+    /** The catalog entry of a code that may still be chosen; {@code null} when no code was sent. */
+    private Icd10Diagnosis findActiveDiagnosis(String icd10Code) {
+        if (icd10Code == null) {
+            return null;
+        }
+        return icd10Repository.findById(icd10Code)
+                .filter(found -> Boolean.TRUE.equals(found.getIsActive()))
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.INVALID_ICD10_CODE));
+    }
+
+    /** Whether the patient already has this substance on record with the same or a worse severity. */
+    private boolean isAllergyCovered(String patientId, String ingredient, AllergySeverity severity) {
+        String searchForm = VietnameseText.toSearchForm(ingredient);
+        return allergyRepository.findActiveByPatientId(patientId).stream()
+                .filter(existing -> searchForm.equals(VietnameseText.toSearchForm(existing.activeIngredient())))
+                .anyMatch(existing -> AllergySeverity.rankOf(existing.severity()) <= severity.rank());
+    }
+
+    /** The same ICD-10 code, or the same name when either of the two was entered without a code. */
+    private static boolean isSameCondition(MedicalHistoryRow existing, String icd10Code, String conditionName) {
+        if (icd10Code != null && existing.icd10Code() != null) {
+            return icd10Code.equals(existing.icd10Code());
+        }
+        return VietnameseText.toSearchForm(conditionName)
+                .equals(VietnameseText.toSearchForm(existing.conditionName()));
+    }
+
+    /**
+     * Writes a substance the way the formulary does, so that one substance has one spelling. A substance that is not
+     * in the formulary is kept as typed: the patient is allergic to it all the same.
+     */
+    private static String toFormularySpelling(String typedIngredient, List<String> formularyIngredients) {
+        String ingredient = TextUtil.collapseWhitespace(typedIngredient);
+        String searchForm = VietnameseText.toSearchForm(ingredient);
+        return formularyIngredients.stream()
+                .filter(known -> searchForm.equals(VietnameseText.toSearchForm(known)))
+                .findFirst().orElse(ingredient);
+    }
+
+    /** A date in a patient's history lies between the day they were born and today in the hospital's calendar. */
+    private static void requirePossibleDate(LocalDate date, Patient patient, Instant now, String fieldLabel) {
+        if (date.isAfter(hospitalDateOf(now))) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER, fieldLabel + " không được ở tương lai");
+        }
+        if (patient.getDateOfBirth() != null && date.isBefore(patient.getDateOfBirth())) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    fieldLabel + " không được trước ngày sinh của bệnh nhân");
+        }
+    }
+
+    private static LocalDate hospitalDateOf(Instant instant) {
+        return instant.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
+    }
+
+    private void recordRefusal(Caller caller, String action, String entity, String encounterId, AppException refusal) {
+        audit.recordRefusal(caller.userId(), action, entity, fitAuditTargetLength(encounterId),
+                AuditJson.object().put("reason", refusal.getCode()).build());
+    }
+
+    private RecordReadResult readInTransaction(Caller caller, String encounterId, String staffId) {
+        ClinicalEncounter encounter = requireExaminingDoctor(staffId, encounterRepository.findById(encounterId)
+                .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND)));
         String patientId = encounter.getPatient().getPatientId();
         HealthRecord record = healthRecordRepository.findByPatient_PatientId(patientId).orElse(null);
         if (record == null) {
@@ -123,12 +366,13 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                 .sorted(Comparator.comparingInt((DrugAllergyRow row) -> AllergySeverity.rankOf(row.severity())))
                 .map(ExaminationHealthRecordResponse.Allergy::from)
                 .toList();
-        List<ExaminationHealthRecordResponse.ChronicCondition> chronicConditions = encounterRepository
-                .findChronicConditions(patientId, EncounterStatus.COMPLETED.name()).stream()
+        List<MedicalHistoryRow> conditions = historyRepository.findRowsByRecordId(record.getRecordId());
+        List<ExaminationHealthRecordResponse.ChronicCondition> chronicConditions = conditions.stream()
+                .filter(MedicalHistoryRow::isOngoingChronicDisease)
                 .map(ExaminationHealthRecordResponse.ChronicCondition::from)
                 .toList();
-        List<ExaminationHealthRecordResponse.MedicalHistoryItem> history = historyRepository
-                .findRowsByRecordId(record.getRecordId()).stream()
+        List<ExaminationHealthRecordResponse.MedicalHistoryItem> history = conditions.stream()
+                .filter(condition -> !condition.isOngoingChronicDisease())
                 .map(ExaminationHealthRecordResponse.MedicalHistoryItem::from)
                 .toList();
 
@@ -158,7 +402,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                 healthRecordRepository.saveAndFlush(HealthRecord.builder()
                         .recordId(recordId)
                         .patient(patientRepository.getReferenceById(patientId))
-                        .createdDate(now.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate())
+                        .createdDate(hospitalDateOf(now))
                         .createdAt(now)
                         .updatedAt(now)
                         .build());

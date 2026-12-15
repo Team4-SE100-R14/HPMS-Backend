@@ -175,6 +175,9 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ENCOUNTER_NOT_WAITING | ENC_007 | Lượt khám này không còn ở trạng thái chờ khám (HTTP 409; gọi một lượt không ở trạng thái chờ) |
 | DOCTOR_ALREADY_EXAMINING | ENC_008 | Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới (HTTP 409) |
 | DOCTOR_PROFILE_MISSING | ENC_009 | Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh (HTTP 403) |
+| ALLERGY_ALREADY_RECORDED | ENC_010 | Dị ứng với hoạt chất này đã được ghi nhận ở mức độ tương đương hoặc nặng hơn (HTTP 409; ghi mức nặng hơn thì được) |
+| MEDICAL_HISTORY_ALREADY_RECORDED | ENC_011 | Bệnh này đã có trong tiền sử của bệnh nhân (HTTP 409; trùng mã ICD-10 hoặc tên, cùng đang mắc hoặc cùng ngày chẩn đoán) |
+| HEALTH_RECORD_LOCKED | ENC_012 | Hồ sơ sức khỏe của bệnh nhân đang bị khóa nên không thể ghi thêm tiền sử (HTTP 409) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

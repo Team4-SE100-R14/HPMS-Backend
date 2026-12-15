@@ -6,6 +6,8 @@ import com.hpms.constant.PatientConstants;
 import com.hpms.controller.common.PageParams;
 import com.hpms.dto.request.encounter.AddendumRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
+import com.hpms.dto.request.encounter.RecordAllergyRequest;
+import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
 import com.hpms.dto.request.encounter.SignOffRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
@@ -15,6 +17,8 @@ import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
 import com.hpms.dto.response.encounter.MyEncounterResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
+import com.hpms.dto.response.encounter.RecordedAllergyResponse;
+import com.hpms.dto.response.encounter.RecordedMedicalHistoryResponse;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.service.encounter.AddendumOutcome;
 import com.hpms.service.encounter.Caller;
@@ -161,13 +165,33 @@ public class EncounterController {
 
     /**
      * The health record of the patient of a visit, for the doctor who is examining it: the drug allergies, the chronic
-     * diseases and the medical history, read only. Called once the patient has been called in.
+     * diseases and the medical history. Called once the patient has been called in.
      */
     @GetMapping("/{encounterId}/health-record")
     public ResponseEntity<BaseResponse<ExaminationHealthRecordResponse>> readHealthRecord(
             Caller caller, @PathVariable String encounterId) {
         ExaminationHealthRecordResponse record = healthRecordService.read(caller, encounterId);
         return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Hồ sơ sức khỏe của bệnh nhân", record));
+    }
+
+    /** Adds a drug allergy to the patient of a visit; only the doctor who is examining the visit may do it. */
+    @PostMapping("/{encounterId}/health-record/allergies")
+    public ResponseEntity<BaseResponse<RecordedAllergyResponse>> recordAllergy(
+            Caller caller, @PathVariable String encounterId, @Valid @RequestBody RecordAllergyRequest request) {
+        RecordedAllergyResponse recorded = healthRecordService.recordAllergy(caller, encounterId, request);
+        return noStore(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã ghi nhận tiền sử dị ứng thuốc", recorded));
+    }
+
+    /** Adds a past or ongoing condition to the patient of a visit; only the doctor who is examining it may do it. */
+    @PostMapping("/{encounterId}/health-record/medical-histories")
+    public ResponseEntity<BaseResponse<RecordedMedicalHistoryResponse>> recordMedicalHistory(
+            Caller caller, @PathVariable String encounterId,
+            @Valid @RequestBody RecordMedicalHistoryRequest request) {
+        RecordedMedicalHistoryResponse recorded = healthRecordService.recordMedicalHistory(caller, encounterId,
+                request);
+        return noStore(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã ghi nhận tiền sử bệnh lý", recorded));
     }
 
     @PostMapping("/{encounterId}/sign-off")

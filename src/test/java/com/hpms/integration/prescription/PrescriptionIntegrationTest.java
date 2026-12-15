@@ -265,6 +265,66 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("An allergy recorded during the visit makes the earlier safety check stale, and the next one blocks the draft")
+    void allergyRecordedDuringTheVisitBlocksTheDraft() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor);
+        medication("TH-PARA", "Paracetamol 500mg", "Paracetamol");
+        String prescriptionId = createParacetamolDraft(encounterId, doctor);
+        String safetyCheckUrl = "/api/v1/prescriptions/" + prescriptionId + "/safety-check";
+        mockMvc.perform(post(safetyCheckUrl).header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.systemDecision").value("ALLOW"));
+
+        mockMvc.perform(post("/api/v1/encounters/" + encounterId + "/health-record/allergies")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"activeIngredient\": \"paracetamol\", \"severity\": \"SEVERE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.activeIngredient").value("Paracetamol"))
+                .andExpect(jsonPath("$.data.matchesFormulary").value(true));
+
+        mockMvc.perform(get(safetyCheckUrl).header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(jsonPath("$.data.stale").value(true));
+        mockMvc.perform(post("/api/v1/prescriptions/" + prescriptionId + "/lock")
+                        .header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("RX_012"));
+        mockMvc.perform(post(safetyCheckUrl).header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.systemDecision").value("BLOCK"));
+    }
+
+    @Test
+    @DisplayName("A chronic disease recorded during the visit is read back from the health record, once")
+    void chronicDiseaseRecordedDuringTheVisit() throws Exception {
+        Doctor doctor = doctor();
+        String encounterId = newEncounter(newPatient(), doctor);
+        jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi, is_chronic_disease) "
+                + "VALUES ('E11', 'Đái tháo đường type 2', TRUE)");
+        String body = "{\"icd10Code\": \"E11\", \"diagnosisDate\": \"2024-05-02\", \"status\": \"ONGOING\"}";
+        String healthRecordUrl = "/api/v1/encounters/" + encounterId + "/health-record";
+
+        mockMvc.perform(post(healthRecordUrl + "/medical-histories")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.chronicDisease").value(true));
+        mockMvc.perform(post(healthRecordUrl + "/medical-histories")
+                        .header("Authorization", "Bearer " + doctor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_011"));
+
+        mockMvc.perform(get(healthRecordUrl).header("Authorization", "Bearer " + doctor.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chronicConditions.length()").value(1))
+                .andExpect(jsonPath("$.data.chronicConditions[0].icd10Code").value("E11"))
+                .andExpect(jsonPath("$.data.chronicConditions[0].firstDiagnosedDate").value("2024-05-02"))
+                .andExpect(jsonPath("$.data.medicalHistory.length()").value(0));
+    }
+
+    @Test
     @DisplayName("Database lock rule: only a fresh latest check that is not BLOCK, and justified when WARNING, allows it")
     void lockTriggerFollowsTheLatestSafetyCheck() throws Exception {
         Doctor doctor = doctor();

@@ -1,8 +1,12 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.request.encounter.RecordAllergyRequest;
+import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.RecordedAllergyResponse;
+import com.hpms.dto.response.encounter.RecordedMedicalHistoryResponse;
 
-/** The health record of the patient of a visit, read by the doctor who is examining that visit. */
+/** The health record of the patient of a visit, read and added to by the doctor who is examining that visit. */
 public interface EncounterHealthRecordService {
 
     /**
@@ -14,4 +18,23 @@ public interface EncounterHealthRecordService {
      *         caller is not the doctor examining it
      */
     ExaminationHealthRecordResponse read(Caller caller, String encounterId);
+
+    /**
+     * Adds a drug allergy to the patient of the visit. A prescription the visit still has in draft must go through
+     * the safety check again afterwards.
+     *
+     * @throws com.hpms.exception.AppException when the caller may not examine the visit, the date is not possible, or
+     *         the same substance is already recorded with the same or a worse severity
+     */
+    RecordedAllergyResponse recordAllergy(Caller caller, String encounterId, RecordAllergyRequest request);
+
+    /**
+     * Adds a past or ongoing condition to the health record of the patient of the visit. With an ICD-10 code, the
+     * name comes from the catalog.
+     *
+     * @throws com.hpms.exception.AppException when the caller may not examine the visit, the code is not in the
+     *         catalog, the date is not possible, the record is locked, or the condition is already recorded
+     */
+    RecordedMedicalHistoryResponse recordMedicalHistory(Caller caller, String encounterId,
+                                                        RecordMedicalHistoryRequest request);
 }

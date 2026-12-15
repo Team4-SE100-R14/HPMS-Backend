@@ -5,7 +5,6 @@ import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.paraclinical.ParaclinicalOrderDetail;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
-import com.hpms.repository.consultation.ChronicConditionRow;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.PatientEncounterRow;
 import com.hpms.repository.paraclinical.PatientResultRow;
@@ -40,8 +39,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The queries behind the patient portal against a real PostgreSQL and the migrated schema: the chronic diseases of a
- * patient, the list of completed visits, the prescriptions that stand and the completed paraclinical results. A JPA
+ * The queries behind the patient portal against a real PostgreSQL and the migrated schema: the list of completed
+ * visits, the prescriptions that stand and the completed paraclinical results. A JPA
  * slice (no web, no Redis); each test rolls back. Prescriptions and orders are written while the visit is still open,
  * and the visit is then completed, because the database refuses work on a locked visit.
  */
@@ -115,47 +114,6 @@ class PatientPortalRepositoryTest {
     private void completedEncounter(String id, String patient, String finalDiagnosis, Instant at) {
         openEncounter(id, patient, finalDiagnosis, at);
         complete(id, at.plusSeconds(3600));
-    }
-
-    // ---------------- chronic diseases ----------------
-
-    @Test
-    @DisplayName("The chronic diseases come from completed visits only, one line per disease with its first and "
-            + "latest date, and never another patient's")
-    void chronicConditions() {
-        completedEncounter("PK-1", "BN-1", "I10", JULY);
-        completedEncounter("PK-2", "BN-1", "I10", SEPTEMBER);
-        completedEncounter("PK-3", "BN-1", "J00", AUGUST);      // not a chronic disease
-        openEncounter("PK-4", "BN-1", "E11", SEPTEMBER);        // not completed: not a diagnosis yet
-        completedEncounter("PK-5", "BN-2", "E11", AUGUST);      // another patient
-
-        List<ChronicConditionRow> rows = encounters.findChronicConditions("BN-1", "COMPLETED");
-
-        assertThat(rows).hasSize(1);
-        ChronicConditionRow row = rows.get(0);
-        assertThat(row.icd10Code()).isEqualTo("I10");
-        assertThat(row.diseaseName()).isEqualTo("Bệnh tăng huyết áp vô căn (nguyên phát)");
-        assertThat(row.firstDiagnosedAt()).isEqualTo(JULY.plusSeconds(3600));
-        assertThat(row.lastDiagnosedAt()).isEqualTo(SEPTEMBER.plusSeconds(3600));
-    }
-
-    @Test
-    @DisplayName("Several chronic diseases are listed the most recently diagnosed first")
-    void chronicConditionsOrder() {
-        completedEncounter("PK-1", "BN-1", "I10", JULY);
-        completedEncounter("PK-2", "BN-1", "E11", SEPTEMBER);
-
-        assertThat(encounters.findChronicConditions("BN-1", "COMPLETED"))
-                .extracting(ChronicConditionRow::icd10Code).containsExactly("E11", "I10");
-    }
-
-    @Test
-    @DisplayName("A patient with no completed visit, or none with a chronic diagnosis, has no chronic disease")
-    void noChronicCondition() {
-        completedEncounter("PK-1", "BN-1", "J00", JULY);
-
-        assertThat(encounters.findChronicConditions("BN-1", "COMPLETED")).isEmpty();
-        assertThat(encounters.findChronicConditions("BN-2", "COMPLETED")).isEmpty();
     }
 
     // ---------------- the list of visits ----------------

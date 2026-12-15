@@ -39,6 +39,10 @@ public final class AuditConstants {
     /** The lifetime health record of a patient, read by the doctor who is examining the patient. */
     public static final String ENTITY_HEALTH_RECORD = "health_record";
 
+    /** The entries a doctor adds to a patient's record. */
+    public static final String ENTITY_DRUG_ALLERGY = "drug_allergy_history";
+    public static final String ENTITY_MEDICAL_HISTORY = "medical_history";
+
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";

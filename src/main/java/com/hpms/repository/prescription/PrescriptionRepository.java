@@ -4,9 +4,11 @@ import com.hpms.entity.prescription.Prescription;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,6 +38,17 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, Stri
 
     /** Whether the parent prescription already has an active (non-cancelled) replacement. */
     boolean existsByParentPrescription_PrescriptionIdAndStatusNot(String parentPrescriptionId, String status);
+
+    /**
+     * Marks the prescription the encounter still has in this status as changed, so that a safety check made before
+     * {@code changedAt} no longer counts and has to be run again. Written as one statement so that it cannot undo a
+     * lock that happens at the same time.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update Prescription p set p.updatedAt = :changedAt "
+            + "where p.encounter.encounterId = :encounterId and p.status = :status")
+    int markChanged(@Param("encounterId") String encounterId, @Param("status") String status,
+                    @Param("changedAt") Instant changedAt);
 
     /** Loads the prescription and locks its row until the transaction ends, so two saves of one draft run in turn. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
