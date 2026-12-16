@@ -42,6 +42,14 @@ public class MonthlyAiReport {
     @Column(name = "fact_check_status", length = 30)
     private String factCheckStatus;
 
+    /** S3 key of the verified report; the presigned URL is generated on read because it expires. */
+    @Column(name = "report_s3_key", length = 512)
+    private String reportS3Key;
+
+    /** ARN of the Step Functions execution that produced this run, for support and reconciliation. */
+    @Column(name = "pipeline_execution_arn", length = 256)
+    private String pipelineExecutionArn;
+
     @Column(name = "trigger_mode", length = 30)
     private String triggerMode;
 

@@ -42,7 +42,16 @@ public enum ReportErrorCode implements BaseErrorCode {
             HttpStatus.CONFLICT),
     AI_RECIPIENT_NOT_FOUND("RPT_020",
             "AI report recipient not found.",
-            HttpStatus.NOT_FOUND);
+            HttpStatus.NOT_FOUND),
+    AI_REPORT_CALLBACK_UNAUTHORIZED("RPT_021",
+            "AI report callback token missing or rejected.",
+            HttpStatus.UNAUTHORIZED),
+    AI_REPORT_CALLBACK_INVALID("RPT_022",
+            "AI report callback payload is invalid.",
+            HttpStatus.BAD_REQUEST),
+    AI_REPORT_DOWNLOAD_UNAVAILABLE("RPT_023",
+            "The verified report is not downloadable yet (no S3 key or storage is not configured).",
+            HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

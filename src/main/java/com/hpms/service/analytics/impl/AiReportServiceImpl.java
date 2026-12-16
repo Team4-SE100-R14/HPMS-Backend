@@ -3,6 +3,8 @@ package com.hpms.service.analytics.impl;
 import com.hpms.constant.AccountConstants;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ReportConstants;
+import com.hpms.dto.request.analytics.AiReportCallbackRequest;
+import com.hpms.dto.response.analytics.AiReportCallbackResponse;
 import com.hpms.dto.response.analytics.AiReportTriggerResponse;
 import com.hpms.dto.response.analytics.MonthlyMetricsReportResponse;
 import com.hpms.dto.response.analytics.MonthlyMetricsResponse;
@@ -26,6 +28,7 @@ import com.hpms.util.AuditJson;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -256,5 +259,62 @@ public class AiReportServiceImpl implements AiReportService {
         return reportProperties.cooldownMinutes() <= 0
                 ? DEFAULT_COOLDOWN_MINUTES
                 : reportProperties.cooldownMinutes();
+    }
+
+    @Override
+    @Transactional
+    public AiReportCallbackResponse applyResult(String reportId, AiReportCallbackRequest request) {
+        if (request == null || !isTerminalStatus(request.status())) {
+            throw new AppException(ReportErrorCode.AI_REPORT_CALLBACK_INVALID);
+        }
+        MonthlyAiReport report = aiReportRepository.findById(reportId)
+                .orElseThrow(() -> new AppException(ReportErrorCode.REPORT_UNKNOWN));
+        if (request.reportMonth() != null && !request.reportMonth().isBlank()
+                && !request.reportMonth().strip().equals(report.getReportMonth())) {
+            throw new AppException(ReportErrorCode.AI_REPORT_CALLBACK_INVALID);
+        }
+        // Terminal-wins: a late or duplicated callback must not overwrite the recorded outcome.
+        if (isTerminalStatus(report.getFactCheckStatus())) {
+            return new AiReportCallbackResponse(false, reportId, report.getFactCheckStatus());
+        }
+
+        Instant now = clock.instant();
+        report.setFactCheckStatus(request.status());
+        if (hasText(request.aiInsightSummary())) {
+            report.setAiInsightSummary(request.aiInsightSummary());
+        }
+        if (hasText(request.aiInsightFull())) {
+            report.setAiInsightFull(request.aiInsightFull());
+        }
+        if (hasText(request.reportS3Key())) {
+            report.setReportS3Key(truncate(request.reportS3Key(), 512));
+        }
+        if (hasText(request.executionArn())) {
+            report.setPipelineExecutionArn(truncate(request.executionArn(), 256));
+        }
+        if (ReportConstants.AI_STATUS_VERIFIED.equals(request.status())) {
+            report.setEmailDispatchedAt(now);
+            report.setZaloDispatchedAt(now);
+        }
+        aiReportRepository.save(report);
+
+        auditRecorder.record(null, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_AI_REPORT, reportId,
+                AuditJson.object().put("status", request.status())
+                        .put("attempts", request.attempts() == null ? 0 : request.attempts())
+                        .put("mismatchCount", request.mismatchCount() == null ? 0 : request.mismatchCount())
+                        .build());
+        return new AiReportCallbackResponse(true, reportId, request.status());
+    }
+
+    private static boolean isTerminalStatus(String status) {
+        return ReportConstants.AI_STATUS_VERIFIED.equals(status) || ReportConstants.AI_STATUS_FAILED.equals(status);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static String truncate(String value, int maxLength) {
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 }

@@ -71,6 +71,9 @@ public class SecurityConfig {
                                 // machine-to-machine data-lake feed: authenticated by its own shared-secret header,
                                 // validated inside AnalyticsExtractController
                                 "/api/v1/analytics/incremental",
+                                // machine-to-machine pipeline callback: same pattern, validated in
+                                // AiReportCallbackController
+                                "/api/v1/analytics/ai-report/*/callback",
                                 "/actuator/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",

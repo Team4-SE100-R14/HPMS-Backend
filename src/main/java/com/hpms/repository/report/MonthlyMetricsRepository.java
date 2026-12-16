@@ -6,6 +6,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Read-only aggregates of the monthly operational metrics (UC-REPORT-07). Every figure is hospital-level:
@@ -57,6 +58,27 @@ public interface MonthlyMetricsRepository extends Repository<ClinicalEncounter, 
         Long getSafetyOverrides();
     }
 
+    /** One row per department for the data-lake feed. */
+    interface DepartmentVisitRow {
+        String getDepartmentCode();
+
+        Long getOutpatientVisits();
+    }
+
+    interface DepartmentInpatientRow {
+        String getDepartmentCode();
+
+        Long getInpatientAdmissions();
+    }
+
+    interface DepartmentBedRow {
+        String getDepartmentCode();
+
+        Long getTotalBeds();
+
+        Double getOccupiedBedDays();
+    }
+
     @Query(value = "SELECT COUNT(*) AS \"total\", "
             + "COUNT(*) FILTER (WHERE acuity_category = 'EMERGENCY') AS \"emergency\", "
             + "COUNT(*) FILTER (WHERE acuity_category = 'NON_EMERGENCY') AS \"nonEmergency\", "
@@ -106,4 +128,39 @@ public interface MonthlyMetricsRepository extends Repository<ClinicalEncounter, 
             + "AND c.warning_list_json @> '[{\"severity\":\"MODERATE\"}]'::jsonb) AS \"safetyOverrides\"",
             nativeQuery = true)
     MedicationRow medications(@Param("start") Instant start, @Param("end") Instant end);
+
+    /** Outpatient visits of the month grouped by the department of the treating doctor. */
+    @Query(value = "SELECT ms.department_code AS \"departmentCode\", COUNT(*) AS \"outpatientVisits\" "
+            + "FROM clinical_encounter ce JOIN medical_staff ms ON ms.staff_id = ce.doctor_id "
+            + "WHERE ce.exam_date_time >= :start AND ce.exam_date_time < :end "
+            + "AND ms.department_code IS NOT NULL "
+            + "GROUP BY ms.department_code ORDER BY ms.department_code", nativeQuery = true)
+    List<DepartmentVisitRow> visitsByDepartment(@Param("start") Instant start, @Param("end") Instant end);
+
+    /** Inpatient admissions of the month grouped by the admitting department. */
+    @Query(value = "SELECT ir.admitting_department_code AS \"departmentCode\", "
+            + "COUNT(*) AS \"inpatientAdmissions\" FROM inpatient_record ir "
+            + "WHERE ir.admission_date_time >= :start AND ir.admission_date_time < :end "
+            + "GROUP BY ir.admitting_department_code ORDER BY ir.admitting_department_code", nativeQuery = true)
+    List<DepartmentInpatientRow> inpatientsByDepartment(@Param("start") Instant start, @Param("end") Instant end);
+
+    /**
+     * Every active inpatient department with its beds and occupied bed-days of the month. A department with no bed
+     * still appears so the lakehouse sees it; its occupancy rate is then 0.
+     */
+    @Query(value = "WITH depts AS (SELECT department_code FROM department "
+            + "WHERE department_type = 'INPATIENT' AND is_active), "
+            + "beds AS (SELECT department_code, COUNT(*) AS total_beds FROM bed GROUP BY department_code), "
+            + "occ AS (SELECT i.admitting_department_code AS department_code, "
+            + "SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(i.discharge_date_time, :now), :end) "
+            + "- GREATEST(i.admission_date_time, :start))) / 86400.0) AS occupied_bed_days "
+            + "FROM inpatient_record i WHERE i.admission_date_time < :end "
+            + "AND COALESCE(i.discharge_date_time, :now) > :start GROUP BY i.admitting_department_code) "
+            + "SELECT d.department_code AS \"departmentCode\", COALESCE(b.total_beds, 0) AS \"totalBeds\", "
+            + "COALESCE(o.occupied_bed_days, 0) AS \"occupiedBedDays\" "
+            + "FROM depts d LEFT JOIN beds b ON b.department_code = d.department_code "
+            + "LEFT JOIN occ o ON o.department_code = d.department_code ORDER BY d.department_code",
+            nativeQuery = true)
+    List<DepartmentBedRow> bedsByDepartment(@Param("start") Instant start, @Param("end") Instant end,
+                                            @Param("now") Instant now);
 }

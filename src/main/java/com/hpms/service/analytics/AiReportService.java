@@ -1,5 +1,7 @@
 package com.hpms.service.analytics;
 
+import com.hpms.dto.request.analytics.AiReportCallbackRequest;
+import com.hpms.dto.response.analytics.AiReportCallbackResponse;
 import com.hpms.dto.response.analytics.AiReportTriggerResponse;
 
 /** Manual trigger of the monthly AI report (UC-REPORT-07). */
@@ -28,4 +30,10 @@ public interface AiReportService {
                                             String compareMonth, Integer compareMonthsCount) {
         return trigger(actorUserId, month, monthsCount, topDiseases);
     }
+
+    /**
+     * Applies the pipeline result to an existing run. Idempotent: a run that already reached a terminal status
+     * ({@code VERIFIED}/{@code FAILED}) is not overwritten by a late or duplicated callback.
+     */
+    AiReportCallbackResponse applyResult(String reportId, AiReportCallbackRequest request);
 }

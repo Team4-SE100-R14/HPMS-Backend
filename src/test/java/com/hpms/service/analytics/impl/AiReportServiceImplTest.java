@@ -1,6 +1,8 @@
 package com.hpms.service.analytics.impl;
 
 import com.hpms.dto.response.analytics.AiReportTriggerResponse;
+import com.hpms.dto.request.analytics.AiReportCallbackRequest;
+import com.hpms.dto.response.analytics.AiReportCallbackResponse;
 import com.hpms.dto.response.analytics.MonthlyMetricsReportResponse;
 import com.hpms.dto.response.analytics.MonthlyMetricsResponse;
 import com.hpms.dto.response.analytics.MonthlyMetricsResponse.DispositionBreakdown;
@@ -36,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -149,6 +152,77 @@ class AiReportServiceImplTest {
                 .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("RPT_014"));
         verify(cooldownStore, never()).acquire(any(), any());
         verify(metricsService, never()).generateForEvaluationMonth(any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("A verified callback stores the report, timestamps delivery and audits the update")
+    void appliesVerifiedCallback() {
+        MonthlyAiReport row = pendingRow();
+        when(aiReportRepository.findById("air_1")).thenReturn(Optional.of(row));
+
+        AiReportCallbackResponse response = service.applyResult("air_1", callback("VERIFIED", "2026-11"));
+
+        assertThat(response.updated()).isTrue();
+        assertThat(response.status()).isEqualTo("VERIFIED");
+        assertThat(row.getFactCheckStatus()).isEqualTo("VERIFIED");
+        assertThat(row.getAiInsightSummary()).isEqualTo("summary");
+        assertThat(row.getAiInsightFull()).isEqualTo("full");
+        assertThat(row.getReportS3Key()).isEqualTo("reports/year=2026/month=11/hpms_executive_report.json");
+        assertThat(row.getEmailDispatchedAt()).isNotNull();
+        assertThat(row.getZaloDispatchedAt()).isNotNull();
+        verify(aiReportRepository).save(row);
+        verify(audit).record(isNull(), eq("UPDATE"), eq("report.ai"), eq("air_1"), any());
+    }
+
+    @Test
+    @DisplayName("A duplicated or late callback never overwrites a terminal status")
+    void duplicateCallbackIsIgnored() {
+        MonthlyAiReport row = pendingRow();
+        row.setFactCheckStatus("VERIFIED");
+        when(aiReportRepository.findById("air_1")).thenReturn(Optional.of(row));
+
+        AiReportCallbackResponse response = service.applyResult("air_1", callback("FAILED", "2026-11"));
+
+        assertThat(response.updated()).isFalse();
+        assertThat(response.status()).isEqualTo("VERIFIED");
+        assertThat(row.getFactCheckStatus()).isEqualTo("VERIFIED");
+        verify(aiReportRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("A callback with an unknown status or a mismatched month is a 400")
+    void rejectsInvalidCallback() {
+        MonthlyAiReport row = pendingRow();
+        when(aiReportRepository.findById("air_1")).thenReturn(Optional.of(row));
+
+        assertThatThrownBy(() -> service.applyResult("air_1", callback("DONE", "2026-11")))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("RPT_022"));
+        assertThatThrownBy(() -> service.applyResult("air_1", callback("VERIFIED", "2026-10")))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("RPT_022"));
+        verify(aiReportRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("A callback for a run that does not exist is a 404")
+    void rejectsUnknownRun() {
+        when(aiReportRepository.findById("air_missing")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.applyResult("air_missing", callback("VERIFIED", "2026-11")))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("RPT_012"));
+    }
+
+    private static MonthlyAiReport pendingRow() {
+        return MonthlyAiReport.builder()
+                .reportId("air_1")
+                .reportMonth("2026-11")
+                .factCheckStatus("PENDING")
+                .build();
+    }
+
+    private static AiReportCallbackRequest callback(String status, String month) {
+        return new AiReportCallbackRequest("air_1", month, status, 1, 0, "summary", "full",
+                "reports/year=2026/month=11/hpms_executive_report.json",
+                "arn:aws:states:ap-southeast-2:123456789012:execution:hpms/monthly/1", Instant.now());
     }
 
     private static MonthlyMetricsReportResponse report() {

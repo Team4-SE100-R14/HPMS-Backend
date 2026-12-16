@@ -98,6 +98,9 @@ public final class ReportConstants {
     /** {@code monthly_ai_report.fact_check_status}. */
     public static final String AI_STATUS_PENDING = "PENDING";
     public static final String AI_STATUS_UNAVAILABLE = "AI_UNAVAILABLE";
+    /** Terminal statuses written back by the AWS pipeline. */
+    public static final String AI_STATUS_VERIFIED = "VERIFIED";
+    public static final String AI_STATUS_FAILED = "FAILED";
 
     /** The message of the SRS when the AI step could not run. */
     public static final String MSG_AI_SUMMARY_UNAVAILABLE =
