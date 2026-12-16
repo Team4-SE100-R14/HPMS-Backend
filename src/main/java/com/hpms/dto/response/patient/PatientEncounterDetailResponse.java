@@ -9,6 +9,9 @@ import java.util.List;
  * texts. Only the prescriptions that stand are listed (a prescription replaced by a later one is left out), and the
  * results are those of the completed paraclinical services. Files are described, never linked: a file is opened
  * through its own call.
+ *
+ * @param status {@code COMPLETED}, or {@code AUTO_LOCKED} when the system closed the visit after 24 hours; such a visit
+ *               may have no doctor, diagnosis or conclusion
  */
 public record PatientEncounterDetailResponse(
         String encounterId,

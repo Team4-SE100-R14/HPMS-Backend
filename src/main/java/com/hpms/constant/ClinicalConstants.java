@@ -30,6 +30,9 @@ public final class ClinicalConstants {
     /** {@code closure_note} the 24-hour auto-lock job writes; the database allows a jump to COMPLETED only with it. */
     public static final String AUTO_LOCK_NOTE = "AUTO_LOCKED_24H_INACTIVITY";
 
+    /** Status the API reports for a visit closed by the 24-hour job; it is never stored, the database has COMPLETED. */
+    public static final String AUTO_LOCKED_STATUS = "AUTO_LOCKED";
+
     /** How long after the reception an unfinished visit is locked. Fixed by policy, so it is not a setting. */
     public static final Duration AUTO_LOCK_AFTER = Duration.ofHours(24);
     /** How many overdue visits the auto-lock job reads at a time. */

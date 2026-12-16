@@ -5,12 +5,14 @@ import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.PatientEncounterRow;
 import com.hpms.service.encounter.EncounterAutoLockService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -98,6 +100,8 @@ class EncounterAutoLockIntegrationTest extends AbstractIntegrationTest {
             assertThat(locked.getClosureNote()).isEqualTo("AUTO_LOCKED_24H_INACTIVITY");
             assertThat(systemAudits("AUTO_LOCK", encounterId)).isEqualTo(1);
         }
+        assertThat(encounterRepository.findPatientEncounters("BN-PK-1", "COMPLETED", PageRequest.of(0, 10)))
+                .singleElement().extracting(PatientEncounterRow::closureNote).isEqualTo("AUTO_LOCKED_24H_INACTIVITY");
         assertThat(encounterRepository.findById("PK-4").orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
         assertThat(autoLockService.lockOverdueEncounters()).isZero();
     }

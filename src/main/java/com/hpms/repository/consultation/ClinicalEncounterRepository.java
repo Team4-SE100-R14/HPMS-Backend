@@ -147,8 +147,8 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
 
     /** The patient's visits in the given status, the most recent first, with the doctor and the final diagnosis. */
     @Query(value = "select new com.hpms.repository.consultation.PatientEncounterRow("
-            + "e.encounterId, e.examDateTime, doc.fullName, dep.departmentName, i.icd10Code, i.diseaseNameVi) "
-            + "from ClinicalEncounter e left join e.doctor doc left join doc.department dep "
+            + "e.encounterId, e.examDateTime, doc.fullName, dep.departmentName, i.icd10Code, i.diseaseNameVi, "
+            + "e.closureNote) from ClinicalEncounter e left join e.doctor doc left join doc.department dep "
             + "left join e.finalDiagnosis i "
             + "where e.patient.patientId = :patientId and e.status = :status "
             + "order by e.examDateTime desc, e.encounterId",

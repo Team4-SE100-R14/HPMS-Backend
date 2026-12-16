@@ -160,6 +160,9 @@ class EncounterExaminationServiceImplTest {
         encounter.setIsLocked(true);
         ExaminationResponse signed = service.read(caller, ENCOUNTER);
         assertThat(signed.status()).isEqualTo("COMPLETED");
+        encounter.setClosureNote("AUTO_LOCKED_24H_INACTIVITY");
+        assertThat(ExaminationResponse.from(encounter, false, LocalDate.of(2026, 12, 16), null).status())
+                .isEqualTo("AUTO_LOCKED");
         assertThat(signed.editable()).isFalse();
     }
 
