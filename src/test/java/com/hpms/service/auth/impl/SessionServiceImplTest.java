@@ -31,7 +31,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -121,30 +120,13 @@ class SessionServiceImplTest {
 
         assertInvalid(() -> service.refresh(RAW_TOKEN), "AUTH_011");
 
-        assertThat(reused.getRevokeAt()).isEqualTo(clock.instant());
-        assertThat(latest.getRevokeAt()).isEqualTo(clock.instant());
+        verify(sessionRepository).revokeAll(List.of("ses_1", "ses_2"), clock.instant());
         Instant accessTokensExpireAt = clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
         verify(revocationStore).revokeSession("ses_1", accessTokensExpireAt);
         verify(revocationStore).revokeSession("ses_2", accessTokensExpireAt);
         verify(audit).record("usr_1", AuditConstants.ACTION_LOGOUT,
                 AuditConstants.ENTITY_REFRESH_REUSE, AuditConstants.OUTCOME_FAILURE);
         verify(tokenIssuer, never()).issue(any(), any());
-    }
-
-    @Test
-    @DisplayName("Should keep the original revoke time of sessions that were already revoked")
-    void reuseKeepsEarlierRevokeTime() {
-        Session reused = session("ses_1", "ses_1");
-        reused.setRotatedAt(clock.instant().minusSeconds(60));
-        Instant earlier = clock.instant().minusSeconds(30);
-        reused.setRevokeAt(earlier);
-        stored(reused);
-        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of());
-
-        assertInvalid(() -> service.refresh(RAW_TOKEN), "AUTH_011");
-
-        assertThat(reused.getRevokeAt()).isEqualTo(earlier);
-        verify(revocationStore).revokeSession(eq("ses_1"), any());
     }
 
     @Test
@@ -213,8 +195,7 @@ class SessionServiceImplTest {
 
         service.logout("usr_1", "ses_2", false);
 
-        assertThat(rotated.getRevokeAt()).isEqualTo(clock.instant());
-        assertThat(current.getRevokeAt()).isEqualTo(clock.instant());
+        verify(sessionRepository).revokeAll(List.of("ses_1", "ses_2"), clock.instant());
         Instant accessTokensExpireAt = clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
         verify(revocationStore).revokeSession("ses_1", accessTokensExpireAt);
         verify(revocationStore, atLeastOnce()).revokeSession("ses_2", accessTokensExpireAt);
@@ -233,8 +214,7 @@ class SessionServiceImplTest {
 
         service.logout("usr_1", "ses_laptop", true);
 
-        assertThat(laptop.getRevokeAt()).isEqualTo(clock.instant());
-        assertThat(phone.getRevokeAt()).isEqualTo(clock.instant());
+        verify(sessionRepository).revokeAll(List.of("ses_laptop", "ses_phone"), clock.instant());
         Instant accessTokensExpireAt = clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
         verify(revocationStore, atLeastOnce()).revokeSession("ses_laptop", accessTokensExpireAt);
         verify(revocationStore).revokeSession("ses_phone", accessTokensExpireAt);
@@ -266,22 +246,8 @@ class SessionServiceImplTest {
 
         service.logout("usr_1", "ses_foreign", false);
 
-        assertThat(foreign.getRevokeAt()).isNull();
+        verify(sessionRepository, never()).revokeAll(any(), any());
         verify(sessionRepository, never()).findByFamilyId(anyString());
-    }
-
-    @Test
-    @DisplayName("Logout should keep the original revoke time of sessions that were already revoked")
-    void logoutKeepsEarlierRevokeTime() {
-        Session current = session("ses_1", "ses_1");
-        Instant earlier = clock.instant().minusSeconds(30);
-        current.setRevokeAt(earlier);
-        when(sessionRepository.findById("ses_1")).thenReturn(Optional.of(current));
-        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(current));
-
-        service.logout("usr_1", "ses_1", false);
-
-        assertThat(current.getRevokeAt()).isEqualTo(earlier);
     }
 
     @Test
@@ -306,8 +272,7 @@ class SessionServiceImplTest {
 
         service.logoutByRefreshToken(RAW_TOKEN, false);
 
-        assertThat(current.getRevokeAt()).isEqualTo(clock.instant());
-        assertThat(current.isWorkstationLocked()).isFalse();
+        verify(sessionRepository).revokeAll(List.of("ses_1"), clock.instant());
     }
 
     @Test
@@ -322,21 +287,6 @@ class SessionServiceImplTest {
         when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(rotated, current));
 
         assertInvalid(() -> service.logoutByRefreshToken(RAW_TOKEN, false), "AUTH_011");
-        assertThat(current.getRevokeAt()).isEqualTo(clock.instant());
-    }
-
-    @Test
-    @DisplayName("Logout should clear the workstation lock of the ended session")
-    void logoutClearsWorkstationLock() {
-        Session current = session("ses_1", "ses_1");
-        current.setWorkstationLockedAt(clock.instant().minusSeconds(60));
-        current.setUnlockFailedAttempts(2);
-        when(sessionRepository.findById("ses_1")).thenReturn(Optional.of(current));
-        when(sessionRepository.findByFamilyId("ses_1")).thenReturn(List.of(current));
-
-        service.logout("usr_1", "ses_1", false);
-
-        assertThat(current.isWorkstationLocked()).isFalse();
-        assertThat(current.getUnlockFailedAttempts()).isZero();
+        verify(sessionRepository).revokeAll(List.of("ses_1", "ses_2"), clock.instant());
     }
 }

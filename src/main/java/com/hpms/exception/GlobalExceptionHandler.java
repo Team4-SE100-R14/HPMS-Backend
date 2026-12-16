@@ -3,6 +3,7 @@ package com.hpms.exception;
 import com.hpms.dto.response.common.BaseResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -156,6 +157,18 @@ public class GlobalExceptionHandler {
                 SystemErrorCode.UNSUPPORTED_MEDIA_TYPE.code()
         );
         return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(response);
+    }
+
+    /** Another request changed the same row first: the caller reads the new state and tries again. */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<BaseResponse<Object>> handleOptimisticLockingFailure(OptimisticLockingFailureException ex) {
+        log.warn("Concurrent update refused: {}", ex.getMessage());
+        BaseResponse<Object> response = BaseResponse.error(
+                HttpStatus.CONFLICT.value(),
+                "Dữ liệu vừa được một yêu cầu khác cập nhật. Vui lòng thử lại.",
+                SystemErrorCode.RESOURCE_CONFLICT.code()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
     @ExceptionHandler(Exception.class)

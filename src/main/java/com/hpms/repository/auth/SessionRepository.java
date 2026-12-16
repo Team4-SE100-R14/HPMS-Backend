@@ -4,10 +4,12 @@ import com.hpms.entity.auth.Session;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,10 +41,15 @@ public interface SessionRepository extends JpaRepository<Session, String> {
     List<String> findRecentSessionIdsOfFamily(@Param("familyId") String familyId,
                                               @Param("rotatedAfter") Instant rotatedAfter);
 
-    /** Looks a session up by id with a pessimistic write lock for atomic lock, unlock and rotation. */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT s FROM Session s WHERE s.id = :id")
-    Optional<Session> findByIdForUpdate(@Param("id") String id);
+    /**
+     * Ends the given sessions in one statement and clears their workstation lock, keeping the time of those already
+     * ended. Ending a session never fails on a version conflict; it raises the version, so a request that read the
+     * session before cannot write it back as live.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Session s SET s.revokeAt = COALESCE(s.revokeAt, :revokedAt), s.workstationLockedAt = NULL, "
+            + "s.unlockFailedAttempts = 0, s.version = s.version + 1 WHERE s.id IN :ids")
+    int revokeAll(@Param("ids") Collection<String> ids, @Param("revokedAt") Instant revokedAt);
 
     List<Session> findByFamilyId(String familyId);
 

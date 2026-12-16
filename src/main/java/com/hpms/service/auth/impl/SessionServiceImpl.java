@@ -166,17 +166,13 @@ public class SessionServiceImpl implements SessionService {
 
     /** Ends the refresh tokens in the database and blocks the access tokens that point at them. */
     private void revokeSessions(List<Session> sessions, Instant now) {
-        Instant accessTokensExpireAt = now.plus(AuthConstants.ACCESS_TOKEN_TTL);
-        for (Session session : sessions) {
-            if (session.getRevokeAt() == null) {
-                session.setRevokeAt(now);
-            }
-            // an ended session has nothing left to unlock
-            session.setWorkstationLockedAt(null);
-            session.setUnlockFailedAttempts(0);
-            revocationStore.revokeSession(session.getId(), accessTokensExpireAt);
+        if (sessions.isEmpty()) {
+            return;
         }
-        sessionRepository.saveAll(sessions);
+        List<String> sessionIds = sessions.stream().map(Session::getId).toList();
+        sessionRepository.revokeAll(sessionIds, now);
+        Instant accessTokensExpireAt = now.plus(AuthConstants.ACCESS_TOKEN_TTL);
+        sessionIds.forEach(sessionId -> revocationStore.revokeSession(sessionId, accessTokensExpireAt));
     }
 
     private static AppException invalid() {

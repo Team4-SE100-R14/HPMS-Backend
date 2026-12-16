@@ -22,6 +22,9 @@ public final class AuthConstants {
     public static final Duration MFA_SESSION_TTL = Duration.ofMinutes(10);
 
     // Workstation lock
+    /** How many times a workstation lock is tried when another request changes the same session at once. */
+    public static final int WORKSTATION_LOCK_MAX_TRIES = 3;
+
     /** Consecutive wrong unlock passwords that immediately revoke the session. */
     public static final int MAX_WORKSTATION_UNLOCK_ATTEMPTS = 5;
     /** Inactivity timeout for clinical and front-desk workstations. */

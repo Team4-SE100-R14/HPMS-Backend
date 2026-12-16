@@ -57,6 +57,11 @@ public class Session {
     @Column(name = "unlock_failed_attempts", nullable = false)
     private int unlockFailedAttempts = 0;
 
+    /** Raised by every write; a write based on an older version is refused (optimistic lock). */
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     /** Tells whether the workstation screen of this session is locked. */
     public boolean isWorkstationLocked() {
         return workstationLockedAt != null;

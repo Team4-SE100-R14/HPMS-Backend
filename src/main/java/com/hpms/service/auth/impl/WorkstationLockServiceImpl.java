@@ -20,9 +20,12 @@ import com.hpms.util.SecretTokenUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -46,6 +49,7 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
     private final AuthAuditRecorder audit;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     /** Creates the service with its session, token, password and audit collaborators. */
     public WorkstationLockServiceImpl(SessionRepository sessionRepository,
@@ -55,7 +59,8 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
                                       PasswordEncoder passwordEncoder,
                                       AuthAuditRecorder audit,
                                       ApplicationEventPublisher events,
-                                      Clock clock) {
+                                      Clock clock,
+                                      PlatformTransactionManager transactionManager) {
         this.sessionRepository = sessionRepository;
         this.sessionService = sessionService;
         this.tokenIssuer = tokenIssuer;
@@ -64,15 +69,32 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
         this.audit = audit;
         this.events = events;
         this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    /** Locks the caller's session, resets the wrong-password count and closes its open streams. */
+    /**
+     * Locks the caller's session, resets the wrong-password count and closes its open streams. When another request
+     * changed the session meanwhile, the lock is tried again on the new state: the screen must not stay open because
+     * of it. Each try runs in its own transaction.
+     */
     @Override
-    @Transactional
     public WorkstationLockStatusResponse lock(String userId, String sessionId, String role) {
         if (!Role.isStaffRole(role)) {
             throw new AppException(AuthErrorCode.WORKSTATION_LOCK_FORBIDDEN);
         }
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transaction.execute(status -> lockInTransaction(userId, sessionId));
+            } catch (OptimisticLockingFailureException conflict) {
+                if (attempt == AuthConstants.WORKSTATION_LOCK_MAX_TRIES) {
+                    throw conflict;
+                }
+            }
+        }
+    }
+
+    /** One try of the workstation lock. */
+    private WorkstationLockStatusResponse lockInTransaction(String userId, String sessionId) {
         Session session = findActiveSession(userId, sessionId, null, true);
         UserAccount user = requireActiveStaff(session.getUser());
         if (!session.isWorkstationLocked()) {
@@ -100,6 +122,8 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
     /**
      * Checks the password: a right one unlocks and rotates the tokens, the fifth wrong one in a row ends the session.
      * {@code noRollbackFor} keeps the wrong-password count and the revocation when the request ends in an error.
+     * Of several requests that read the same state, only one is answered; the others end in the same version conflict
+     * whether their password was right or wrong, so guessing in parallel reveals nothing that was not counted.
      */
     @Override
     @Transactional(noRollbackFor = AppException.class)
@@ -156,7 +180,7 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
     private Session findActiveSession(String jwtUserId, String jwtSessionId, String refreshToken, boolean forUpdate) {
         Session session = refreshToken != null && !refreshToken.isBlank()
                 ? findByRefreshToken(refreshToken, forUpdate)
-                : findBySessionId(jwtSessionId, forUpdate);
+                : findBySessionId(jwtSessionId);
         if (jwtUserId != null && !jwtUserId.equals(session.getUser().getUserId())) {
             throw invalidSession();
         }
@@ -183,14 +207,11 @@ public class WorkstationLockServiceImpl implements WorkstationLockService {
     }
 
     /** Loads a session by the id carried in the access token. */
-    private Session findBySessionId(String sessionId, boolean forUpdate) {
+    private Session findBySessionId(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             throw invalidSession();
         }
-        Optional<Session> found = forUpdate
-                ? sessionRepository.findByIdForUpdate(sessionId)
-                : sessionRepository.findById(sessionId);
-        return found.orElseThrow(WorkstationLockServiceImpl::invalidSession);
+        return sessionRepository.findById(sessionId).orElseThrow(WorkstationLockServiceImpl::invalidSession);
     }
 
     /** Requires an active account with a hospital staff role. */

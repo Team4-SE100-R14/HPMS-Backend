@@ -17,17 +17,29 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
@@ -50,6 +62,7 @@ class WorkstationLockIntegrationTest extends AbstractIntegrationTest {
     @Autowired private SystemAuditLogRepository auditLogRepository;
     @Autowired private AesGcmCipher mfaCipher;
     @Autowired private StringRedisTemplate redis;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     private record AuthenticatedSession(String accessToken, Cookie refreshCookie, String sessionId) {
     }
@@ -275,6 +288,110 @@ class WorkstationLockIntegrationTest extends AbstractIntegrationTest {
         expectProfileStatus(session.accessToken(), 401);
         mockMvc.perform(post("/api/v1/auth/logout").cookie(session.refreshCookie()))
                 .andExpect(status().isUnauthorized());
+    }
+
+    /** Verifies parallel guesses through the cookie are counted one by one: the fifth one ends the session. */
+    @Test
+    @DisplayName("Should count every one of the wrong passwords sent at the same time with the refresh cookie")
+    void shouldCountParallelGuessesWithCookie() throws Exception {
+        AuthenticatedSession session = signInAndLock("doc_parallel_cookie");
+
+        List<String> codes = sendInParallel(8, () -> post(WORKSTATION_BASE + "/unlock")
+                .cookie(session.refreshCookie())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"WrongPassword@1\"}"));
+
+        assertThat(codes).filteredOn("AUTH_016"::equals).hasSize(4);
+        assertThat(codes).filteredOn("AUTH_017"::equals).hasSize(1);
+        assertThat(codes).filteredOn("AUTH_011"::equals).hasSize(3);
+        assertThat(sessionRepository.findById(session.sessionId()).orElseThrow().getRevokeAt()).isNotNull();
+    }
+
+    /** Verifies a guess through the token alone is answered only when it was counted; the others get a conflict. */
+    @Test
+    @DisplayName("Should answer no more guesses than it counts when they are sent at the same time with the token")
+    void shouldAnswerOnlyCountedGuessesWithToken() throws Exception {
+        AuthenticatedSession session = signInAndLock("doc_parallel_token");
+
+        List<String> codes = sendInParallel(8, () -> post(WORKSTATION_BASE + "/unlock")
+                .header("Authorization", "Bearer " + session.accessToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"WrongPassword@1\"}"));
+
+        long answered = codes.stream().filter("AUTH_016"::equals).count();
+        assertThat(answered).isBetween(1L, 4L);
+        Session stored = sessionRepository.findById(session.sessionId()).orElseThrow();
+        if (stored.getRevokeAt() == null) {
+            assertThat(stored.isWorkstationLocked()).isTrue();
+            assertThat(stored.getUnlockFailedAttempts()).isEqualTo((int) answered);
+            assertThat(codes).containsOnly("AUTH_016", "SYS_007");
+        } else {
+            assertThat(answered).isEqualTo(4);
+        }
+    }
+
+    /** Verifies every tab that locks at the same time succeeds. */
+    @Test
+    @DisplayName("Should lock the workstation when several tabs ask for it at the same time")
+    void shouldLockFromSeveralTabsAtOnce() throws Exception {
+        UserAccount doctor = createEnrolledUser("doc_tabs", "DOCTOR");
+        AuthenticatedSession session = signIn(doctor, "/api/v1/auth/staff/login");
+
+        List<String> codes = sendInParallel(6, () -> post(WORKSTATION_BASE + "/lock")
+                .header("Authorization", "Bearer " + session.accessToken()));
+
+        assertThat(codes).containsOnly("OK");
+        assertThat(sessionRepository.findById(session.sessionId()).orElseThrow().isWorkstationLocked()).isTrue();
+    }
+
+    /** Verifies ending a session wins over a request that read it before, and keeps the first end time. */
+    @Test
+    @DisplayName("Should refuse to write back a session that was ended after it was read")
+    void shouldNotReviveAnEndedSession() throws Exception {
+        AuthenticatedSession session = signInAndLock("doc_stale");
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        Session readBefore = sessionRepository.findById(session.sessionId()).orElseThrow();
+        Instant endedAt = Instant.parse("2026-12-13T10:00:00Z");
+        for (Instant time : List.of(endedAt, endedAt.plusSeconds(60))) {
+            transaction.executeWithoutResult(ignored ->
+                    sessionRepository.revokeAll(List.of(session.sessionId()), time));
+        }
+
+        readBefore.setWorkstationLockedAt(null);
+        assertThatThrownBy(() -> sessionRepository.save(readBefore))
+                .isInstanceOf(OptimisticLockingFailureException.class);
+
+        Session stored = sessionRepository.findById(session.sessionId()).orElseThrow();
+        assertThat(stored.getRevokeAt()).isEqualTo(endedAt);
+        assertThat(stored.isWorkstationLocked()).isFalse();
+    }
+
+    /** Signs a doctor in and locks the workstation. */
+    private AuthenticatedSession signInAndLock(String username) throws Exception {
+        AuthenticatedSession session = signIn(createEnrolledUser(username, "DOCTOR"), "/api/v1/auth/staff/login");
+        mockMvc.perform(post(WORKSTATION_BASE + "/lock").header("Authorization", "Bearer " + session.accessToken()))
+                .andExpect(status().isOk());
+        return session;
+    }
+
+    /** Sends the same request from several threads released together; returns the error codes, "OK" for a success. */
+    private List<String> sendInParallel(int count, Supplier<RequestBuilder> request) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService threads = Executors.newFixedThreadPool(count)) {
+            List<Future<String>> answers = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                answers.add(threads.submit(() -> {
+                    start.await();
+                    MockHttpServletResponse response = mockMvc.perform(request.get()).andReturn().getResponse();
+                    return response.getStatus() == 200 ? "OK"
+                            : JsonPath.<String>read(response.getContentAsString(), "$.errorCode");
+                }));
+            }
+            start.countDown();
+            List<String> codes = new ArrayList<>();
+            for (Future<String> answer : answers) {
+                codes.add(answer.get());
+            }
+            return codes;
+        }
     }
 
     /** Reads the caller's profile with the token and checks the HTTP status. */

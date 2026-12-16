@@ -26,7 +26,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -37,7 +39,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -58,6 +62,7 @@ class WorkstationLockServiceImplTest {
     @Mock private ApplicationEventPublisher events;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuthAuditRecorder audit;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private MutableClock clock;
     private WorkstationLockServiceImpl service;
@@ -70,7 +75,7 @@ class WorkstationLockServiceImplTest {
     void setUp() {
         clock = new MutableClock(Instant.parse("2026-12-13T10:00:00Z"));
         service = new WorkstationLockServiceImpl(sessionRepository, sessionService, tokenIssuer,
-                lockGuard, passwordEncoder, audit, events, clock);
+                lockGuard, passwordEncoder, audit, events, clock, transactionManager);
         doctor = UserAccount.builder().userId("usr_doc").username("bs_an")
                 .passwordHash("{argon2}hash").role("DOCTOR").isActive(true).build();
         activeSession = Session.builder().id("ses_1").familyId("ses_1").user(doctor)
@@ -82,7 +87,6 @@ class WorkstationLockServiceImplTest {
                 new AuthTokenResponse("new.jwt", "Bearer", 900, "DOCTOR", null),
                 "new-cookie", AuthConstants.REFRESH_TOKEN_TTL);
         when(sessionRepository.findById("ses_1")).thenReturn(Optional.of(activeSession));
-        when(sessionRepository.findByIdForUpdate("ses_1")).thenReturn(Optional.of(activeSession));
         when(sessionRepository.findByRefreshToken(SecretTokenUtil.sha256Hex(RAW_COOKIE)))
                 .thenReturn(Optional.of(activeSession));
         when(sessionRepository.findByRefreshTokenReadOnly(SecretTokenUtil.sha256Hex(RAW_COOKIE)))
@@ -118,10 +122,30 @@ class WorkstationLockServiceImplTest {
         Session adminSession = Session.builder().id("ses_adm").familyId("ses_adm").user(admin)
                 .refreshToken("h2").createdAt(clock.instant()).expiredAt(clock.instant().plus(Duration.ofDays(7)))
                 .build();
-        when(sessionRepository.findByIdForUpdate("ses_adm")).thenReturn(Optional.of(adminSession));
+        when(sessionRepository.findById("ses_adm")).thenReturn(Optional.of(adminSession));
 
         WorkstationLockStatusResponse adminStatus = service.lock("usr_adm", "ses_adm", "ADMIN");
         assertThat(adminStatus.inactivityTimeoutSeconds()).isEqualTo(600);
+    }
+
+    /** Verifies a version conflict does not leave the screen open: the lock is tried again in a new transaction. */
+    @Test
+    @DisplayName("Lock is tried again when another request changed the session, and gives up after three tries")
+    void shouldRetryLockOnVersionConflict() {
+        var conflict = new ObjectOptimisticLockingFailureException(Session.class, "ses_1");
+        when(sessionRepository.save(activeSession)).thenThrow(conflict).thenReturn(activeSession);
+        when(sessionRepository.findById("ses_1")).thenAnswer(call -> {
+            activeSession.setWorkstationLockedAt(null);
+            return Optional.of(activeSession);
+        });
+
+        assertThat(service.lock("usr_doc", "ses_1", "DOCTOR").locked()).isTrue();
+        verify(transactionManager).rollback(any());
+        verify(transactionManager).commit(any());
+
+        doThrow(conflict).when(sessionRepository).save(activeSession);
+        assertThatThrownBy(() -> service.lock("usr_doc", "ses_1", "DOCTOR")).isSameAs(conflict);
+        verify(sessionRepository, times(5)).save(activeSession);
     }
 
     /** Verifies locking again keeps the original lock time and the wrong-password count. */
