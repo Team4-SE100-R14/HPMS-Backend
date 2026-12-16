@@ -2,12 +2,15 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ClinicalConstants;
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
+import com.hpms.entity.auth.Department;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.enums.EncounterStatus;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.encounter.EncounterAutoLockService;
+import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import lombok.extern.slf4j.Slf4j;
@@ -33,17 +36,20 @@ public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
     private final ClinicalEncounterRepository encounterRepository;
     private final PrescriptionRepository prescriptionRepository;
     private final AccountAuditRecorder audit;
+    private final EncounterQueueNotifier notifier;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     public EncounterAutoLockServiceImpl(ClinicalEncounterRepository encounterRepository,
                                         PrescriptionRepository prescriptionRepository,
                                         AccountAuditRecorder audit,
+                                        EncounterQueueNotifier notifier,
                                         Clock clock,
                                         PlatformTransactionManager transactionManager) {
         this.encounterRepository = encounterRepository;
         this.prescriptionRepository = prescriptionRepository;
         this.audit = audit;
+        this.notifier = notifier;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -68,10 +74,15 @@ public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
         return lockedCount;
     }
 
-    /** Locks one visit; a failure is logged and left for the next run. */
+    /** Locks one visit and, once that is committed, tells the screens; a failure is left for the next run. */
     private boolean lockSafely(String encounterId) {
         try {
-            return Boolean.TRUE.equals(transaction.execute(status -> lockInTransaction(encounterId)));
+            EncounterAutoLockedEvent locked = transaction.execute(status -> lockInTransaction(encounterId));
+            if (locked == null) {
+                return false;
+            }
+            tellTheScreens(locked);
+            return true;
         } catch (RuntimeException failure) {
             log.warn("Encounter {} could not be auto-locked and will be tried again at the next run", encounterId,
                     failure);
@@ -79,11 +90,29 @@ public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
         }
     }
 
-    /** @return {@code false} when another transaction holds the visit or it was closed in the meantime */
-    private boolean lockInTransaction(String encounterId) {
+    /** Tells the department after the commit; a failure is logged, the visit stays locked. */
+    private void tellTheScreens(EncounterAutoLockedEvent locked) {
+        if (locked.departmentCode() == null) {
+            return;
+        }
+        try {
+            notifier.notifyEncounterAutoLocked(locked);
+        } catch (RuntimeException failure) {
+            log.warn("The screens of department {} could not be told that encounter {} was auto-locked: {}",
+                    locked.departmentCode(), locked.encounterId(), failure.getMessage());
+        }
+    }
+
+    /** @return {@code null} when another transaction holds the visit or it was closed in the meantime */
+    private EncounterAutoLockedEvent lockInTransaction(String encounterId) {
         Optional<ClinicalEncounter> available = encounterRepository.findByIdForUpdateSkipLocked(encounterId);
-        if (available.isEmpty() || !EncounterStatus.openStatusNames().contains(available.get().getStatus())) {
-            return false;
+        if (available.isEmpty()) {
+            log.warn("Encounter {} is being changed by another request; auto-lock will be tried again at the next run",
+                    encounterId);
+            return null;
+        }
+        if (!EncounterStatus.openStatusNames().contains(available.get().getStatus())) {
+            return null;
         }
         ClinicalEncounter encounter = available.get();
         Instant now = clock.instant();
@@ -102,7 +131,9 @@ public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
                         .change("status", previousStatus, EncounterStatus.COMPLETED.name())
                         .change("locked", "false", "true")
                         .build());
-        return true;
+        Department department = encounter.getDepartment();
+        return new EncounterAutoLockedEvent(encounterId, department == null ? null : department.getDepartmentCode(),
+                encounter.getQueueNumber(), previousStatus, now);
     }
 
     /** Cancels the draft of the visit, if any: it can no longer be finished once the visit is locked. */

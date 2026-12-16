@@ -1,15 +1,21 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
+import com.hpms.entity.auth.Department;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.service.encounter.EncounterQueueNotifier;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.Limit;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -26,11 +32,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class EncounterAutoLockServiceImplTest {
 
     private static final Instant NOW = Instant.parse("2026-12-16T03:00:00Z");
@@ -39,13 +47,14 @@ class EncounterAutoLockServiceImplTest {
     @Mock private ClinicalEncounterRepository encounterRepository;
     @Mock private PrescriptionRepository prescriptionRepository;
     @Mock private AccountAuditRecorder audit;
+    @Mock private EncounterQueueNotifier notifier;
     @Mock private PlatformTransactionManager transactionManager;
 
     private EncounterAutoLockServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new EncounterAutoLockServiceImpl(encounterRepository, prescriptionRepository, audit,
+        service = new EncounterAutoLockServiceImpl(encounterRepository, prescriptionRepository, audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -80,7 +89,37 @@ class EncounterAutoLockServiceImplTest {
         assertThat(service.lockOverdueEncounters()).isZero();
 
         assertThat(signed.getClosureNote()).isNull();
-        verifyNoInteractions(audit, prescriptionRepository);
+        verifyNoInteractions(audit, prescriptionRepository, notifier);
+    }
+
+    @Test
+    @DisplayName("A visit another request holds is passed by with a warning")
+    void warnsAboutABusyVisit(CapturedOutput output) {
+        overdue("", List.of("PK-26-0001"));
+        when(encounterRepository.findByIdForUpdateSkipLocked("PK-26-0001")).thenReturn(Optional.empty());
+
+        assertThat(service.lockOverdueEncounters()).isZero();
+
+        assertThat(output).contains("WARN").contains("Encounter PK-26-0001 is being changed by another request");
+        verifyNoInteractions(audit, notifier);
+    }
+
+    @Test
+    @DisplayName("The screens are told after the commit, and the visit stays locked when they cannot be told")
+    void tellsTheScreensAfterTheCommit() {
+        overdue("", List.of("PK-26-0001"));
+        when(encounterRepository.findByIdForUpdateSkipLocked("PK-26-0001")).thenReturn(Optional.of(
+                ClinicalEncounter.builder().encounterId("PK-26-0001").status("WAITING").queueNumber(7)
+                        .department(Department.builder().departmentCode("DEP_OUTPATIENT").build()).build()));
+        EncounterAutoLockedEvent locked =
+                new EncounterAutoLockedEvent("PK-26-0001", "DEP_OUTPATIENT", 7, "WAITING", NOW);
+        doThrow(new IllegalStateException("stream down")).when(notifier).notifyEncounterAutoLocked(locked);
+
+        assertThat(service.lockOverdueEncounters()).isEqualTo(1);
+
+        InOrder order = inOrder(transactionManager, notifier);
+        order.verify(transactionManager).commit(any());
+        order.verify(notifier).notifyEncounterAutoLocked(locked);
     }
 
     @Test

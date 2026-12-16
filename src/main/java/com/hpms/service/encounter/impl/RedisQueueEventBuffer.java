@@ -2,6 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.RedisKeys;
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.service.encounter.QueueEventBuffer;
@@ -49,7 +50,12 @@ public class RedisQueueEventBuffer implements QueueEventBuffer {
 
     @Override
     public QueueStreamEvent appendCalledEvent(EncounterCalledEvent event) {
-        return append(event.departmentCode(), (id, at) -> new QueueStreamEvent(id, at, null, event));
+        return append(event.departmentCode(), (id, at) -> new QueueStreamEvent(id, at, event));
+    }
+
+    @Override
+    public QueueStreamEvent appendAutoLockedEvent(EncounterAutoLockedEvent event) {
+        return append(event.departmentCode(), (id, at) -> new QueueStreamEvent(id, at, event));
     }
 
     private QueueStreamEvent append(String departmentCode, BiFunction<Long, Instant, QueueStreamEvent> eventWithId) {

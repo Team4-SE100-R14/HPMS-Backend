@@ -1,5 +1,6 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 
@@ -25,4 +26,12 @@ public interface EncounterQueueNotifier {
      * @throws RuntimeException when the message could not be handed over
      */
     void notifyEncounterCalled(EncounterCalledEvent event);
+
+    /**
+     * Tells the screens of a department that the system locked a visit left open for 24 hours. Called after the lock is
+     * committed, never inside its transaction, and a failure must not undo the lock.
+     *
+     * @throws RuntimeException when the message could not be handed over
+     */
+    void notifyEncounterAutoLocked(EncounterAutoLockedEvent event);
 }

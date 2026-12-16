@@ -48,6 +48,9 @@ public final class EncounterConstants {
     /** Name of the event that tells a screen a doctor called a patient in. */
     public static final String CALLED_EVENT_NAME = "ENCOUNTER_CALL";
 
+    /** Name of the event that tells a screen the system locked a visit left open for 24 hours. */
+    public static final String AUTO_LOCKED_EVENT_NAME = "ENCOUNTER_AUTO_LOCKED";
+
     /**
      * A screen that reconnects with {@code Last-Event-ID} is sent what it missed, from the last events of each
      * department: at most this many, and none older than the window. What the buffer no longer holds is read again
