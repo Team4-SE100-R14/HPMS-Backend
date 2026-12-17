@@ -22,6 +22,17 @@ public final class PatientConstants {
     /** Prefix of a generated lifetime health record code, {@code HSSK-YY-xxxx}. */
     public static final String HEALTH_RECORD_CODE_PREFIX = "HSSK";
 
+    /** Prefixes of a generated allergy code, {@code DU-YY-xxxx}, and medical history code, {@code TS-YY-xxxx}. */
+    public static final String ALLERGY_CODE_PREFIX = "DU";
+    public static final String MEDICAL_HISTORY_CODE_PREFIX = "TS";
+
+    /** Longest name (substance, condition) and longest note a doctor may enter in a health record. */
+    public static final int HEALTH_RECORD_NAME_MAX_LENGTH = 255;
+    public static final int HEALTH_RECORD_NOTE_MAX_LENGTH = 2000;
+
+    /** Longest reason for stopping a recorded allergy ({@code drug_allergy_history.deactivation_reason}). */
+    public static final int ALLERGY_DEACTIVATION_REASON_MAX_LENGTH = 500;
+
     /** A lookup returns at most this many patients; a longer list is not something a receptionist can verify. */
     public static final int MAX_SEARCH_RESULTS = 20;
 

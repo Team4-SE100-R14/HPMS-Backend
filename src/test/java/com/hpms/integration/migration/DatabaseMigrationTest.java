@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 38;
+    private static final int MIGRATION_COUNT = 40;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -149,6 +149,30 @@ class DatabaseMigrationTest {
 
             // room for the ciphertext of the longest allowed address
             stmt.execute("UPDATE patient SET address = '" + "x".repeat(500) + "' WHERE patient_id = 'p1'");
+        }
+    }
+
+    @Test
+    @DisplayName("The ICD-10 seed can run twice and holds the common chronic diseases, flagged as chronic")
+    void shouldApplyIcd10SeedTwice() throws Exception {
+        String url = newDatabase();
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            String icd10Seed = new String(getClass().getResourceAsStream("/db/seed/04_seed_icd10_diagnoses.sql")
+                    .readAllBytes(), StandardCharsets.UTF_8);
+            stmt.execute(icd10Seed);
+            stmt.execute(icd10Seed);
+
+            var total = stmt.executeQuery("SELECT COUNT(*) FROM icd10_diagnosis");
+            total.next();
+            assertThat(total.getInt(1)).isEqualTo(664);
+
+            var chronic = stmt.executeQuery("SELECT COUNT(*) FROM icd10_diagnosis WHERE is_chronic_disease "
+                    + "AND icd10_code IN ('I10', 'I20', 'I25', 'I50', 'E11', 'E14', 'E78', 'J44', 'J45', 'N18', 'G20', "
+                    + "'G40', 'K74', 'M10')");
+            chronic.next();
+            assertThat(chronic.getInt(1)).isEqualTo(14);
         }
     }
 

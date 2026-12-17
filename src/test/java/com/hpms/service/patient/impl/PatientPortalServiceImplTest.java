@@ -6,11 +6,11 @@ import com.hpms.entity.patient.HealthRecord;
 import com.hpms.entity.patient.Patient;
 import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
-import com.hpms.repository.consultation.ChronicConditionRow;
-import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
+import com.hpms.repository.patient.MedicalHistoryRepository;
+import com.hpms.repository.patient.MedicalHistoryRow;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.patient.PortalPatientResolver;
 import com.hpms.service.security.audit.AccountAuditRecorder;
@@ -27,7 +27,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -54,7 +53,7 @@ class PatientPortalServiceImplTest {
     @Mock private PatientRepository patientRepository;
     @Mock private HealthRecordRepository healthRecordRepository;
     @Mock private DrugAllergyHistoryRepository allergyRepository;
-    @Mock private ClinicalEncounterRepository encounterRepository;
+    @Mock private MedicalHistoryRepository historyRepository;
     @Mock private AccountAuditRecorder audit;
 
     private PiiProtector protector;
@@ -79,13 +78,13 @@ class PatientPortalServiceImplTest {
         when(healthRecordRepository.findByPatient_PatientId("BN-26-0001"))
                 .thenReturn(Optional.of(HealthRecord.builder().recordId("HSSK-26-0001").patient(patient).build()));
         when(allergyRepository.findActiveByPatientId("BN-26-0001")).thenReturn(List.of(
-                new DrugAllergyRow("Penicillin", "ANAPHYLAXIS", "Sốc phản vệ", LocalDate.of(2024, 3, 2)),
-                new DrugAllergyRow("Aspirin", "MILD", "Phát ban nhẹ", LocalDate.of(2025, 6, 11))));
-        when(encounterRepository.findChronicConditions("BN-26-0001", "COMPLETED")).thenReturn(List.of(
-                new ChronicConditionRow("I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
-                        Instant.parse("2025-09-28T03:00:00Z"), Instant.parse("2026-09-28T03:00:00Z"))));
+                new DrugAllergyRow("DU-1", "Penicillin", "ANAPHYLAXIS", "Sốc phản vệ", LocalDate.of(2024, 3, 2)),
+                new DrugAllergyRow("DU-1", "Aspirin", "MILD", "Phát ban nhẹ", LocalDate.of(2025, 6, 11))));
+        when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of(
+                new MedicalHistoryRow("TS-1", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)", LocalDate.of(2025, 9, 28),
+                        null, "ONGOING", true)));
         service = new PatientPortalServiceImpl(new PortalPatientResolver(patientRepository, audit),
-                healthRecordRepository, allergyRepository, encounterRepository, protector, audit);
+                healthRecordRepository, allergyRepository, historyRepository, protector, audit);
     }
 
     private static void assertRefusedWith(Runnable call, String code) {
@@ -113,29 +112,20 @@ class PatientPortalServiceImplTest {
     }
 
     @Test
-    @DisplayName("The chronic diseases come from the signed visits, with the ICD-10 code, the name and the dates in "
-            + "the hospital's calendar")
-    void chronicConditions() {
-        PatientProfileResponse profile = service.profile("usr_patient", null);
-
-        assertThat(profile.chronicConditions()).hasSize(1);
-        PatientProfileResponse.ChronicCondition condition = profile.chronicConditions().get(0);
-        assertThat(condition.icd10Code()).isEqualTo("I10");
-        assertThat(condition.diseaseName()).isEqualTo("Bệnh tăng huyết áp vô căn (nguyên phát)");
-        assertThat(condition.firstDiagnosedDate()).isEqualTo(LocalDate.of(2025, 9, 28));
-        assertThat(condition.lastDiagnosedDate()).isEqualTo(LocalDate.of(2026, 9, 28));
-    }
-
-    @Test
-    @DisplayName("A diagnosis made late in the evening is dated by the hospital's day, not by UTC")
-    void chronicConditionDateFollowsTheHospitalCalendar() {
-        when(encounterRepository.findChronicConditions("BN-26-0001", "COMPLETED")).thenReturn(List.of(
-                new ChronicConditionRow("E11", "Đái tháo đường type 2",
-                        Instant.parse("2026-09-28T18:30:00Z"), Instant.parse("2026-09-28T18:30:00Z"))));
+    @DisplayName("The whole medical history of the record is shown, with the status and the chronic flag")
+    void medicalHistory() {
+        when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of(
+                new MedicalHistoryRow("TS-1", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
+                        LocalDate.of(2025, 9, 28), "Ghi chú của bác sĩ", "ONGOING", true),
+                new MedicalHistoryRow("TS-2", null, "Mổ ruột thừa", LocalDate.of(2019, 7, 9), null, "PAST", false)));
 
         PatientProfileResponse profile = service.profile("usr_patient", null);
 
-        assertThat(profile.chronicConditions().get(0).firstDiagnosedDate()).isEqualTo(LocalDate.of(2026, 9, 29));
+        assertThat(profile.medicalHistory()).containsExactly(
+                new PatientProfileResponse.MedicalHistoryItem("I10", "Bệnh tăng huyết áp vô căn (nguyên phát)",
+                        LocalDate.of(2025, 9, 28), "ONGOING", true),
+                new PatientProfileResponse.MedicalHistoryItem(null, "Mổ ruột thừa", LocalDate.of(2019, 7, 9),
+                        "PAST", false));
     }
 
     @Test
@@ -156,7 +146,7 @@ class PatientPortalServiceImplTest {
         patient.setHealthInsuranceNumber(null);
         patient.setAddress(null);
         when(allergyRepository.findActiveByPatientId("BN-26-0001")).thenReturn(List.of());
-        when(encounterRepository.findChronicConditions("BN-26-0001", "COMPLETED")).thenReturn(List.of());
+        when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of());
         when(healthRecordRepository.findByPatient_PatientId("BN-26-0001")).thenReturn(Optional.empty());
 
         PatientProfileResponse profile = service.profile("usr_patient", null);
@@ -166,7 +156,7 @@ class PatientPortalServiceImplTest {
         assertThat(profile.address()).isNull();
         assertThat(profile.healthRecordId()).isNull();
         assertThat(profile.allergies()).isEmpty();
-        assertThat(profile.chronicConditions()).isEmpty();
+        assertThat(profile.medicalHistory()).isEmpty();
     }
 
     @Test

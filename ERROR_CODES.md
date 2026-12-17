@@ -89,7 +89,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | METHOD_NOT_ALLOWED | SYS_004 | Phương thức HTTP không được hỗ trợ |
 | DATABASE_ERROR | SYS_005 | Thao tác với cơ sở dữ liệu thất bại |
 | INVALID_PARAMETER | SYS_006 | Tham số không hợp lệ |
-| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại |
+| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại; cũng trả về khi dữ liệu vừa được yêu cầu khác cập nhật, cần thử lại (HTTP 409) |
 | UNAUTHORIZED | SYS_008 | Cần đăng nhập hoặc thông tin đăng nhập không hợp lệ |
 | FORBIDDEN | SYS_009 | Bạn không có quyền thực hiện thao tác này |
 | RATE_LIMIT_EXCEEDED | SYS_010 | Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau. |
@@ -175,6 +175,10 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ENCOUNTER_NOT_WAITING | ENC_007 | Lượt khám này không còn ở trạng thái chờ khám (HTTP 409; gọi một lượt không ở trạng thái chờ) |
 | DOCTOR_ALREADY_EXAMINING | ENC_008 | Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới (HTTP 409) |
 | DOCTOR_PROFILE_MISSING | ENC_009 | Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh (HTTP 403) |
+| ALLERGY_ALREADY_RECORDED | ENC_010 | Dị ứng với hoạt chất này đã được ghi nhận ở mức độ tương đương hoặc nặng hơn (HTTP 409; ghi mức nặng hơn thì được) |
+| MEDICAL_HISTORY_ALREADY_RECORDED | ENC_011 | Bệnh này đã có trong tiền sử của bệnh nhân (HTTP 409; trùng mã ICD-10 hoặc tên, cùng đang mắc hoặc cùng ngày chẩn đoán) |
+| HEALTH_RECORD_LOCKED | ENC_012 | Hồ sơ sức khỏe của bệnh nhân đang bị khóa nên không thể ghi hoặc sửa tiền sử (HTTP 409) |
+| HEALTH_RECORD_ENTRY_NOT_FOUND | ENC_013 | Không tìm thấy mục này trong hồ sơ của bệnh nhân, hoặc mục đã ngưng áp dụng (HTTP 404; sửa tiền sử bệnh, ngưng dị ứng) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 

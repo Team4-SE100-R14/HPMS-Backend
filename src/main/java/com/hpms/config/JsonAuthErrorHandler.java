@@ -1,8 +1,10 @@
 package com.hpms.config;
 
+import com.hpms.exception.BaseErrorCode;
 import com.hpms.exception.SystemErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -36,15 +38,22 @@ public class JsonAuthErrorHandler implements AuthenticationEntryPoint, AccessDen
                 SystemErrorCode.FORBIDDEN.message());
     }
 
-    private static void write(HttpServletResponse response, HttpStatus status,
-                              SystemErrorCode errorCode, String message) throws IOException {
+    /** Writes a security rejection response in the standard {@code BaseResponse} JSON format. */
+    static void writeError(HttpServletResponse response, HttpStatus status,
+                           BaseErrorCode errorCode, String message) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         // Fixed, JSON-safe literals only: nothing from the request is echoed back.
         response.getWriter().write("{\"timestamp\":\"" + Instant.now()
                 + "\",\"status\":" + status.value()
                 + ",\"success\":false,\"errorCode\":\"" + errorCode.code()
                 + "\",\"message\":\"" + message + "\"}");
+    }
+
+    private static void write(HttpServletResponse response, HttpStatus status,
+                              SystemErrorCode errorCode, String message) throws IOException {
+        writeError(response, status, errorCode, message);
     }
 }

@@ -47,4 +47,28 @@ public class Session {
     /** Set when a refresh replaced this session; presenting a rotated session again signals token reuse. */
     @Column(name = "rotated_at")
     private Instant rotatedAt;
+
+    /** Set while the workstation screen of this session is locked; {@code null} means unlocked. */
+    @Column(name = "workstation_locked_at")
+    private Instant workstationLockedAt;
+
+    /** Wrong unlock passwords entered since the workstation was locked. */
+    @Builder.Default
+    @Column(name = "unlock_failed_attempts", nullable = false)
+    private int unlockFailedAttempts = 0;
+
+    /** Raised by every write; a write based on an older version is refused (optimistic lock). */
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
+    /** Tells whether the workstation screen of this session is locked. */
+    public boolean isWorkstationLocked() {
+        return workstationLockedAt != null;
+    }
+
+    /** Returns the token family of this session; a session without one is its own family. */
+    public String familyIdOrOwnId() {
+        return familyId != null ? familyId : id;
+    }
 }

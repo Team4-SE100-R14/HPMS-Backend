@@ -131,20 +131,6 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
                          @Param("startedAt") Instant startedAt, @Param("expectedStatus") String expectedStatus,
                          @Param("newStatus") String newStatus);
 
-    /**
-     * The chronic diseases the patient has been diagnosed with: the final diagnoses of the patient's visits in the
-     * given status whose catalog entry is flagged chronic, one line per disease with the first and the latest time
-     * it was diagnosed, the most recent first.
-     */
-    @Query("select new com.hpms.repository.consultation.ChronicConditionRow(i.icd10Code, i.diseaseNameVi, "
-            + "min(e.completionTime), max(e.completionTime)) "
-            + "from ClinicalEncounter e join e.finalDiagnosis i "
-            + "where e.patient.patientId = :patientId and e.status = :status and i.isChronicDisease = true "
-            + "group by i.icd10Code, i.diseaseNameVi "
-            + "order by max(e.completionTime) desc, i.icd10Code")
-    List<ChronicConditionRow> findChronicConditions(@Param("patientId") String patientId,
-                                                    @Param("status") String status);
-
     /** The patient's visits in the given status, the most recent first, with the doctor and the final diagnosis. */
     @Query(value = "select new com.hpms.repository.consultation.PatientEncounterRow("
             + "e.encounterId, e.examDateTime, doc.fullName, dep.departmentName, i.icd10Code, i.diseaseNameVi, "

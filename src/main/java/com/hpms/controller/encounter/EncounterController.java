@@ -1,20 +1,28 @@
 package com.hpms.controller.encounter;
 
+import com.hpms.constant.AuthConstants;
 import com.hpms.constant.ClinicalConstants;
 import com.hpms.constant.EncounterConstants;
 import com.hpms.constant.PatientConstants;
 import com.hpms.controller.common.PageParams;
 import com.hpms.dto.request.encounter.AddendumRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
+import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
+import com.hpms.dto.request.encounter.RecordAllergyRequest;
+import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
 import com.hpms.dto.request.encounter.SignOffRequest;
+import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.encounter.AddendumResponse;
 import com.hpms.dto.response.encounter.CalledEncounterResponse;
+import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.MedicalHistoryEntryResponse;
 import com.hpms.dto.response.encounter.MyEncounterResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
+import com.hpms.dto.response.encounter.RecordedAllergyResponse;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.service.encounter.AddendumOutcome;
 import com.hpms.service.encounter.Caller;
@@ -37,6 +45,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -109,7 +118,8 @@ public class EncounterController {
             Caller caller, @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
         // the stream lasts as long as the token, which is why it also needs the token itself
-        SseEmitter emitter = queueStream.openQueueStream(caller, jwt.getExpiresAt(), lastEventId);
+        SseEmitter emitter = queueStream.openQueueStream(caller,
+                jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID), jwt.getExpiresAt(), lastEventId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 // tell a reverse proxy not to hold the events back
@@ -160,14 +170,54 @@ public class EncounterController {
     }
 
     /**
-     * The health record of the patient of a visit, for the doctor who is examining it: the drug allergies, the chronic
-     * diseases and the medical history, read only. Called once the patient has been called in.
+     * The health record of the patient of a visit, for the doctor who is examining it: the drug allergies and the
+     * past and ongoing conditions. Called once the patient has been called in.
      */
     @GetMapping("/{encounterId}/health-record")
     public ResponseEntity<BaseResponse<ExaminationHealthRecordResponse>> readHealthRecord(
             Caller caller, @PathVariable String encounterId) {
         ExaminationHealthRecordResponse record = healthRecordService.read(caller, encounterId);
         return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Hồ sơ sức khỏe của bệnh nhân", record));
+    }
+
+    /** Adds a drug allergy to the patient of a visit; only the doctor who is examining the visit may do it. */
+    @PostMapping("/{encounterId}/health-record/allergies")
+    public ResponseEntity<BaseResponse<RecordedAllergyResponse>> recordAllergy(
+            Caller caller, @PathVariable String encounterId, @Valid @RequestBody RecordAllergyRequest request) {
+        RecordedAllergyResponse recorded = healthRecordService.recordAllergy(caller, encounterId, request);
+        return noStore(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã ghi nhận tiền sử dị ứng thuốc", recorded));
+    }
+
+    /** Adds a past or ongoing condition to the patient of a visit; only the doctor who is examining it may do it. */
+    @PostMapping("/{encounterId}/health-record/medical-histories")
+    public ResponseEntity<BaseResponse<MedicalHistoryEntryResponse>> recordMedicalHistory(
+            Caller caller, @PathVariable String encounterId,
+            @Valid @RequestBody RecordMedicalHistoryRequest request) {
+        MedicalHistoryEntryResponse recorded = healthRecordService.recordMedicalHistory(caller, encounterId,
+                request);
+        return noStore(ResponseEntity.status(201))
+                .body(BaseResponse.created("Đã ghi nhận tiền sử bệnh lý", recorded));
+    }
+
+    /** Stops an allergy that was entered by mistake from applying; the entry is kept, never deleted. */
+    @PostMapping("/{encounterId}/health-record/allergies/{allergyId}/deactivate")
+    public ResponseEntity<BaseResponse<DeactivatedAllergyResponse>> deactivateAllergy(
+            Caller caller, @PathVariable String encounterId, @PathVariable String allergyId,
+            @Valid @RequestBody DeactivateAllergyRequest request) {
+        DeactivatedAllergyResponse deactivated = healthRecordService.deactivateAllergy(caller, encounterId,
+                allergyId, request);
+        return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Đã ngưng áp dụng dị ứng thuốc", deactivated));
+    }
+
+    /** Changes the status or the notes of a condition, for example when the patient has been treated. */
+    @PatchMapping("/{encounterId}/health-record/medical-histories/{historyId}")
+    public ResponseEntity<BaseResponse<MedicalHistoryEntryResponse>> updateMedicalHistory(
+            Caller caller, @PathVariable String encounterId, @PathVariable String historyId,
+            @Valid @RequestBody UpdateMedicalHistoryRequest request) {
+        MedicalHistoryEntryResponse updated = healthRecordService.updateMedicalHistory(caller, encounterId,
+                historyId, request);
+        return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Đã cập nhật tiền sử bệnh lý", updated));
     }
 
     @PostMapping("/{encounterId}/sign-off")

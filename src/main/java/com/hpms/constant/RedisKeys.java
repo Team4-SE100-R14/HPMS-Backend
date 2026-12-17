@@ -21,6 +21,8 @@ public final class RedisKeys {
     public static final String MFA_SESSION = ROOT + "mfa-session:";
     /** Sessions whose access tokens must no longer be accepted. */
     public static final String REVOKED_SESSION = ROOT + "revoked-session:";
+    /** Cached lock state of a session's workstation; the session row in the database is the source of truth. */
+    public static final String WORKSTATION_LOCK = ROOT + "workstation-lock:";
     /** One-time tickets that open an SSE stream; the key holds the SHA-256 of the ticket, never the ticket. */
     public static final String STREAM_TICKET = ROOT + "stream-ticket:";
     /** Last events of each reception queue, kept so that a screen that reconnects can be sent what it missed. */

@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -74,7 +75,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     // ------------------------------------------------------------------
 
     @Override
-    public SseEmitter openQueueStream(Caller caller, Instant tokenExpiresAt, String lastEventId) {
+    public SseEmitter openQueueStream(Caller caller, String sessionId, Instant tokenExpiresAt, String lastEventId) {
         Set<String> readableDepartmentCodes = ReceptionQueues.departmentCodesReadableBy(caller);
         // every token the application issues has an expiry; a missing one is treated as a full access-token lifetime
         Instant expiresAt = tokenExpiresAt != null ? tokenExpiresAt : clock.instant().plus(AuthConstants.ACCESS_TOKEN_TTL);
@@ -84,7 +85,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
 
         SseEmitter emitter = createEmitter(lifetime.toMillis());
-        Subscriber subscriber = new Subscriber(emitter, readableDepartmentCodes);
+        Subscriber subscriber = new Subscriber(emitter, sessionId, readableDepartmentCodes);
         emitter.onCompletion(() -> subscribers.remove(subscriber));
         emitter.onTimeout(() -> {
             subscribers.remove(subscriber);
@@ -98,6 +99,21 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         sendOrDropSubscriber(subscriber, SseEmitter.event().comment("connected"));
         replayMissed(subscriber, lastEventId);
         return emitter;
+    }
+
+    /** Ends the streams of a session, for example when its workstation is locked. */
+    @Override
+    public void closeSessionStreams(String sessionId) {
+        for (Subscriber subscriber : subscribers) {
+            if (sessionId != null && Objects.equals(sessionId, subscriber.sessionId())) {
+                subscribers.remove(subscriber);
+                try {
+                    subscriber.emitter().complete();
+                } catch (RuntimeException ignored) {
+                    // already finished
+                }
+            }
+        }
     }
 
     /** Overridable so that a test can watch what is sent. */
@@ -190,6 +206,6 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
     }
 
-    private record Subscriber(SseEmitter emitter, Set<String> departmentCodes) {
+    private record Subscriber(SseEmitter emitter, String sessionId, Set<String> departmentCodes) {
     }
 }
