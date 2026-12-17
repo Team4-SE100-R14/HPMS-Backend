@@ -1,8 +1,6 @@
 package com.hpms.service.patient.impl;
 
 import com.hpms.constant.AuditConstants;
-import com.hpms.constant.AccountConstants;
-import com.hpms.enums.EncounterStatus;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.entity.patient.HealthRecord;
@@ -12,11 +10,11 @@ import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.exception.PiiDecryptionException;
 import com.hpms.exception.SystemErrorCode;
-import com.hpms.repository.consultation.ChronicConditionRow;
-import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
 import com.hpms.repository.patient.HealthRecordRepository;
+import com.hpms.repository.patient.MedicalHistoryRepository;
+import com.hpms.repository.patient.MedicalHistoryRow;
 import com.hpms.service.patient.PatientPortalService;
 import com.hpms.service.patient.PortalPatientResolver;
 import com.hpms.service.security.audit.AccountAuditRecorder;
@@ -44,20 +42,20 @@ public class PatientPortalServiceImpl implements PatientPortalService {
     private final PortalPatientResolver patients;
     private final HealthRecordRepository healthRecordRepository;
     private final DrugAllergyHistoryRepository allergyRepository;
-    private final ClinicalEncounterRepository encounterRepository;
+    private final MedicalHistoryRepository historyRepository;
     private final PiiProtector protector;
     private final AccountAuditRecorder audit;
 
     public PatientPortalServiceImpl(PortalPatientResolver patients,
                                     HealthRecordRepository healthRecordRepository,
                                     DrugAllergyHistoryRepository allergyRepository,
-                                    ClinicalEncounterRepository encounterRepository,
+                                    MedicalHistoryRepository historyRepository,
                                     PiiProtector protector,
                                     AccountAuditRecorder audit) {
         this.patients = patients;
         this.healthRecordRepository = healthRecordRepository;
         this.allergyRepository = allergyRepository;
-        this.encounterRepository = encounterRepository;
+        this.historyRepository = historyRepository;
         this.protector = protector;
         this.audit = audit;
     }
@@ -76,9 +74,9 @@ public class PatientPortalServiceImpl implements PatientPortalService {
         List<PatientProfileResponse.Allergy> allergies = allergyRepository
                 .findActiveByPatientId(patient.getPatientId()).stream().map(PatientPortalServiceImpl::toAllergy)
                 .toList();
-        List<PatientProfileResponse.ChronicCondition> chronicConditions = encounterRepository
-                .findChronicConditions(patient.getPatientId(), EncounterStatus.COMPLETED.name()).stream()
-                .map(PatientPortalServiceImpl::toChronicCondition).toList();
+        List<PatientProfileResponse.MedicalHistoryItem> medicalHistory = healthRecordId == null ? List.of()
+                : historyRepository.findRowsByRecordId(healthRecordId).stream()
+                        .map(PatientPortalServiceImpl::toMedicalHistoryItem).toList();
 
         PatientProfileResponse profile = new PatientProfileResponse(patient.getPatientId(), healthRecordId,
                 patient.getFullName(), patient.getDateOfBirth(), patient.getGender(), patient.getAddress(),
@@ -87,13 +85,13 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                 new PatientProfileResponse.EmergencyContact(patient.getEmergencyContactName(),
                         protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone())),
                 decryptStoredValue(patient.getHealthInsuranceNumber(), patient.getPatientId()),
-                patient.getRegistrationDate(), allergies, chronicConditions);
+                patient.getRegistrationDate(), allergies, medicalHistory);
 
         audit.record(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, patient.getPatientId(),
                 AuditJson.object()
                         .put("card", CARD_PROFILE)
                         .put("allergyCount", String.valueOf(allergies.size()))
-                        .put("chronicConditionCount", String.valueOf(chronicConditions.size()))
+                        .put("medicalHistoryCount", String.valueOf(medicalHistory.size()))
                         .build());
         return profile;
     }
@@ -150,10 +148,9 @@ public class PatientPortalServiceImpl implements PatientPortalService {
         }
     }
 
-    private static PatientProfileResponse.ChronicCondition toChronicCondition(ChronicConditionRow row) {
-        return new PatientProfileResponse.ChronicCondition(row.icd10Code(), row.diseaseName(),
-                row.firstDiagnosedAt().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate(),
-                row.lastDiagnosedAt().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate());
+    private static PatientProfileResponse.MedicalHistoryItem toMedicalHistoryItem(MedicalHistoryRow row) {
+        return new PatientProfileResponse.MedicalHistoryItem(row.icd10Code(), row.conditionName(),
+                row.diagnosisDate(), row.status(), row.chronicDisease());
     }
 
     private static PatientProfileResponse.Allergy toAllergy(DrugAllergyRow row) {

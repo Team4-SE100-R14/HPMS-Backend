@@ -2,14 +2,22 @@ package com.hpms.controller.encounter;
 
 import com.hpms.dto.request.encounter.AddendumRequest;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
-import com.hpms.dto.response.encounter.CalledEncounterResponse;
+import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
+import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.SignOffRequest;
+import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
 import com.hpms.dto.response.encounter.AddendumResponse;
+import com.hpms.dto.response.encounter.CalledEncounterResponse;
+import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
+import com.hpms.dto.response.encounter.MedicalHistoryEntryResponse;
 import com.hpms.dto.response.encounter.MyEncounterResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
+import com.hpms.dto.response.encounter.RecordedAllergyResponse;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
+import com.hpms.enums.AllergySeverity;
+import com.hpms.enums.MedicalHistoryStatus;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
@@ -51,6 +59,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -499,15 +508,13 @@ class EncounterControllerTest {
 
     private static final ExaminationHealthRecordResponse HEALTH_RECORD = new ExaminationHealthRecordResponse(
             ENCOUNTER, "BN-26-0001", "HSSK-26-0001",
-            List.of(new ExaminationHealthRecordResponse.Allergy("Penicillin", "ANAPHYLAXIS", "Sốc phản vệ",
+            List.of(new ExaminationHealthRecordResponse.Allergy("DU-26-0001", "Penicillin", "ANAPHYLAXIS", "Sốc phản vệ",
                     LocalDate.of(2026, 1, 5))),
-            List.of(new ExaminationHealthRecordResponse.ChronicCondition("I10", "Tăng huyết áp vô căn",
-                    LocalDate.of(2026, 3, 1), LocalDate.of(2026, 10, 2))),
-            List.of(new ExaminationHealthRecordResponse.MedicalHistoryItem("Đái tháo đường type 2",
-                    LocalDate.of(2024, 5, 2), "Đang dùng metformin", "ONGOING")));
+            List.of(new ExaminationHealthRecordResponse.MedicalHistoryItem("TS-26-0001", "I10", "Tăng huyết áp vô căn",
+                    LocalDate.of(2026, 3, 1), "Đang dùng amlodipine", "ONGOING", true)));
 
     @Test
-    @DisplayName("A doctor reads the health record of the visit: 200 with allergies, chronic diseases and history, nothing cacheable")
+    @DisplayName("A doctor reads the health record of the visit: 200 with allergies and history, nothing cacheable")
     void readHealthRecord() throws Exception {
         when(healthRecordService.read(any(), eq(ENCOUNTER))).thenReturn(HEALTH_RECORD);
 
@@ -523,9 +530,12 @@ class EncounterControllerTest {
                 .andExpect(jsonPath("$.data.allergies[0].severity").value("ANAPHYLAXIS"))
                 .andExpect(jsonPath("$.data.allergies[0].manifestation").value("Sốc phản vệ"))
                 .andExpect(jsonPath("$.data.allergies[0].recordedDate").value("2026-01-05"))
-                .andExpect(jsonPath("$.data.chronicConditions[0].icd10Code").value("I10"))
-                .andExpect(jsonPath("$.data.chronicConditions[0].lastDiagnosedDate").value("2026-10-02"))
-                .andExpect(jsonPath("$.data.medicalHistory[0].conditionName").value("Đái tháo đường type 2"))
+                .andExpect(jsonPath("$.data.allergies[0].allergyId").value("DU-26-0001"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].historyId").value("TS-26-0001"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].icd10Code").value("I10"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].description").value("Đang dùng amlodipine"))
+                .andExpect(jsonPath("$.data.medicalHistory[0].chronicDisease").value(true))
+                .andExpect(jsonPath("$.data.medicalHistory[0].conditionName").value("Tăng huyết áp vô căn"))
                 .andExpect(jsonPath("$.data.medicalHistory[0].status").value("ONGOING"));
 
         ArgumentCaptor<Caller> caller = ArgumentCaptor.forClass(Caller.class);
@@ -562,6 +572,131 @@ class EncounterControllerTest {
                     .andExpect(status().isForbidden());
         }
         mockMvc.perform(get("/api/v1/encounters/" + ENCOUNTER + "/health-record")).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(healthRecordService);
+    }
+
+    @Test
+    @DisplayName("A doctor records an allergy: 201 with the saved entry, nothing cacheable")
+    void recordAllergy() throws Exception {
+        when(healthRecordService.recordAllergy(any(), eq(ENCOUNTER), any())).thenReturn(new RecordedAllergyResponse(
+                "DU-26-0001", "Penicillin", "SEVERE", "Khó thở", LocalDate.of(2026, 11, 26), false));
+
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/health-record/allergies")
+                        .with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"activeIngredient": "Penicillin", "severity": "SEVERE",
+                                 "clinicalManifestation": "Khó thở", "recordedDate": "2026-11-26"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.allergyId").value("DU-26-0001"))
+                .andExpect(jsonPath("$.data.matchesFormulary").value(false));
+
+        verify(healthRecordService).recordAllergy(any(), eq(ENCOUNTER), eq(new RecordAllergyRequest("Penicillin",
+                AllergySeverity.SEVERE, "Khó thở", LocalDate.of(2026, 11, 26))));
+    }
+
+    @Test
+    @DisplayName("A doctor records a condition: 201 with the saved entry and whether it is chronic")
+    void recordMedicalHistory() throws Exception {
+        when(healthRecordService.recordMedicalHistory(any(), eq(ENCOUNTER), any())).thenReturn(
+                new MedicalHistoryEntryResponse("TS-26-0001", "E11", "Đái tháo đường type 2",
+                        LocalDate.of(2024, 5, 2), null, "ONGOING", true));
+
+        mockMvc.perform(post("/api/v1/encounters/" + ENCOUNTER + "/health-record/medical-histories")
+                        .with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"icd10Code": "E11", "diagnosisDate": "2024-05-02", "status": "ONGOING"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.historyId").value("TS-26-0001"))
+                .andExpect(jsonPath("$.data.chronicDisease").value(true));
+    }
+
+    @Test
+    @DisplayName("An entry with a missing or unknown value is refused before it reaches the service")
+    void invalidHealthRecordEntries() throws Exception {
+        String healthRecordUrl = "/api/v1/encounters/" + ENCOUNTER + "/health-record";
+        for (String body : List.of("{\"severity\": \"MILD\"}", "{\"activeIngredient\": \"Aspirin\"}",
+                "{\"activeIngredient\": \"Aspirin\", \"severity\": \"VERY_BAD\"}")) {
+            mockMvc.perform(post(healthRecordUrl + "/allergies").with(TestTokens.access(Role.DOCTOR))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        for (String body : List.of("{\"icd10Code\": \"E11\", \"status\": \"ONGOING\"}",
+                "{\"icd10Code\": \"E11\", \"diagnosisDate\": \"2024-05-02\"}",
+                "{\"icd10Code\": \"E11\", \"diagnosisDate\": \"2024-05-02\", \"status\": \"CURED\"}")) {
+            mockMvc.perform(post(healthRecordUrl + "/medical-histories").with(TestTokens.access(Role.DOCTOR))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+
+        verifyNoInteractions(healthRecordService);
+    }
+
+    @Test
+    @DisplayName("A doctor changes the status of a condition, and stops an allergy with a reason: 200, nothing cacheable")
+    void changeHealthRecordEntries() throws Exception {
+        when(healthRecordService.updateMedicalHistory(any(), eq(ENCOUNTER), eq("TS-26-0001"),
+                eq(new UpdateMedicalHistoryRequest(MedicalHistoryStatus.TREATED, null)))).thenReturn(
+                new MedicalHistoryEntryResponse("TS-26-0001", "J18", "Viêm phổi", LocalDate.of(2026, 5, 2), null,
+                        "TREATED", false));
+        when(healthRecordService.deactivateAllergy(any(), eq(ENCOUNTER), eq("DU-26-0001"),
+                eq(new DeactivateAllergyRequest("Nhập nhầm hoạt chất")))).thenReturn(
+                new DeactivatedAllergyResponse("DU-26-0001", "Amoxicillin", Instant.parse("2026-12-16T03:00:00Z")));
+        String healthRecordUrl = "/api/v1/encounters/" + ENCOUNTER + "/health-record";
+
+        mockMvc.perform(patch(healthRecordUrl + "/medical-histories/TS-26-0001").with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\": \"TREATED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.status").value("TREATED"));
+        mockMvc.perform(post(healthRecordUrl + "/allergies/DU-26-0001/deactivate")
+                        .with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \"Nhập nhầm hoạt chất\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.allergyId").value("DU-26-0001"));
+    }
+
+    @Test
+    @DisplayName("Stopping an allergy needs a reason, an unknown status is refused, and other roles get 403")
+    void refusedHealthRecordChanges() throws Exception {
+        String healthRecordUrl = "/api/v1/encounters/" + ENCOUNTER + "/health-record";
+        mockMvc.perform(post(healthRecordUrl + "/allergies/DU-26-0001/deactivate")
+                        .with(TestTokens.access(Role.DOCTOR)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \" \"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch(healthRecordUrl + "/medical-histories/TS-26-0001").with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\": \"CURED\"}"))
+                .andExpect(status().isBadRequest());
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PATIENT)) {
+            mockMvc.perform(patch(healthRecordUrl + "/medical-histories/TS-26-0001").with(TestTokens.access(role))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"status\": \"TREATED\"}"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post(healthRecordUrl + "/allergies/DU-26-0001/deactivate").with(TestTokens.access(role))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"Nhầm\"}"))
+                    .andExpect(status().isForbidden());
+        }
+
+        verifyNoInteractions(healthRecordService);
+    }
+
+    @Test
+    @DisplayName("Only a doctor adds to a health record: every other role gets 403")
+    void healthRecordEntriesOnlyForDoctors() throws Exception {
+        String healthRecordUrl = "/api/v1/encounters/" + ENCOUNTER + "/health-record";
+        for (Role role : List.of(Role.RECEPTIONIST, Role.NURSE, Role.ADMIN, Role.PARACLINICAL_TECHNICIAN, Role.PATIENT)) {
+            mockMvc.perform(post(healthRecordUrl + "/allergies").with(TestTokens.access(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"activeIngredient\": \"Aspirin\", \"severity\": \"MILD\"}"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post(healthRecordUrl + "/medical-histories").with(TestTokens.access(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"icd10Code\": \"E11\", \"diagnosisDate\": \"2024-05-02\", "
+                                    + "\"status\": \"ONGOING\"}"))
+                    .andExpect(status().isForbidden());
+        }
 
         verifyNoInteractions(healthRecordService);
     }

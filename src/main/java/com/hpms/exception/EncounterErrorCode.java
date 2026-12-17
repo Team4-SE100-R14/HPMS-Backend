@@ -29,7 +29,15 @@ public enum EncounterErrorCode implements BaseErrorCode {
             HttpStatus.CONFLICT),
     DOCTOR_PROFILE_MISSING("ENC_009",
             "Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh. Vui lòng liên hệ Quản trị viên.",
-            HttpStatus.FORBIDDEN);
+            HttpStatus.FORBIDDEN),
+    ALLERGY_ALREADY_RECORDED("ENC_010",
+            "Dị ứng với hoạt chất này đã được ghi nhận ở mức độ tương đương hoặc nặng hơn.", HttpStatus.CONFLICT),
+    MEDICAL_HISTORY_ALREADY_RECORDED("ENC_011",
+            "Bệnh này đã có trong tiền sử của bệnh nhân.", HttpStatus.CONFLICT),
+    HEALTH_RECORD_LOCKED("ENC_012",
+            "Hồ sơ sức khỏe của bệnh nhân đang bị khóa nên không thể ghi hoặc sửa tiền sử.", HttpStatus.CONFLICT),
+    HEALTH_RECORD_ENTRY_NOT_FOUND("ENC_013",
+            "Không tìm thấy mục này trong hồ sơ của bệnh nhân, hoặc mục đã ngưng áp dụng.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;
