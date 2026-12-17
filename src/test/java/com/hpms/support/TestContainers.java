@@ -25,7 +25,8 @@ public final class TestContainers {
         private static final PostgreSQLContainer INSTANCE = start();
 
         private static PostgreSQLContainer start() {
-            PostgreSQLContainer container = new PostgreSQLContainer("postgres:16-alpine");
+            PostgreSQLContainer container = new PostgreSQLContainer("postgres:16-alpine")
+                    .withCommand("postgres", "-c", "max_connections=300");
             container.start();
             return container;
         }

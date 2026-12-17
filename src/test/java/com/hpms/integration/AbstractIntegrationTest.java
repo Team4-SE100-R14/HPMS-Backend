@@ -48,6 +48,8 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+        // Keep each cached Spring test context small so multiple contexts never exhaust shared Postgres connections
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
 
         var redis = TestContainers.redis();
         registry.add("spring.data.redis.host", redis::getHost);
