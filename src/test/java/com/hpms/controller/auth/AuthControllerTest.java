@@ -31,6 +31,7 @@ import java.time.Duration;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -254,6 +255,16 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("Logout without an access token should use the refresh cookie and clear it")
+    void logoutWithRefreshCookie() throws Exception {
+        mockMvc.perform(post(BASE + "/logout").cookie(new MockCookie("refresh_token", "old-refresh")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
+
+        verify(sessionService).logoutByRefreshToken("old-refresh", false);
+    }
+
+    @Test
     @DisplayName("Logout with allDevices should end every session")
     void logoutAllDevices() throws Exception {
         mockMvc.perform(post(BASE + "/logout").with(TestTokens.access(Role.DOCTOR))
@@ -269,6 +280,8 @@ class AuthControllerTest {
     void logoutAccess() throws Exception {
         mockMvc.perform(post(BASE + "/logout").with(TestTokens.passwordChangeOnly(Role.DOCTOR)))
                 .andExpect(status().isOk());
+        doThrow(new AppException(AuthErrorCode.REFRESH_TOKEN_INVALID))
+                .when(sessionService).logoutByRefreshToken(null, false);
         mockMvc.perform(post(BASE + "/logout")).andExpect(status().isUnauthorized());
         mockMvc.perform(post(BASE + "/logout").with(TestTokens.mfaPending())).andExpect(status().isForbidden());
     }

@@ -84,4 +84,6 @@ public final class AuditConstants {
     public static final String ENTITY_REFRESH_REUSE = "auth.refresh.reuse";
     public static final String ENTITY_LOGOUT = "auth.logout";
     public static final String ENTITY_LOGOUT_ALL = "auth.logout.all";
+    public static final String ENTITY_WORKSTATION_LOCK = "auth.workstation.lock";
+    public static final String ENTITY_WORKSTATION_UNLOCK = "auth.workstation.unlock";
 }

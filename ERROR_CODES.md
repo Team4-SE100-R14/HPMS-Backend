@@ -89,7 +89,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | METHOD_NOT_ALLOWED | SYS_004 | Phương thức HTTP không được hỗ trợ |
 | DATABASE_ERROR | SYS_005 | Thao tác với cơ sở dữ liệu thất bại |
 | INVALID_PARAMETER | SYS_006 | Tham số không hợp lệ |
-| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại |
+| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại; cũng trả về khi dữ liệu vừa được yêu cầu khác cập nhật, cần thử lại (HTTP 409) |
 | UNAUTHORIZED | SYS_008 | Cần đăng nhập hoặc thông tin đăng nhập không hợp lệ |
 | FORBIDDEN | SYS_009 | Bạn không có quyền thực hiện thao tác này |
 | RATE_LIMIT_EXCEEDED | SYS_010 | Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau. |
