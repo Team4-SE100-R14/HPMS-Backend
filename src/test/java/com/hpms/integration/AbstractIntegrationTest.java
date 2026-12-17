@@ -58,6 +58,8 @@ public abstract class AbstractIntegrationTest {
         // Saving a sheet waits for its evaluation, so a test sees the alert as soon as the response arrives and the
         // cleaner never truncates tables under a running evaluation
         registry.add("hpms.monitoring.evaluation-budget", () -> "30s");
+        // The auto-lock runs only when a test calls it, never in the middle of another test
+        registry.add("app.encounter.auto-lock.initial-delay", () -> "P1D");
     }
 
     @AfterEach

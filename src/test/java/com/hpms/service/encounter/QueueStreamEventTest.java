@@ -1,5 +1,6 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -42,7 +43,7 @@ class QueueStreamEventTest {
     @Test
     @DisplayName("A patient called in is a called event, named ENCOUNTER_CALL, with the call as data")
     void calledEvent() {
-        QueueStreamEvent event = new QueueStreamEvent(8, AT, null, called());
+        QueueStreamEvent event = new QueueStreamEvent(8, AT, called());
 
         assertThat(event.sseName()).isEqualTo("ENCOUNTER_CALL");
         assertThat(event.payload()).isEqualTo(called());
@@ -50,10 +51,22 @@ class QueueStreamEventTest {
     }
 
     @Test
+    @DisplayName("A visit the system locked is named ENCOUNTER_AUTO_LOCKED and survives being kept as JSON")
+    void autoLockedEvent() {
+        EncounterAutoLockedEvent locked = new EncounterAutoLockedEvent("PK-1", "DEP_OUTPATIENT", 3, "WAITING", AT);
+        QueueStreamEvent event = new QueueStreamEvent(9, AT, locked);
+
+        assertThat(event.sseName()).isEqualTo("ENCOUNTER_AUTO_LOCKED");
+        assertThat(event.payload()).isEqualTo(locked);
+        assertThat(event.departmentCode()).isEqualTo("DEP_OUTPATIENT");
+        assertThat(mapper.readValue(mapper.writeValueAsString(event), QueueStreamEvent.class)).isEqualTo(event);
+    }
+
+    @Test
     @DisplayName("Both kinds survive being written as JSON and read back")
     void jsonRoundTrip() {
         QueueStreamEvent queued = new QueueStreamEvent(7, AT, queued());
-        QueueStreamEvent called = new QueueStreamEvent(8, AT, null, called());
+        QueueStreamEvent called = new QueueStreamEvent(8, AT, called());
 
         assertThat(mapper.readValue(mapper.writeValueAsString(queued), QueueStreamEvent.class)).isEqualTo(queued);
         QueueStreamEvent readBack = mapper.readValue(mapper.writeValueAsString(called), QueueStreamEvent.class);
@@ -76,7 +89,7 @@ class QueueStreamEventTest {
     @Test
     @DisplayName("The JSON of an event holds the parts of the record only, not the helper methods")
     void jsonHoldsNothingElse() {
-        String json = mapper.writeValueAsString(new QueueStreamEvent(8, AT, null, called()));
+        String json = mapper.writeValueAsString(new QueueStreamEvent(8, AT, called()));
 
         assertThat(json).contains("\"id\"", "\"at\"", "\"event\"", "\"called\"");
         assertThat(json).doesNotContain("sseName", "payload", "departmentCode\":\"DEP_OUTPATIENT\",\"departmentCode");

@@ -2,6 +2,7 @@ package com.hpms.service.encounter.impl;
 
 import com.hpms.constant.AuthConstants;
 import com.hpms.constant.EncounterConstants;
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.service.encounter.EncounterQueueNotifier;
@@ -157,6 +158,15 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     @Override
     public void notifyEncounterCalled(EncounterCalledEvent event) {
         publish(buffer.appendCalledEvent(event), event.departmentCode());
+    }
+
+    // ------------------------------------------------------------------
+    // The system locked a visit left open for 24 hours
+    // ------------------------------------------------------------------
+
+    @Override
+    public void notifyEncounterAutoLocked(EncounterAutoLockedEvent event) {
+        publish(buffer.appendAutoLockedEvent(event), event.departmentCode());
     }
 
     /** Sends the event to the screens that may read the queue of the department. */

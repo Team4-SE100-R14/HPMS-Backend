@@ -3,6 +3,7 @@ package com.hpms.dto.response.encounter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.enums.EncounterStatus;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,6 +14,7 @@ import java.time.Period;
  * Nothing that reaches the patient (citizen ID, phone numbers, address) is part of it. A value that was never saved is
  * {@code null}.
  *
+ * @param status    the status of the visit; {@code AUTO_LOCKED} when the system closed it after 24 hours
  * @param editable  whether the doctor can save changes now, decided by the server: {@code true} only while the visit is
  *                  in progress and not locked. The screen follows it instead of repeating the rule
  * @param startedAt when the doctor called the patient in; {@code null} for a visit under way before it was recorded
@@ -38,7 +40,7 @@ public record ExaminationResponse(
                                            LocalDate hospitalToday, Instant savedAt) {
         return new ExaminationResponse(
                 encounter.getEncounterId(),
-                encounter.getStatus(),
+                EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()),
                 editable,
                 Patient.from(encounter.getPatient(), hospitalToday),
                 encounter.getQueueNumber(),

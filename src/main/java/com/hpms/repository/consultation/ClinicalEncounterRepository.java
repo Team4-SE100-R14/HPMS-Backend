@@ -2,13 +2,17 @@ package com.hpms.repository.consultation;
 
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import org.hibernate.jpa.SpecHints;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
@@ -17,6 +21,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncounter, String> {
+
+    /** Hibernate's lock timeout that stands for {@code SKIP LOCKED}. */
+    String SKIP_LOCKED = "-2";
 
     /** Whether the doctor is the examining doctor of an encounter of this patient that is not yet locked. */
     @Query("select count(e) > 0 from ClinicalEncounter e "
@@ -71,6 +78,25 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     Optional<ClinicalEncounter> findByIdForUpdate(@Param("encounterId") String encounterId);
 
     /**
+     * The same lock, without waiting: the answer is empty when another transaction holds the row, so the job that
+     * closes old visits never stands in the way of a doctor.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = SpecHints.HINT_SPEC_LOCK_TIMEOUT, value = SKIP_LOCKED))
+    @Query("select e from ClinicalEncounter e where e.encounterId = :encounterId")
+    Optional<ClinicalEncounter> findByIdForUpdateSkipLocked(@Param("encounterId") String encounterId);
+
+    /**
+     * The codes of the visits in one of the given statuses whose patient was received at or before
+     * {@code receivedUntil}, in the order of the codes, starting after {@code afterEncounterId}.
+     */
+    @Query("select e.encounterId from ClinicalEncounter e where e.status in :statuses "
+            + "and e.examDateTime <= :receivedUntil and e.encounterId > :afterEncounterId order by e.encounterId")
+    List<String> findOverdueEncounterIds(@Param("statuses") Collection<String> statuses,
+                                         @Param("receivedUntil") Instant receivedUntil,
+                                         @Param("afterEncounterId") String afterEncounterId, Limit limit);
+
+    /**
      * Whether the doctor is treating this patient right now: has an encounter of the patient that is not locked
      * and in one of {@code activeStatuses} (a patient who is only waiting does not count).
      */
@@ -107,8 +133,8 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
 
     /** The patient's visits in the given status, the most recent first, with the doctor and the final diagnosis. */
     @Query(value = "select new com.hpms.repository.consultation.PatientEncounterRow("
-            + "e.encounterId, e.examDateTime, doc.fullName, dep.departmentName, i.icd10Code, i.diseaseNameVi) "
-            + "from ClinicalEncounter e left join e.doctor doc left join doc.department dep "
+            + "e.encounterId, e.examDateTime, doc.fullName, dep.departmentName, i.icd10Code, i.diseaseNameVi, "
+            + "e.closureNote) from ClinicalEncounter e left join e.doctor doc left join doc.department dep "
             + "left join e.finalDiagnosis i "
             + "where e.patient.patientId = :patientId and e.status = :status "
             + "order by e.examDateTime desc, e.encounterId",
