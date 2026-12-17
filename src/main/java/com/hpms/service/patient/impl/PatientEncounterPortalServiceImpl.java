@@ -122,7 +122,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
 
         PatientEncounterDetailResponse response = new PatientEncounterDetailResponse(
                 encounter.getEncounterId(), hospitalDayOf(encounter.getExamDateTime()), encounter.getCompletionTime(),
-                encounter.getStatus(), doctorOf(encounter), diagnosisOf(encounter.getFinalDiagnosis()),
+                EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()), doctorOf(encounter), diagnosisOf(encounter.getFinalDiagnosis()),
                 encounter.getTreatmentConclusion(), joinedInstructionsOf(prescriptions),
                 prescriptions.stream().map(prescription -> toPrescription(prescription,
                         medicinesByPrescription.getOrDefault(prescription.getPrescriptionId(), List.of()))).toList(),
@@ -215,7 +215,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         DiagnosisResponse diagnosis = row.icd10Code() == null ? null
                 : new DiagnosisResponse(row.icd10Code(), row.diseaseName());
         return new PatientEncounterSummaryResponse(row.encounterId(), hospitalDayOf(row.examDateTime()),
-                EncounterStatus.COMPLETED.name(), row.doctorName(), row.departmentName(), diagnosis);
+                EncounterStatus.reportedStatus(EncounterStatus.COMPLETED.name(), row.closureNote()), row.doctorName(), row.departmentName(), diagnosis);
     }
 
     private static LocalDate hospitalDayOf(java.time.Instant examDateTime) {

@@ -1,5 +1,6 @@
 package com.hpms.service.encounter;
 
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 
@@ -22,6 +23,9 @@ public interface QueueEventBuffer {
 
     /** Same as {@link #appendQueuedEvent} for a patient a doctor called in; kept with the events of its department. */
     QueueStreamEvent appendCalledEvent(EncounterCalledEvent event);
+
+    /** Same as {@link #appendQueuedEvent} for a visit the system locked; kept with the events of its department. */
+    QueueStreamEvent appendAutoLockedEvent(EncounterAutoLockedEvent event);
 
     /** Remembered events of these departments with an id above {@code afterId}, oldest first; empty if unavailable. */
     List<QueueStreamEvent> findEventsAfter(Collection<String> departmentCodes, long afterId);

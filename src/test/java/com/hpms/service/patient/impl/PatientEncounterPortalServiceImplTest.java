@@ -111,9 +111,9 @@ class PatientEncounterPortalServiceImplTest {
         when(encounterRepository.findPatientEncounters(eq("BN-26-0001"), eq("COMPLETED"), any())).thenReturn(
                 new PageImpl<>(List.of(
                         new PatientEncounterRow(ENCOUNTER, Instant.parse("2026-09-28T18:30:00Z"), "Phan Huỳnh Hùng",
-                                "Khoa Tim mạch", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)"),
+                                "Khoa Tim mạch", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)", null),
                         new PatientEncounterRow("PK-26-0100", Instant.parse("2026-08-01T03:00:00Z"), null, null,
-                                null, null)),
+                                null, null, "AUTO_LOCKED_24H_INACTIVITY")),
                         PageRequest.of(0, 10), 2));
 
         Page<PatientEncounterSummaryResponse> page = service.listCompletedEncounters("usr_patient", null, PageRequest.of(0, 10));
@@ -127,6 +127,7 @@ class PatientEncounterPortalServiceImplTest {
         assertThat(first.departmentName()).isEqualTo("Khoa Tim mạch");
         assertThat(first.diagnosis().icd10Code()).isEqualTo("I10");
         PatientEncounterSummaryResponse second = page.getContent().get(1);
+        assertThat(second.status()).isEqualTo("AUTO_LOCKED");
         assertThat(second.doctorName()).isNull();
         assertThat(second.diagnosis()).isNull();
 

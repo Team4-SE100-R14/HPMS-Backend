@@ -1,5 +1,6 @@
 package com.hpms.service.encounter.impl;
 
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.exception.AppException;
@@ -301,6 +302,24 @@ class SseEncounterQueueBrokerTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
+    // ---------------- the system locks a visit ----------------
+
+    @Test
+    @DisplayName("An auto-lock reaches the screens of its department only, and is replayed to one that missed it")
+    void autoLockGoesToItsDepartment() {
+        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), SESSION_ID, in(900), null);
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), SESSION_ID, in(900), null);
+
+        broker.notifyEncounterAutoLocked(new EncounterAutoLockedEvent("PK-1", "DEP_OUTPATIENT", 3, "WAITING", NOW));
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), SESSION_ID, in(900), "0");
+
+        assertThat(emitters.get(0).frames()).noneMatch(frame -> frame.contains("ENCOUNTER_AUTO_LOCKED"));
+        for (RecordingEmitter emitter : emitters.subList(1, 3)) {
+            assertThat(emitter.frames())
+                    .anyMatch(frame -> frame.contains("ENCOUNTER_AUTO_LOCKED") && frame.contains("PK-1"));
+        }
+    }
+
     @Test
     @DisplayName("Closing a session ends only its streams; the other screens keep receiving events")
     void closingASessionEndsOnlyItsStreams() {
@@ -376,7 +395,14 @@ class SseEncounterQueueBrokerTest {
             if (failing) {
                 throw new IllegalStateException("no id");
             }
-            QueueStreamEvent streamEvent = new QueueStreamEvent(next++, NOW, null, event);
+            QueueStreamEvent streamEvent = new QueueStreamEvent(next++, NOW, event);
+            kept.add(streamEvent);
+            return streamEvent;
+        }
+
+        @Override
+        public QueueStreamEvent appendAutoLockedEvent(EncounterAutoLockedEvent event) {
+            QueueStreamEvent streamEvent = new QueueStreamEvent(next++, NOW, event);
             kept.add(streamEvent);
             return streamEvent;
         }

@@ -1,5 +1,6 @@
 package com.hpms.integration.encounter;
 
+import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.dto.response.encounter.EncounterCalledEvent;
 import com.hpms.dto.response.encounter.QueueItemResponse;
 import com.hpms.integration.AbstractIntegrationTest;
@@ -86,5 +87,20 @@ class QueueEventBufferIntegrationTest extends AbstractIntegrationTest {
         assertThat(replayed.get(0).sseName()).isEqualTo("ENCOUNTER_CALL");
         assertThat(replayed.get(0).called().queueNumber()).isEqualTo(4);
         assertThat(replayed.get(0).called().doctorName()).isEqualTo("Phan Huỳnh Hùng");
+    }
+
+    @Test
+    @DisplayName("An auto-lock is kept with the events of its department and replayed under its own name")
+    void autoLocksAreKeptAndReplayed() {
+        EncounterAutoLockedEvent locked = new EncounterAutoLockedEvent("PK-1", "DEP_OUTPATIENT", 4, "WAITING",
+                Instant.parse("2026-12-16T03:00:00Z"));
+        QueueStreamEvent kept = buffer.appendAutoLockedEvent(locked);
+
+        List<QueueStreamEvent> replayed = buffer.findEventsAfter(List.of("DEP_OUTPATIENT"), kept.id() - 1);
+
+        assertThat(replayed).singleElement().satisfies(event -> {
+            assertThat(event.sseName()).isEqualTo("ENCOUNTER_AUTO_LOCKED");
+            assertThat(event.autoLocked()).isEqualTo(locked);
+        });
     }
 }

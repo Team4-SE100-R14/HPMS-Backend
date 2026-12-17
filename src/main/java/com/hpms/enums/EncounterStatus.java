@@ -1,5 +1,7 @@
 package com.hpms.enums;
 
+import com.hpms.constant.ClinicalConstants;
+
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -52,6 +54,15 @@ public enum EncounterStatus {
     /** @return {@code true} when {@code value} is exactly the name of this status */
     public boolean is(String value) {
         return name().equals(value);
+    }
+
+    /**
+     * The status an answer of the API carries. It is the stored one, except that a visit the 24-hour job closed, stored
+     * as {@link #COMPLETED} like one the doctor signed, is told apart as {@link ClinicalConstants#AUTO_LOCKED_STATUS}.
+     */
+    public static String reportedStatus(String storedStatus, String closureNote) {
+        return COMPLETED.is(storedStatus) && ClinicalConstants.AUTO_LOCK_NOTE.equals(closureNote)
+                ? ClinicalConstants.AUTO_LOCKED_STATUS : storedStatus;
     }
 
     /** @return the names of the statuses of a visit that is not finished, as stored in the database */

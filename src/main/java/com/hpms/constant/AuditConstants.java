@@ -25,6 +25,9 @@ public final class AuditConstants {
     public static final String ACTION_EXPORT = "EXPORT";
     public static final String ACTION_TRIGGER_AI_REPORT = "TRIGGER_AI_REPORT";
 
+    /** Who acted when no person did: such an entry has no actor account and names this one in its detail. */
+    public static final String SYSTEM_ACTOR = "SYSTEM_DAEMON";
+
     // outcome
     public static final String OUTCOME_SUCCESS = "SUCCESS";
     public static final String OUTCOME_FAILURE = "FAILURE";
