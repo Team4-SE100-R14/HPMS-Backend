@@ -112,6 +112,32 @@ hpms:
     api-key: ${RXCHECK_API_KEY:}
     connect-timeout-ms: ${RXCHECK_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${RXCHECK_READ_TIMEOUT_MS:5000}
+  # -------------------------------------------------------------------
+  # Monthly AI report workflow (UC-REPORT-07)
+  # -------------------------------------------------------------------
+  # The n8n webhook listener is optional: without it the run is still recorded and audited, and the administrator
+  # receives the SRS fallback notice ("AI summary unavailable. Delivering standard statistical report.").
+  ai-report:
+    webhook-url: ${AI_REPORT_WEBHOOK_URL:}
+    webhook-token: ${AI_REPORT_WEBHOOK_TOKEN:}
+    connect-timeout-ms: ${AI_REPORT_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${AI_REPORT_READ_TIMEOUT_MS:10000}
+    cooldown-minutes: ${AI_REPORT_COOLDOWN_MINUTES:15}
+    # Where the verified reports live; blank disables the download endpoint.
+    storage:
+      bucket: ${AI_REPORT_GOLD_BUCKET:}
+      region: ${AI_REPORT_GOLD_REGION:ap-southeast-2}
+      presigned-url-ttl: ${AI_REPORT_PRESIGNED_URL_TTL:15m}
+  # -------------------------------------------------------------------
+  # Read-only data-lake extraction feed (AWS incremental_extract Lambda)
+  # -------------------------------------------------------------------
+  # Shared secret in the X-HPMS-Extract-Token header. When blank the endpoint refuses every call.
+  analytics:
+    extract:
+      token: ${ANALYTICS_EXTRACT_TOKEN:}
+    # Shared secret the AWS pipeline callback uses (X-HPMS-Pipeline-Token).
+    callback:
+      token: ${AI_REPORT_CALLBACK_TOKEN:}
 
 management:
   endpoints:
