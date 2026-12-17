@@ -21,8 +21,23 @@ public final class AuthConstants {
     public static final int MAX_MFA_ATTEMPTS = 3;
     public static final Duration MFA_SESSION_TTL = Duration.ofMinutes(10);
 
+    // Workstation lock
+    /** How many times a workstation lock is tried when another request changes the same session at once. */
+    public static final int WORKSTATION_LOCK_MAX_TRIES = 3;
+
+    /** Consecutive wrong unlock passwords that immediately revoke the session. */
+    public static final int MAX_WORKSTATION_UNLOCK_ATTEMPTS = 5;
+    /** Inactivity timeout for clinical and front-desk workstations. */
+    public static final Duration WORKSTATION_CLINICAL_IDLE_TIMEOUT = Duration.ofMinutes(15);
+    /** Inactivity timeout for administrator workstations. */
+    public static final Duration WORKSTATION_ADMIN_IDLE_TIMEOUT = Duration.ofMinutes(10);
+    /** How long Redis may answer for the lock state of a session before the database is asked again. */
+    public static final Duration WORKSTATION_LOCK_CACHE_TTL = Duration.ofMinutes(1);
+
     // Token lifetimes
     public static final Duration ACCESS_TOKEN_TTL = Duration.ofMinutes(15);
+    /** How long past its expiry an access token may still be accepted (the default of Spring's token check). */
+    public static final Duration ACCESS_TOKEN_CLOCK_SKEW = Duration.ofMinutes(1);
     public static final Duration REFRESH_TOKEN_TTL = Duration.ofDays(7);
 
     // Stream tickets: let a browser EventSource, which cannot send a Bearer header, open an SSE stream

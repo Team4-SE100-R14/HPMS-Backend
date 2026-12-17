@@ -12,8 +12,6 @@ import com.hpms.service.report.BedCapacityReportService;
 import com.hpms.service.report.PatientVolumeReportService;
 import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.CacheControl;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,7 +28,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/reports")
 @PreAuthorize(ReportConstants.ADMIN_ONLY)
-public class ReportController {
+public class ReportController extends AbstractReportController {
 
     private final PatientVolumeReportService patientVolumeService;
     private final BedCapacityReportService bedCapacityService;
@@ -66,12 +64,5 @@ public class ReportController {
                 PageParams.validatedPageable(page, size, ReportConstants.HISTORY_MAX_SIZE));
         return noStore(BaseResponse.okPaged(history.getContent(),
                 PaginationMeta.of(page, size, history.getTotalElements())));
-    }
-
-    private static <T> ResponseEntity<T> noStore(T body) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
     }
 }

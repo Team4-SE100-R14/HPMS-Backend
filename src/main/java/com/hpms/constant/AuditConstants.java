@@ -40,12 +40,23 @@ public final class AuditConstants {
     /** The lifetime health record of a patient, read by the doctor who is examining the patient. */
     public static final String ENTITY_HEALTH_RECORD = "health_record";
 
+    /** The entries a doctor adds to a patient's record. */
+    public static final String ENTITY_DRUG_ALLERGY = "drug_allergy_history";
+    public static final String ENTITY_MEDICAL_HISTORY = "medical_history";
+
     // data_entity: clinical encounter
     public static final String ENTITY_ENCOUNTER = "clinical_encounter";
     public static final String ENTITY_ENCOUNTER_QUEUE = "clinical_encounter.queue";
     /** The visits a doctor has open (in progress or awaiting results), read by that doctor. */
     public static final String ENTITY_MY_ENCOUNTERS = "clinical_encounter.mine";
     public static final String ENTITY_ADDENDUM = "clinical_addendum";
+
+    // data_entity: inpatient admissions
+    public static final String ENTITY_INPATIENT = "inpatient_record";
+    public static final String ENTITY_INPATIENT_QUEUE = "inpatient_record.queue";
+    public static final String ENTITY_INPATIENT_NOTE = "inpatient_progress_note";
+    public static final String ENTITY_BED_BOARD = "bed";
+    public static final String ENTITY_BED_ALLOCATION = "bed_usage_history";
 
     // data_entity: electronic prescriptions
     public static final String ENTITY_PRESCRIPTION = "prescription";
@@ -75,4 +86,6 @@ public final class AuditConstants {
     public static final String ENTITY_REFRESH_REUSE = "auth.refresh.reuse";
     public static final String ENTITY_LOGOUT = "auth.logout";
     public static final String ENTITY_LOGOUT_ALL = "auth.logout.all";
+    public static final String ENTITY_WORKSTATION_LOCK = "auth.workstation.lock";
+    public static final String ENTITY_WORKSTATION_UNLOCK = "auth.workstation.unlock";
 }

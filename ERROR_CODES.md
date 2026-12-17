@@ -89,7 +89,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | METHOD_NOT_ALLOWED | SYS_004 | Phương thức HTTP không được hỗ trợ |
 | DATABASE_ERROR | SYS_005 | Thao tác với cơ sở dữ liệu thất bại |
 | INVALID_PARAMETER | SYS_006 | Tham số không hợp lệ |
-| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại |
+| RESOURCE_CONFLICT | SYS_007 | Dữ liệu xung đột hoặc đã tồn tại; cũng trả về khi dữ liệu vừa được yêu cầu khác cập nhật, cần thử lại (HTTP 409) |
 | UNAUTHORIZED | SYS_008 | Cần đăng nhập hoặc thông tin đăng nhập không hợp lệ |
 | FORBIDDEN | SYS_009 | Bạn không có quyền thực hiện thao tác này |
 | RATE_LIMIT_EXCEEDED | SYS_010 | Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau. |
@@ -175,6 +175,10 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ENCOUNTER_NOT_WAITING | ENC_007 | Lượt khám này không còn ở trạng thái chờ khám (HTTP 409; gọi một lượt không ở trạng thái chờ) |
 | DOCTOR_ALREADY_EXAMINING | ENC_008 | Bạn đang khám một bệnh nhân khác. Vui lòng hoàn tất lượt khám đó trước khi gọi bệnh nhân mới (HTTP 409) |
 | DOCTOR_PROFILE_MISSING | ENC_009 | Tài khoản chưa có hồ sơ nhân viên y tế nên chưa thể khám bệnh (HTTP 403) |
+| ALLERGY_ALREADY_RECORDED | ENC_010 | Dị ứng với hoạt chất này đã được ghi nhận ở mức độ tương đương hoặc nặng hơn (HTTP 409; ghi mức nặng hơn thì được) |
+| MEDICAL_HISTORY_ALREADY_RECORDED | ENC_011 | Bệnh này đã có trong tiền sử của bệnh nhân (HTTP 409; trùng mã ICD-10 hoặc tên, cùng đang mắc hoặc cùng ngày chẩn đoán) |
+| HEALTH_RECORD_LOCKED | ENC_012 | Hồ sơ sức khỏe của bệnh nhân đang bị khóa nên không thể ghi hoặc sửa tiền sử (HTTP 409) |
+| HEALTH_RECORD_ENTRY_NOT_FOUND | ENC_013 | Không tìm thấy mục này trong hồ sơ của bệnh nhân, hoặc mục đã ngưng áp dụng (HTTP 404; sửa tiền sử bệnh, ngưng dị ứng) |
 
 ## Clinical Consultation (`ClinicalErrorCode`)
 
@@ -229,6 +233,33 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | CHECK_IN_WINDOW_EXPIRED | APPT_005 | Đã quá thời gian cho phép check-in |
 | CANCELLATION_DEADLINE_PASSED | APPT_006 | Đã quá hạn hủy lịch hẹn |
 | PATIENT_DOUBLE_BOOKING | APPT_007 | Bệnh nhân đã có lịch hẹn trong khung giờ này |
+
+## Inpatient Admission (`InpatientErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| ACTIVE_ADMISSION_EXISTS | INP_001 | Bệnh nhân đã có bệnh án nội trú đang hoạt động. Không được nhập viện đồng thời nhiều bệnh án. (HTTP 409) |
+| TREATMENT_DEPARTMENT_INVALID | INP_002 | Khoa điều trị không tồn tại, đã ngừng hoạt động hoặc không nhận bệnh nhân nội trú. (HTTP 422) |
+| ATTENDING_DOCTOR_INVALID | INP_003 | Bác sĩ phụ trách phải là bác sĩ đang hoạt động và thuộc khoa điều trị đã chọn. (HTTP 422) |
+| ADMISSION_KEY_REUSED | INP_004 | Khóa chống gửi trùng này đã được dùng cho một yêu cầu nhập viện khác. (HTTP 422) |
+| HEALTH_RECORD_LOCKED | INP_005 | Hồ sơ sức khỏe của bệnh nhân đã bị khóa nên chưa thể lập bệnh án nội trú. (HTTP 409) |
+| INPATIENT_RECORD_NOT_FOUND | INP_006 | Không tìm thấy bệnh án nội trú. (HTTP 404) |
+| INPATIENT_NOT_UNDER_TREATMENT | INP_007 | Bệnh án nội trú không ở trạng thái đang điều trị nên không thể thực hiện thao tác này. (HTTP 409) |
+| NOT_ATTENDING_DOCTOR | INP_008 | Chỉ bác sĩ phụ trách của bệnh án mới được ghi nhận diễn biến điều trị hoặc hoàn tất xuất viện. (HTTP 403) |
+| PROGRESS_NOTE_KEY_REUSED | INP_009 | Khóa chống gửi trùng này đã được dùng cho một diễn biến điều trị khác. (HTTP 422) |
+| BED_NOT_FOUND | INP_010 | Không tìm thấy giường bệnh. (HTTP 404) |
+| BED_DEPARTMENT_FORBIDDEN | INP_011 | Bạn không có quyền xem giường của khoa này. (HTTP 403) |
+| BED_NOT_AVAILABLE | INP_012 | Giường vừa được người khác nhận hoặc không còn trống. Vui lòng chọn giường khác. (HTTP 409) |
+| INPATIENT_NOT_WAITING_FOR_BED | INP_013 | Bệnh án nội trú không còn ở trạng thái chờ giường hoặc đã được xếp giường. (HTTP 409) |
+| BED_OUTSIDE_TREATMENT_DEPARTMENT | INP_014 | Giường không thuộc khoa điều trị của bệnh án. (HTTP 422) |
+| SOURCE_BED_NOT_LINKED | INP_015 | Giường hiện tại không còn gắn với bệnh nhân. Vui lòng tải lại dữ liệu. (HTTP 409) |
+| BED_NOT_IN_MAINTENANCE | INP_016 | Giường không ở trạng thái bảo trì hoặc vẫn còn bệnh nhân nên không thể xác nhận sẵn sàng. (HTTP 409) |
+| TRANSFER_TO_SAME_BED | INP_017 | Giường đích phải khác giường hiện tại của bệnh nhân. (HTTP 422) |
+
+An admission also answers with the clinical codes: `CLI_001` no such visit, `CLI_004` not the examining doctor,
+`CLI_006` the visit is not in progress, `CLI_007` and `CLI_005` the examination is incomplete, `CLI_008` and `CLI_009`
+work is still open, `CLI_003` the ICD-10 code is not in the catalog, `CLI_011` a missing or malformed
+`Idempotency-Key`.
 
 ## Prescription & Pharmacy (`PrescriptionErrorCode`)
 
@@ -292,8 +323,8 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | HEALTH_RECORD_NOT_FOUND | RPT_006 | Không tìm thấy hồ sơ sức khỏe của bệnh nhân này (HTTP 404; UC-REPORT-03) |
 | NO_VITAL_DATA | RPT_007 | Bệnh nhân chưa có dữ liệu dấu hiệu sinh tồn để phân tích (HTTP 404; UC-REPORT-03) |
 | PATIENT_ACCESS_DENIED | RPT_008 | Bạn chưa từng khám hoặc điều trị bệnh nhân này nên không được xem diễn tiến sinh hiệu (HTTP 403; UC-REPORT-03) |
-| AUDIT_SCOPE_FORBIDDEN | RPT_009 | Bạn không có quyền tra cứu nhật ký ngoài phạm vi khoa/phòng được cấp (HTTP 403; UC-REPORT-05: người tra cứu không thuộc khoa nào, hoặc lọc theo người thực hiện ngoài khoa của mình) |
-| AUDIT_LOG_NOT_FOUND | RPT_010 | Không tìm thấy bản ghi nhật ký này (HTTP 404; cũng trả khi bản ghi nằm ngoài phạm vi của người tra cứu) |
+| (bỏ) | RPT_009 | Không còn dùng: nhật ký chỉ dành cho Admin nên không còn phạm vi theo khoa; vai trò khác nhận 403 chung |
+| AUDIT_LOG_NOT_FOUND | RPT_010 | Không tìm thấy bản ghi nhật ký này (HTTP 404; UC-REPORT-05) |
 | EXPORT_FORBIDDEN | RPT_011 | Vai trò này không được xuất báo cáo đó (HTTP 403) |
 | REPORT_UNKNOWN | RPT_012 | Mã báo cáo không tồn tại (HTTP 404) |
 | EXPORT_FAILED | RPT_013 | Không tạo được tệp báo cáo; không có tệp nào được gửi, lần xuất được ghi nhận là FAILED (HTTP 500) |

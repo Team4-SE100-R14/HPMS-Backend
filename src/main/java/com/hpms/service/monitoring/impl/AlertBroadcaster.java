@@ -8,6 +8,7 @@ import com.hpms.service.monitoring.AlertNotification;
 import com.hpms.service.monitoring.AlertPublisher;
 import com.hpms.service.monitoring.AlertReplayBuffer;
 import com.hpms.service.monitoring.AlertStreamHub;
+import com.hpms.service.monitoring.BedUpdatedNotification;
 import com.hpms.service.monitoring.SheetVoidedNotification;
 import com.hpms.service.monitoring.VitalsTelemetry;
 import org.slf4j.Logger;
@@ -74,6 +75,12 @@ public class AlertBroadcaster implements AlertPublisher {
     public void publishAcknowledged(AlertAcknowledgement acknowledgement) {
         alertStreamHub.broadcast(acknowledgement.departmentCode(), null, MonitoringConstants.EVENT_ALERT_ACKNOWLEDGED,
                 objectMapper.writeValueAsString(AlertEvent.Acknowledged.of(acknowledgement)));
+    }
+
+    @Override
+    public void publishBedUpdated(BedUpdatedNotification bed) {
+        alertStreamHub.broadcast(bed.departmentCode(), null, MonitoringConstants.EVENT_BED_UPDATED,
+                objectMapper.writeValueAsString(AlertEvent.BedUpdated.of(bed)));
     }
 
     @Override

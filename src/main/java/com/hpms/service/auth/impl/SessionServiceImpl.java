@@ -34,6 +34,7 @@ public class SessionServiceImpl implements SessionService {
     private final AuthAuditRecorder audit;
     private final Clock clock;
 
+    /** Creates the session service with its token and revocation dependencies. */
     public SessionServiceImpl(SessionRepository sessionRepository,
                               SessionTokenIssuer tokenIssuer,
                               TokenRevocationStore revocationStore,
@@ -53,20 +54,11 @@ public class SessionServiceImpl implements SessionService {
     @Override
     @Transactional(noRollbackFor = AppException.class)
     public IssuedTokens refresh(String refreshToken) {
-        if (refreshToken == null || refreshToken.isBlank()) {
-            throw invalid();
-        }
-
-        Session session = sessionRepository.findByRefreshToken(SecretTokenUtil.sha256Hex(refreshToken))
-                .orElseThrow(SessionServiceImpl::invalid);
         Instant now = clock.instant();
-
-        if (session.getRotatedAt() != null) {
-            revokeFamily(session, now);
-            throw invalid();
-        }
-        if (session.getRevokeAt() != null || !now.isBefore(session.getExpiredAt())) {
-            throw invalid();
+        Session session = findLiveSession(refreshToken, now);
+        // read from the locked row, so a Redis outage cannot let a locked workstation refresh
+        if (session.isWorkstationLocked()) {
+            throw new AppException(AuthErrorCode.WORKSTATION_LOCKED);
         }
 
         UserAccount user = session.getUser();
@@ -74,7 +66,7 @@ public class SessionServiceImpl implements SessionService {
             throw new AppException(AuthErrorCode.ACCOUNT_DISABLED);
         }
 
-        String familyId = familyOf(session);
+        String familyId = session.familyIdOrOwnId();
         session.setFamilyId(familyId);
         session.setRotatedAt(now);
         sessionRepository.save(session);
@@ -107,6 +99,14 @@ public class SessionServiceImpl implements SessionService {
         log.info("Logout for user ID: {}, ended {} session(s), all devices: {}", userId, targets.size(), allDevices);
     }
 
+    /** {@code noRollbackFor} keeps the family revocation when a reused refresh token is rejected. */
+    @Override
+    @Transactional(noRollbackFor = AppException.class)
+    public void logoutByRefreshToken(String refreshToken, boolean allDevices) {
+        Session session = findLiveSession(refreshToken, clock.instant());
+        logout(session.getUser().getUserId(), session.getId(), allDevices);
+    }
+
     @Override
     @Transactional
     public void endAllSessions(String userId) {
@@ -114,6 +114,23 @@ public class SessionServiceImpl implements SessionService {
         List<Session> active = sessionRepository.findByUser_UserIdAndRevokeAtIsNullAndExpiredAtAfter(userId, now);
         revokeSessions(active, now);
         log.info("Ended {} active session(s) of user ID: {}", active.size(), userId);
+    }
+
+    /** Finds the usable session of a refresh token; a token that was already rotated ends its whole family. */
+    private Session findLiveSession(String refreshToken, Instant now) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw invalid();
+        }
+        Session session = sessionRepository.findByRefreshToken(SecretTokenUtil.sha256Hex(refreshToken))
+                .orElseThrow(SessionServiceImpl::invalid);
+        if (session.getRotatedAt() != null) {
+            revokeFamily(session, now);
+            throw invalid();
+        }
+        if (session.getRevokeAt() != null || !now.isBefore(session.getExpiredAt())) {
+            throw invalid();
+        }
+        return session;
     }
 
     /**
@@ -133,27 +150,29 @@ public class SessionServiceImpl implements SessionService {
 
     /** The session plus every other row of its family (legacy rows without a family stand alone). */
     private List<Session> familyMembers(Session session) {
-        List<Session> family = new ArrayList<>(sessionRepository.findByFamilyId(familyOf(session)));
+        List<Session> family = new ArrayList<>(sessionRepository.findByFamilyId(session.familyIdOrOwnId()));
         if (family.stream().noneMatch(member -> member.getId().equals(session.getId()))) {
             family.add(session);
         }
         return family;
     }
 
-    /** Ends the refresh tokens in the database and blocks the access tokens that point at them. */
-    private void revokeSessions(List<Session> sessions, Instant now) {
-        Instant accessTokensExpireAt = now.plus(AuthConstants.ACCESS_TOKEN_TTL);
-        for (Session session : sessions) {
-            if (session.getRevokeAt() == null) {
-                session.setRevokeAt(now);
-            }
-            revocationStore.revokeSession(session.getId(), accessTokensExpireAt);
-        }
-        sessionRepository.saveAll(sessions);
+    /** Revokes every session belonging to the same token family as {@code session}. */
+    @Override
+    @Transactional
+    public void revokeSessionFamily(Session session) {
+        revokeSessions(familyMembers(session), clock.instant());
     }
 
-    private static String familyOf(Session session) {
-        return session.getFamilyId() != null ? session.getFamilyId() : session.getId();
+    /** Ends the refresh tokens in the database and blocks the access tokens that point at them. */
+    private void revokeSessions(List<Session> sessions, Instant now) {
+        if (sessions.isEmpty()) {
+            return;
+        }
+        List<String> sessionIds = sessions.stream().map(Session::getId).toList();
+        sessionRepository.revokeAll(sessionIds, now);
+        Instant accessTokensExpireAt = now.plus(AuthConstants.ACCESS_TOKEN_TTL);
+        sessionIds.forEach(sessionId -> revocationStore.revokeSession(sessionId, accessTokensExpireAt));
     }
 
     private static AppException invalid() {

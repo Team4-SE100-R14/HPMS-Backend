@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SseEncounterQueueBrokerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-16T02:00:00Z");
+    private static final String SESSION_ID = "ses_screen";
 
     private FakeBuffer buffer;
     private List<RecordingEmitter> emitters;
@@ -83,7 +84,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A screen is greeted when it connects, and a receptionist gets the events of both queues")
     void receptionistReceivesBothQueues() {
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
 
         broker.notifyEncounterQueued(event("PK-1", "DEP_EMERGENCY"));
         broker.notifyEncounterQueued(event("PK-2", "DEP_OUTPATIENT"));
@@ -97,7 +98,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A nurse only receives the events of the queue of her department")
     void nurseReceivesOnlyHerQueue() {
-        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), in(900), null);
+        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), SESSION_ID, in(900), null);
 
         broker.notifyEncounterQueued(event("PK-1", "DEP_EMERGENCY"));
         broker.notifyEncounterQueued(event("PK-2", "DEP_OUTPATIENT"));
@@ -110,7 +111,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("Every event carries the id the buffer gave it, which a screen reports back as Last-Event-ID")
     void eventsCarryTheirId() {
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
 
         broker.notifyEncounterQueued(event("PK-1", "DEP_EMERGENCY"));
         broker.notifyEncounterQueued(event("PK-2", "DEP_EMERGENCY"));
@@ -136,7 +137,7 @@ class SseEncounterQueueBrokerTest {
         buffer.appendQueuedEvent(event("PK-3", "DEP_EMERGENCY"));
         buffer.appendQueuedEvent(event("PK-4", "DEP_EMERGENCY"));
 
-        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), in(900), "1");
+        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), SESSION_ID, in(900), "1");
 
         List<String> frames = emitters.get(0).frames();
         assertThat(frames).anyMatch(frame -> frame.contains("PK-3"));
@@ -152,9 +153,9 @@ class SseEncounterQueueBrokerTest {
     void noReplayWithoutAUsableId() {
         buffer.appendQueuedEvent(event("PK-1", "DEP_EMERGENCY"));
 
-        broker.openQueueStream(receptionist(), in(900), null);
-        broker.openQueueStream(receptionist(), in(900), "abc");
-        broker.openQueueStream(receptionist(), in(900), "  ");
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), "abc");
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), "  ");
 
         for (RecordingEmitter emitter : emitters) {
             assertThat(emitter.frames()).noneMatch(frame -> frame.contains("PK-1"));
@@ -166,8 +167,8 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("One broken connection is dropped and the others keep receiving")
     void aBrokenConnectionDoesNotAffectTheOthers() {
-        broker.openQueueStream(receptionist(), in(900), null);
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
         emitters.get(0).failOnSend();
 
         broker.notifyEncounterQueued(event("PK-1", "DEP_EMERGENCY"));
@@ -182,7 +183,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("If no id can be assigned the failure reaches the caller, who reports it to the receptionist")
     void aFailureToAssignAnIdIsReported() {
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
         buffer.failToAppend();
 
         assertThatThrownBy(() -> broker.notifyEncounterQueued(event("PK-1", "DEP_EMERGENCY")))
@@ -194,9 +195,9 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("The stream lasts until the token expires, and never less than a second")
     void lifetimeFollowsTheToken() {
-        broker.openQueueStream(receptionist(), in(600), null);
-        broker.openQueueStream(receptionist(), in(0), null);
-        broker.openQueueStream(receptionist(), in(-30), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(600), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(0), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(-30), null);
 
         assertThat(timeouts).containsExactly(600_000L, 1_000L, 1_000L);
     }
@@ -204,7 +205,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A token without an expiry is given the lifetime of an access token")
     void lifetimeWithoutAnExpiry() {
-        broker.openQueueStream(receptionist(), null, null);
+        broker.openQueueStream(receptionist(), SESSION_ID, null, null);
 
         assertThat(timeouts).containsExactly(15 * 60 * 1000L);
     }
@@ -213,7 +214,7 @@ class SseEncounterQueueBrokerTest {
     @DisplayName("A role that may not read a queue cannot open a stream")
     void otherRolesAreRefused() {
         for (String role : List.of("ADMIN", "PATIENT", "PARACLINICAL_TECHNICIAN")) {
-            assertThatThrownBy(() -> broker.openQueueStream(new Caller("usr_x", role, Set.of("DEP_EMERGENCY")), in(900),
+            assertThatThrownBy(() -> broker.openQueueStream(new Caller("usr_x", role, Set.of("DEP_EMERGENCY")), SESSION_ID, in(900),
                     null))
                     .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ENC_005"));
         }
@@ -223,8 +224,8 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A heartbeat keeps every connection open")
     void heartbeat() {
-        broker.openQueueStream(receptionist(), in(900), null);
-        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
+        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), SESSION_ID, in(900), null);
 
         broker.sendHeartbeat();
 
@@ -238,7 +239,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A call is sent as ENCOUNTER_CALL with the queue number and the doctor, and with no name of the patient")
     void callIsSentWithoutThePatientsName() {
-        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), in(900), null);
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), SESSION_ID, in(900), null);
 
         broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 3));
 
@@ -251,9 +252,9 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A call reaches the screens of its department only, and a receptionist gets the calls of both queues")
     void callGoesToItsDepartmentOnly() {
-        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), in(900), null);
-        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), in(900), null);
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(nurseOf("DEP_EMERGENCY"), SESSION_ID, in(900), null);
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), SESSION_ID, in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
 
         broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 3));
 
@@ -265,7 +266,7 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("A call and a patient joining a queue are told apart by the name of the event, and share one numbering")
     void callAndQueuedShareTheNumbering() {
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
 
         broker.notifyEncounterQueued(event("PK-1", "DEP_OUTPATIENT"));
         broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 4));
@@ -282,7 +283,7 @@ class SseEncounterQueueBrokerTest {
         buffer.appendCalledEvent(called("PK-1", "DEP_OUTPATIENT", 4));
         buffer.appendCalledEvent(called("PK-2", "DEP_EMERGENCY", 1));
 
-        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), in(900), "1");
+        broker.openQueueStream(nurseOf("DEP_OUTPATIENT"), SESSION_ID, in(900), "1");
 
         List<String> frames = emitters.get(0).frames();
         assertThat(frames).anyMatch(frame -> frame.contains("id:2") && frame.contains("ENCOUNTER_CALL"));
@@ -292,12 +293,25 @@ class SseEncounterQueueBrokerTest {
     @Test
     @DisplayName("When no id can be given to a call, the failure reaches the caller of the notifier")
     void callFailsWhenNoIdCanBeGiven() {
-        broker.openQueueStream(receptionist(), in(900), null);
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
         buffer.failToAppend();
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> broker.notifyEncounterCalled(called("PK-1", "DEP_OUTPATIENT", 3)))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("Closing a session ends only its streams; the other screens keep receiving events")
+    void closingASessionEndsOnlyItsStreams() {
+        broker.openQueueStream(receptionist(), SESSION_ID, in(900), null);
+        broker.openQueueStream(receptionist(), "ses_other", in(900), null);
+
+        broker.closeSessionStreams(SESSION_ID);
+        broker.notifyEncounterQueued(event("PK-1", "DEP_OUTPATIENT"));
+
+        assertThat(emitters.get(0).frames()).noneMatch(frame -> frame.contains("PK-1"));
+        assertThat(emitters.get(1).frames()).anyMatch(frame -> frame.contains("PK-1"));
     }
 
     // ---------------- test doubles ----------------

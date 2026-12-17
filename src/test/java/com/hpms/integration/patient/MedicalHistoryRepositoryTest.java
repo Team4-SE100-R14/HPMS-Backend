@@ -14,14 +14,17 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.sql.Date;
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The medical history a doctor reads, against a real PostgreSQL and the migrated schema: which record it belongs to
@@ -63,7 +66,7 @@ class MedicalHistoryRepositoryTest {
                            String status) {
         jdbc.update("INSERT INTO medical_history (history_id, record_id, condition_name, diagnosis_date, "
                 + "description, status) VALUES (?, ?, ?, ?, ?, ?)",
-                id, recordId, name, java.sql.Date.valueOf(diagnosed), description, status);
+                id, recordId, name, Date.valueOf(diagnosed), description, status);
     }
 
     @Test
@@ -96,5 +99,61 @@ class MedicalHistoryRepositoryTest {
         assertThat(histories.findRowsByRecordId("HSSK-26-0001")).extracting(MedicalHistoryRow::conditionName)
                 .containsExactly("Hen phế quản");
         assertThat(histories.findRowsByRecordId("HSSK-26-0003")).isEmpty();
+    }
+
+    private void codedCondition(String id, String recordId, String code, LocalDate diagnosed, String status) {
+        jdbc.update("INSERT INTO medical_history (history_id, record_id, icd10_code, condition_name, diagnosis_date, "
+                + "status) VALUES (?, ?, ?, 'Tên bệnh', ?, ?)",
+                id, recordId, code, Date.valueOf(diagnosed), status);
+    }
+
+    @Test
+    @DisplayName("The chronic flag comes from the ICD-10 catalog, and a condition without a code is never chronic")
+    void chronicFlagOfTheCatalog() {
+        patientWithRecord("BN-26-0001", "HSSK-26-0001");
+        jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi, is_chronic_disease) VALUES "
+                + "('E11', 'Đái tháo đường type 2', TRUE), ('J18', 'Viêm phổi', FALSE)");
+        codedCondition("TS-1", "HSSK-26-0001", "E11", LocalDate.of(2024, 5, 2), "ONGOING");
+        codedCondition("TS-2", "HSSK-26-0001", "J18", LocalDate.of(2023, 5, 2), "ONGOING");
+        condition("TS-3", "HSSK-26-0001", "Đau lưng", LocalDate.of(2022, 5, 2), null, "ONGOING");
+        codedCondition("TS-4", "HSSK-26-0001", "E11", LocalDate.of(2010, 5, 2), "PAST");
+
+        List<MedicalHistoryRow> rows = histories.findRowsByRecordId("HSSK-26-0001");
+
+        assertThat(rows).extracting(MedicalHistoryRow::icd10Code).containsExactly("E11", "J18", null, "E11");
+        assertThat(rows).extracting(MedicalHistoryRow::chronicDisease).containsExactly(true, false, false, true);
+        assertThat(rows).extracting(MedicalHistoryRow::historyId).containsExactly("TS-1", "TS-2", "TS-3", "TS-4");
+    }
+
+    @Test
+    @DisplayName("The database refuses a coded disease that is ongoing twice in one record")
+    void oneOngoingEntryPerCode() {
+        patientWithRecord("BN-26-0001", "HSSK-26-0001");
+        jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi) VALUES ('E11', 'Đái tháo đường type 2')");
+        codedCondition("TS-1", "HSSK-26-0001", "E11", LocalDate.of(2024, 5, 2), "ONGOING");
+
+        assertThatThrownBy(() -> codedCondition("TS-2", "HSSK-26-0001", "E11", LocalDate.of(2025, 5, 2), "ONGOING"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_medical_history_ongoing_icd10");
+    }
+
+    @Test
+    @DisplayName("A condition is found only through the health record it belongs to")
+    void conditionOfAnotherRecord() {
+        patientWithRecord("BN-26-0001", "HSSK-26-0001");
+        patientWithRecord("BN-26-0002", "HSSK-26-0002");
+        condition("TS-1", "HSSK-26-0001", "Đau lưng", LocalDate.of(2022, 5, 2), null, "ONGOING");
+
+        assertThat(histories.findByHistoryIdAndHealthRecord_RecordId("TS-1", "HSSK-26-0001")).isPresent();
+        assertThat(histories.findByHistoryIdAndHealthRecord_RecordId("TS-1", "HSSK-26-0002")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("The database refuses a code that is not in the catalog")
+    void unknownCode() {
+        patientWithRecord("BN-26-0001", "HSSK-26-0001");
+
+        assertThatThrownBy(() -> codedCondition("TS-1", "HSSK-26-0001", "X99", LocalDate.of(2024, 5, 2), "ONGOING"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

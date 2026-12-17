@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 35;
+    private static final int MIGRATION_COUNT = 45;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -155,6 +155,30 @@ class DatabaseMigrationTest {
     }
 
     @Test
+    @DisplayName("The ICD-10 seed can run twice and holds the common chronic diseases, flagged as chronic")
+    void shouldApplyIcd10SeedTwice() throws Exception {
+        String url = newDatabase();
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            String icd10Seed = new String(getClass().getResourceAsStream("/db/seed/04_seed_icd10_diagnoses.sql")
+                    .readAllBytes(), StandardCharsets.UTF_8);
+            stmt.execute(icd10Seed);
+            stmt.execute(icd10Seed);
+
+            var total = stmt.executeQuery("SELECT COUNT(*) FROM icd10_diagnosis");
+            total.next();
+            assertThat(total.getInt(1)).isEqualTo(664);
+
+            var chronic = stmt.executeQuery("SELECT COUNT(*) FROM icd10_diagnosis WHERE is_chronic_disease "
+                    + "AND icd10_code IN ('I10', 'I20', 'I25', 'I50', 'E11', 'E14', 'E78', 'J44', 'J45', 'N18', 'G20', "
+                    + "'G40', 'K74', 'M10')");
+            chronic.next();
+            assertThat(chronic.getInt(1)).isEqualTo(14);
+        }
+    }
+
+    @Test
     @DisplayName("Should execute database seed scripts on top of the migrated schema")
     void shouldApplySeedsSuccessfully() throws Exception {
         String url = newDatabase();
@@ -206,6 +230,26 @@ class DatabaseMigrationTest {
             var admitted = stmt.executeQuery("SELECT count(*) FROM inpatient_record WHERE status = 'UNDER_TREATMENT'");
             admitted.next();
             assertThat(admitted.getInt(1)).isEqualTo(2);
+        }
+    }
+
+    @Test
+    @DisplayName("Should enforce the three-state chk_bed_status constraint and reject PENDING_DISINFECTION")
+    void shouldEnforceThreeStateBedStatus() throws Exception {
+        String url = newDatabase();
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            stmt.execute("INSERT INTO department (department_code, department_name, department_type) "
+                    + "VALUES ('DEP_TEST', 'Test Inpatient', 'INPATIENT')");
+            stmt.execute("INSERT INTO bed (bed_id, room_number, department_code, bed_status) "
+                    + "VALUES ('B1', '101', 'DEP_TEST', 'AVAILABLE'), "
+                    + "('B2', '101', 'DEP_TEST', 'OCCUPIED'), "
+                    + "('B3', '101', 'DEP_TEST', 'MAINTENANCE')");
+            assertThatThrownBy(() -> stmt.execute(
+                    "INSERT INTO bed (bed_id, room_number, department_code, bed_status) "
+                            + "VALUES ('B4', '101', 'DEP_TEST', 'PENDING_DISINFECTION')"))
+                    .isInstanceOf(SQLException.class);
         }
     }
 }

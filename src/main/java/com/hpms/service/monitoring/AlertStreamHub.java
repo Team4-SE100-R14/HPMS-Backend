@@ -157,6 +157,21 @@ public class AlertStreamHub {
         });
     }
 
+    /** Ends the streams opened by a session, for example when its workstation is locked. */
+    public void closeSession(String sessionId) {
+        if (sessionId == null) {
+            return;
+        }
+        streamsByUser.values().forEach(streams -> {
+            for (Subscription subscription : List.copyOf(streams)) {
+                if (sessionId.equals(subscription.sessionId)) {
+                    remove(subscription);
+                    subscription.emitter.complete();
+                }
+            }
+        });
+    }
+
     /** Number of open streams, for tests and diagnostics. */
     public int openStreams() {
         return streamsByUser.values().stream().mapToInt(Deque::size).sum();

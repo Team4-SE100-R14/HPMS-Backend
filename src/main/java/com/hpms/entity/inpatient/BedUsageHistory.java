@@ -1,6 +1,7 @@
 package com.hpms.entity.inpatient;
 
 import lombok.*;
+import com.hpms.entity.auth.MedicalStaff;
 import jakarta.persistence.*;
 import java.time.Instant;
 
@@ -37,6 +38,20 @@ public class BedUsageHistory {
 
     @Column(name = "release_reason", length = 50)
     private String releaseReason;
+
+    /** The nurse or doctor who gave the bed. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_by")
+    private MedicalStaff assignedBy;
+
+    /** Who released the bed, when the stay in it ended. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "released_by")
+    private MedicalStaff releasedBy;
+
+    /** Why the patient was moved, when the stay ended with a change of bed. */
+    @Column(name = "transfer_reason")
+    private String transferReason;
 
     @Builder.Default
     @Column(name = "created_at", nullable = false)

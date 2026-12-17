@@ -6,13 +6,10 @@ import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.report.AuditLogDetail;
 import com.hpms.dto.response.report.AuditLogItem;
-import com.hpms.service.encounter.Caller;
 import com.hpms.service.report.AuditLogReportService;
 import com.hpms.service.report.AuditLogReportService.Filter;
 import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.CacheControl;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,13 +22,13 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Audit trail search (UC-REPORT-05) for administrators (the whole hospital), doctors and nurses (their departments).
+ * Audit trail search (UC-REPORT-05), for administrators only (GL-47, US-07.6): the whole hospital.
  * Read-only, and the entries it returns may carry sensitive context, so nothing is cacheable.
  */
 @RestController
 @RequestMapping("/api/v1/reports/audit-logs")
-@PreAuthorize(ReportConstants.ADMIN_DOCTOR_NURSE)
-public class AuditLogReportController {
+@PreAuthorize(ReportConstants.ADMIN_ONLY)
+public class AuditLogReportController extends AbstractReportController {
 
     private final AuditLogReportService service;
 
@@ -41,7 +38,6 @@ public class AuditLogReportController {
 
     @GetMapping
     public ResponseEntity<BaseResponse<List<AuditLogItem>>> search(
-            Caller caller,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String actor,
@@ -51,7 +47,7 @@ public class AuditLogReportController {
             @RequestParam(required = false) String outcome,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + ReportConstants.AUDIT_DEFAULT_SIZE) int size) {
-        Page<AuditLogItem> logs = service.search(caller,
+        Page<AuditLogItem> logs = service.search(
                 new Filter(from, to, actor, actionType, dataEntity, targetId, outcome),
                 PageParams.validatedPageable(page, size, ReportConstants.AUDIT_MAX_SIZE));
         return noStore(BaseResponse.okPaged(logs.isEmpty() ? ReportConstants.MSG_NO_AUDIT_LOGS : "Success",
@@ -59,14 +55,7 @@ public class AuditLogReportController {
     }
 
     @GetMapping("/{logId}")
-    public ResponseEntity<BaseResponse<AuditLogDetail>> detail(Caller caller, @PathVariable String logId) {
-        return noStore(BaseResponse.ok(service.detail(caller, logId)));
-    }
-
-    private static <T> ResponseEntity<T> noStore(T body) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
+    public ResponseEntity<BaseResponse<AuditLogDetail>> detail(@PathVariable String logId) {
+        return noStore(BaseResponse.ok(service.detail(logId)));
     }
 }

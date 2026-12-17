@@ -219,7 +219,7 @@ class PrescriptionSafetyServiceImplTest {
                 PrescriptionDetail line = createLine("L1", "M1", "Amoxicillin 500mg", "Amoxicillin");
                 when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
 
-                DrugAllergyRow allergy = new DrugAllergyRow("Amoxicillin", "ANAPHYLAXIS", "Phù Quinke, khó thở cấp",
+                DrugAllergyRow allergy = new DrugAllergyRow("DU-1", "Amoxicillin", "ANAPHYLAXIS", "Phù Quinke, khó thở cấp",
                                 LocalDate.now());
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(allergy));
 
@@ -244,7 +244,7 @@ class PrescriptionSafetyServiceImplTest {
                 PrescriptionDetail line = createLine("L1", "M1", "Aspirin 81mg", "Aspirin");
                 when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
 
-                DrugAllergyRow allergy = new DrugAllergyRow("Aspirin", "MODERATE", "Mề đay nhẹ", LocalDate.now());
+                DrugAllergyRow allergy = new DrugAllergyRow("DU-1", "Aspirin", "MODERATE", "Mề đay nhẹ", LocalDate.now());
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(allergy));
 
                 // Without justification -> canProceed = false
@@ -415,7 +415,7 @@ class PrescriptionSafetyServiceImplTest {
                 PrescriptionDetail line = createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol");
                 when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
 
-                DrugAllergyRow mildAllergy = new DrugAllergyRow("Paracetamol", "MILD", "Ngứa nhẹ", LocalDate.now());
+                DrugAllergyRow mildAllergy = new DrugAllergyRow("DU-1", "Paracetamol", "MILD", "Ngứa nhẹ", LocalDate.now());
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(mildAllergy));
 
                 SafetyCheckResponse withoutJustification = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
@@ -477,7 +477,7 @@ class PrescriptionSafetyServiceImplTest {
         void allergenMatchUsesWholeWords() {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Cuprimine 250mg", "Penicillamine"));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
-                                new DrugAllergyRow("Penicillin", "SEVERE", "Sốc phản vệ", LocalDate.of(2024, 5, 2))));
+                                new DrugAllergyRow("DU-1", "Penicillin", "SEVERE", "Sốc phản vệ", LocalDate.of(2024, 5, 2))));
                 when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0040");
 
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
@@ -492,7 +492,7 @@ class PrescriptionSafetyServiceImplTest {
         void allergenMatchesIngredientWithSalt() {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Amoxicillin 500mg", "Amoxicillin trihydrate"));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
-                                new DrugAllergyRow("Amoxicillin", "SEVERE", "Phù mạch", LocalDate.of(2024, 5, 2))));
+                                new DrugAllergyRow("DU-1", "Amoxicillin", "SEVERE", "Phù mạch", LocalDate.of(2024, 5, 2))));
                 when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0041");
 
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
@@ -691,7 +691,7 @@ class PrescriptionSafetyServiceImplTest {
                                 createLine("L1", "M1", "Warfarin 5mg", "Warfarin"),
                                 createLine("L2", "M2", "Aspirin 100mg", "Aspirin"));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
-                                new DrugAllergyRow("Aspirin", "MILD", "Mề đay", LocalDate.of(2025, 3, 1))));
+                                new DrugAllergyRow("DU-1", "Aspirin", "MILD", "Mề đay", LocalDate.of(2025, 3, 1))));
                 when(interactionRepository.findByPair("Warfarin", "Aspirin")).thenReturn(Optional.of(
                                 DrugInteraction.builder().interactionId("TT-0001").ingredientA("Warfarin")
                                                 .ingredientB("Aspirin").severity("MODERATE")

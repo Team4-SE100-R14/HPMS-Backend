@@ -43,26 +43,23 @@ class AuditLogReportControllerTest {
     }
 
     @Test
-    @DisplayName("Administrators, doctors and nurses search; the caller's departments reach the service")
+    @DisplayName("An administrator searches")
     void search() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(new PageImpl<>(List.of(item()), PageRequest.of(0, 50), 1));
+        when(service.search(any(), any())).thenReturn(new PageImpl<>(List.of(item()), PageRequest.of(0, 50), 1));
 
-        for (Role role : List.of(Role.ADMIN, Role.DOCTOR, Role.NURSE)) {
-            mockMvc.perform(get(LOGS).param("from", "2026-01-01").param("to", "2026-01-31")
-                            .with(TestTokens.access(role, "DEP_A")))
-                    .andExpect(status().isOk())
-                    .andExpect(header().string("Cache-Control", "no-store"))
-                    .andExpect(jsonPath("$.data[0].logId").value("log_1"))
-                    .andExpect(jsonPath("$.pagination.size").value(50));
-        }
-        verify(service, org.mockito.Mockito.times(3)).search(
-                org.mockito.ArgumentMatchers.argThat(c -> c.departmentCodes().contains("DEP_A")), any(), any());
+        mockMvc.perform(get(LOGS).param("from", "2026-01-01").param("to", "2026-01-31")
+                        .with(TestTokens.access(Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data[0].logId").value("log_1"))
+                .andExpect(jsonPath("$.pagination.size").value(50));
+        verify(service).search(any(), any());
     }
 
     @Test
     @DisplayName("No match answers 200 with the no-logs message; a page size over 200 is a 400")
     void emptyAndPaging() throws Exception {
-        when(service.search(any(), any(), any())).thenReturn(new PageImpl<>(List.of()));
+        when(service.search(any(), any())).thenReturn(new PageImpl<>(List.of()));
 
         mockMvc.perform(get(LOGS).param("from", "2026-01-01").param("to", "2026-01-31")
                         .with(TestTokens.access(Role.ADMIN)))
@@ -73,11 +70,14 @@ class AuditLogReportControllerTest {
     }
 
     @Test
-    @DisplayName("Receptionists, technicians and patients are refused; no token is a 401")
+    @DisplayName("Every role but the administrator is refused, on the list and the detail; no token is a 401")
     void roles() throws Exception {
-        for (Role role : List.of(Role.RECEPTIONIST, Role.PARACLINICAL_TECHNICIAN, Role.PATIENT)) {
+        for (Role role : List.of(Role.DOCTOR, Role.NURSE, Role.RECEPTIONIST, Role.PARACLINICAL_TECHNICIAN,
+                Role.PATIENT)) {
             mockMvc.perform(get(LOGS).param("from", "2026-01-01").param("to", "2026-01-31")
-                    .with(TestTokens.access(role))).andExpect(status().isForbidden());
+                    .with(TestTokens.access(role, "DEP_A"))).andExpect(status().isForbidden());
+            mockMvc.perform(get(LOGS + "/log_1").with(TestTokens.access(role, "DEP_A")))
+                    .andExpect(status().isForbidden());
         }
         mockMvc.perform(get(LOGS).param("from", "2026-01-01").param("to", "2026-01-31"))
                 .andExpect(status().isUnauthorized());
@@ -85,21 +85,16 @@ class AuditLogReportControllerTest {
     }
 
     @Test
-    @DisplayName("The service's refusals keep their status; the detail is returned")
+    @DisplayName("The detail is returned; an unknown entry is a 404")
     void detailAndRefusals() throws Exception {
-        when(service.detail(any(), eq("log_1"))).thenReturn(new AuditLogDetail(item(), null));
-        when(service.detail(any(), eq("log_x"))).thenThrow(new AppException(ReportErrorCode.AUDIT_LOG_NOT_FOUND));
-        when(service.search(any(), any(), any())).thenThrow(new AppException(ReportErrorCode.AUDIT_SCOPE_FORBIDDEN));
+        when(service.detail(eq("log_1"))).thenReturn(new AuditLogDetail(item(), null));
+        when(service.detail(eq("log_x"))).thenThrow(new AppException(ReportErrorCode.AUDIT_LOG_NOT_FOUND));
 
-        mockMvc.perform(get(LOGS + "/log_1").with(TestTokens.access(Role.NURSE, "DEP_A")))
+        mockMvc.perform(get(LOGS + "/log_1").with(TestTokens.access(Role.ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.entry.logId").value("log_1"));
-        mockMvc.perform(get(LOGS + "/log_x").with(TestTokens.access(Role.DOCTOR, "DEP_A")))
+        mockMvc.perform(get(LOGS + "/log_x").with(TestTokens.access(Role.ADMIN)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("RPT_010"));
-        mockMvc.perform(get(LOGS).param("from", "2026-01-01").param("to", "2026-01-31")
-                        .with(TestTokens.access(Role.DOCTOR)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.errorCode").value("RPT_009"));
     }
 }

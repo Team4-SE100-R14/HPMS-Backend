@@ -5,12 +5,10 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.ReportConstants;
 import com.hpms.dto.response.report.AuditLogDetail;
 import com.hpms.dto.response.report.AuditLogItem;
-import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ReportErrorCode;
 import com.hpms.repository.report.AuditLogReportRepository;
 import com.hpms.repository.report.AuditLogReportRepository.Row;
-import com.hpms.service.encounter.Caller;
 import com.hpms.service.report.AuditLogReportService;
 import com.hpms.service.report.ReportPeriod;
 import com.hpms.util.AuditDetailSanitizer;
@@ -22,8 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
-import java.util.Collection;
-import java.util.List;
 import java.util.Set;
 
 @Service
@@ -36,9 +32,6 @@ public class AuditLogReportServiceImpl implements AuditLogReportService {
             AuditConstants.ACTION_DELETE, AuditConstants.ACTION_EXPORT, AuditConstants.ACTION_UNMASK, AuditConstants.ACTION_RESET_MFA,
             AuditConstants.ACTION_SYSTEM_WARNING);
     private static final Set<String> OUTCOMES = Set.of(AuditConstants.OUTCOME_SUCCESS, AuditConstants.OUTCOME_FAILURE);
-    /** Stands in for the department list of an unscoped search, which ignores it. */
-    private static final List<String> NO_DEPARTMENTS = List.of("-");
-
     private final AuditLogReportRepository repository;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -51,7 +44,7 @@ public class AuditLogReportServiceImpl implements AuditLogReportService {
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-    public Page<AuditLogItem> search(Caller caller, Filter filter, Pageable pageable) {
+    public Page<AuditLogItem> search(Filter filter, Pageable pageable) {
         ReportPeriod period = ReportPeriod.of(filter.from(), filter.to(),
                 clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate());
         String actor = blankToNull(filter.actor());
@@ -65,36 +58,16 @@ public class AuditLogReportServiceImpl implements AuditLogReportService {
                 || actor != null && actor.length() > ReportConstants.AUDIT_TARGET_MAX) {
             throw new AppException(ReportErrorCode.INVALID_FILTER);
         }
-        boolean scoped = !Role.ADMIN.is(caller.role());
-        Collection<String> departments = departmentsOf(caller, scoped);
-        // an actor outside the caller's departments is refused, not answered with an empty list that hides the reason
-        if (scoped && actor != null && repository.search(period.start(), period.end(), actor, null, null, null, null,
-                false, NO_DEPARTMENTS, Pageable.ofSize(1)).hasContent()
-                && !repository.search(period.start(), period.end(), actor, null, null, null, null, true, departments,
-                Pageable.ofSize(1)).hasContent()) {
-            throw new AppException(ReportErrorCode.AUDIT_SCOPE_FORBIDDEN);
-        }
-        return repository.search(period.start(), period.end(), actor, action, entity, target, outcome, scoped,
-                departments, pageable).map(AuditLogReportServiceImpl::toItem);
+        return repository.search(period.start(), period.end(), actor, action, entity, target, outcome, pageable)
+                .map(AuditLogReportServiceImpl::toItem);
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-    public AuditLogDetail detail(Caller caller, String logId) {
-        boolean scoped = !Role.ADMIN.is(caller.role());
-        var row = repository.detail(logId, scoped, departmentsOf(caller, scoped))
+    public AuditLogDetail detail(String logId) {
+        var row = repository.detail(logId)
                 .orElseThrow(() -> new AppException(ReportErrorCode.AUDIT_LOG_NOT_FOUND));
         return new AuditLogDetail(toItem(row), AuditDetailSanitizer.sanitize(objectMapper, row.getChangeDiff()));
-    }
-
-    private static Collection<String> departmentsOf(Caller caller, boolean scoped) {
-        if (!scoped) {
-            return NO_DEPARTMENTS;
-        }
-        if (caller.departmentCodes() == null || caller.departmentCodes().isEmpty()) {
-            throw new AppException(ReportErrorCode.AUDIT_SCOPE_FORBIDDEN);
-        }
-        return caller.departmentCodes();
     }
 
     private static AuditLogItem toItem(Row row) {

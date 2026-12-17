@@ -14,8 +14,6 @@ import com.hpms.service.report.IcdFrequencyReportService;
 import com.hpms.service.report.MedicationSafetyReportService;
 import com.hpms.service.report.VitalTrendReportService;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.CacheControl;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,7 +30,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/reports")
-public class ClinicalReportController {
+public class ClinicalReportController extends AbstractReportController {
 
     private final IcdFrequencyReportService icdService;
     private final VitalTrendReportService vitalService;
@@ -79,12 +77,5 @@ public class ClinicalReportController {
             @RequestParam(required = false) String medication) {
         MedicationSafetyReportResponse report = safetyService.generate(caller, from, to, severity, doctorId, medication);
         return noStore(BaseResponse.ok(report.empty() ? ReportConstants.MSG_NO_PRESCRIPTIONS : "Success", report));
-    }
-
-    private static <T> ResponseEntity<T> noStore(T body) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.PRAGMA, "no-cache")
-                .body(body);
     }
 }
