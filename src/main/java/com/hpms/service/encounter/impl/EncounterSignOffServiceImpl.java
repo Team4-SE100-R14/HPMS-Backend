@@ -7,13 +7,16 @@ import com.hpms.enums.EncounterDisposition;
 import com.hpms.dto.response.encounter.SignedEncounterResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.enums.EncounterStatus;
+import com.hpms.enums.HospitalTransferStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
+import com.hpms.exception.TransferErrorCode;
 import com.hpms.mapper.EncounterMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.repository.transfer.HospitalTransferRepository;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.encounter.EncounterRefusal;
 import com.hpms.service.encounter.EncounterSignOffService;
@@ -48,6 +51,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
     private final ClinicalEncounterRepository encounterRepository;
     private final ParaclinicalOrderRepository orderRepository;
     private final PrescriptionRepository prescriptionRepository;
+    private final HospitalTransferRepository transferRepository;
     private final MedicalStaffRepository medicalStaffRepository;
     private final EncounterAccessPolicy accessPolicy;
     private final AccountAuditRecorder audit;
@@ -57,6 +61,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
     public EncounterSignOffServiceImpl(ClinicalEncounterRepository encounterRepository,
                                        ParaclinicalOrderRepository orderRepository,
                                        PrescriptionRepository prescriptionRepository,
+                                       HospitalTransferRepository transferRepository,
                                        MedicalStaffRepository medicalStaffRepository,
                                        EncounterAccessPolicy accessPolicy,
                                        AccountAuditRecorder audit,
@@ -65,6 +70,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
         this.encounterRepository = encounterRepository;
         this.orderRepository = orderRepository;
         this.prescriptionRepository = prescriptionRepository;
+        this.transferRepository = transferRepository;
         this.medicalStaffRepository = medicalStaffRepository;
         this.accessPolicy = accessPolicy;
         this.audit = audit;
@@ -107,6 +113,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
             throw new EncounterRefusal(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS, REFUSAL_NOT_IN_PROGRESS);
         }
 
+        requireNoTransfer(encounterId, disposition);
         requireComplete(encounter, conclusion);
         requireNoOpenWork(encounterId);
 
@@ -127,6 +134,16 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
                         .change("locked", "false", "true")
                         .build());
         return EncounterMapper.toSigned(encounter);
+    }
+
+    /** A transfer ends the visit through its form only, never by a sign-off, and a form in effect comes first. */
+    private void requireNoTransfer(String encounterId, EncounterDisposition disposition) {
+        if (disposition == EncounterDisposition.TRANSFER_OUT) {
+            throw new AppException(TransferErrorCode.TRANSFER_FORM_REQUIRED);
+        }
+        if (transferRepository.existsByEncounterIdAndStatus(encounterId, HospitalTransferStatus.ISSUED.name())) {
+            throw new AppException(TransferErrorCode.ISSUED_TRANSFER_PENDING);
+        }
     }
 
     private static void requireComplete(ClinicalEncounter encounter, String conclusion) {

@@ -178,10 +178,10 @@ class EncounterCallRepositoryTest {
         visit("PK-1", "BN-1", "DEP_T", 1, "IN_PROGRESS", "NV-A");
         visit("PK-2", "BN-2", "DEP_T", 2, "AWAITING_LAB", "NV-B");
 
-        assertThat(encounters.existsByDoctor_StaffIdAndStatus("NV-A", "IN_PROGRESS")).isTrue();
+        assertThat(encounters.isExamining("NV-A")).isTrue();
         // waiting for a laboratory result is not examining
-        assertThat(encounters.existsByDoctor_StaffIdAndStatus("NV-B", "IN_PROGRESS")).isFalse();
-        assertThat(encounters.existsByDoctor_StaffIdAndStatus("NV-C", "IN_PROGRESS")).isFalse();
+        assertThat(encounters.isExamining("NV-B")).isFalse();
+        assertThat(encounters.isExamining("NV-C")).isFalse();
     }
 
     @Test

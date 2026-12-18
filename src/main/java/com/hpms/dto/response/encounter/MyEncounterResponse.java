@@ -13,6 +13,8 @@ import java.time.Period;
  *
  * @param startedAt when the doctor called the patient in; {@code null} for a visit that was already under way before
  *                  the time was recorded
+ * @param issuedTransferId the transfer form in effect: the patient waits to leave for another hospital; {@code null}
+ *                         when there is none
  */
 public record MyEncounterResponse(
         String encounterId,
@@ -21,7 +23,8 @@ public record MyEncounterResponse(
         String chiefComplaint,
         Integer queueNumber,
         String departmentCode,
-        Instant startedAt
+        Instant startedAt,
+        String issuedTransferId
 ) {
 
     /** The patient of the visit; the age instead of the date of birth. */
@@ -33,6 +36,7 @@ public record MyEncounterResponse(
         return new MyEncounterResponse(row.encounterId(), row.status(),
                 new Patient(row.patientId(), row.patientName(),
                         Period.between(row.patientDateOfBirth(), ageDay).getYears(), row.patientGender()),
-                row.chiefComplaint(), row.queueNumber(), row.departmentCode(), row.startedAt());
+                row.chiefComplaint(), row.queueNumber(), row.departmentCode(), row.startedAt(),
+                row.issuedTransferId());
     }
 }

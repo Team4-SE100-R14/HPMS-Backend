@@ -75,7 +75,7 @@ class EncounterCallServiceImplTest {
         when(accessPolicy.staffIdOf("usr_doctor")).thenReturn(Optional.of("NV-26-0002"));
         when(medicalStaffRepository.findByIdForUpdate("NV-26-0002")).thenReturn(Optional.of(doctor));
         when(encounterRepository.findById(ENCOUNTER)).thenReturn(Optional.of(encounter));
-        when(encounterRepository.existsByDoctor_StaffIdAndStatus("NV-26-0002", "IN_PROGRESS")).thenReturn(false);
+        when(encounterRepository.isExamining("NV-26-0002")).thenReturn(false);
         when(encounterRepository.startExamination(eq(ENCOUNTER), any(), any(), anyString(), anyString())).thenReturn(1);
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
 
@@ -119,7 +119,7 @@ class EncounterCallServiceImplTest {
 
         InOrder inOrder = inOrder(medicalStaffRepository, encounterRepository);
         inOrder.verify(medicalStaffRepository).findByIdForUpdate("NV-26-0002");
-        inOrder.verify(encounterRepository).existsByDoctor_StaffIdAndStatus("NV-26-0002", "IN_PROGRESS");
+        inOrder.verify(encounterRepository).isExamining("NV-26-0002");
         inOrder.verify(encounterRepository).startExamination(eq(ENCOUNTER), any(), any(), anyString(), anyString());
     }
 
@@ -248,7 +248,7 @@ class EncounterCallServiceImplTest {
     @Test
     @DisplayName("A doctor who is already examining a patient is ENC_008 and nothing is changed")
     void doctorIsBusy() {
-        when(encounterRepository.existsByDoctor_StaffIdAndStatus("NV-26-0002", "IN_PROGRESS")).thenReturn(true);
+        when(encounterRepository.isExamining("NV-26-0002")).thenReturn(true);
 
         assertRefusedWith("ENC_008");
 
@@ -260,7 +260,7 @@ class EncounterCallServiceImplTest {
     @Test
     @DisplayName("Every refusal is audited with its code, by the id of the visit, and a successful call is not")
     void refusalsAreAudited() {
-        when(encounterRepository.existsByDoctor_StaffIdAndStatus("NV-26-0002", "IN_PROGRESS")).thenReturn(true);
+        when(encounterRepository.isExamining("NV-26-0002")).thenReturn(true);
 
         assertRefusedWith("ENC_008");
 

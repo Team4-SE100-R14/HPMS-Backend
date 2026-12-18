@@ -57,13 +57,14 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
 
     /**
      * The visits a doctor has open: the ones in progress first, then the ones awaiting results, each group by the time
-     * the doctor called the patient in. One query that reads the patient with them. Visits of other doctors, waiting
-     * visits and completed visits are not read.
+     * the doctor called the patient in. One query that reads the patient and the transfer form
+     * in effect with them. Visits of other doctors, waiting visits and completed visits are not read.
      */
     @Query("select new com.hpms.repository.consultation.MyEncounterRow("
             + "e.encounterId, e.status, p.patientId, p.fullName, p.dateOfBirth, p.gender, e.chiefComplaint, "
-            + "e.queueNumber, d.departmentCode, e.startedAt) "
+            + "e.queueNumber, d.departmentCode, e.startedAt, t.transferId) "
             + "from ClinicalEncounter e join e.patient p left join e.department d "
+            + "left join HospitalTransfer t on t.encounterId = e.encounterId and t.status = 'ISSUED' "
             + "where e.doctor.staffId = :staffId and e.status in :statuses and e.isLocked = false "
             + "order by case when e.status = 'IN_PROGRESS' then 0 else 1 end, e.startedAt, e.encounterId")
     List<MyEncounterRow> findOpenOfDoctor(@Param("staffId") String staffId,
@@ -110,10 +111,15 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
     boolean existsByPatient_PatientIdAndDoctor_StaffId(String patientId, String staffId);
 
     /**
-     * Whether the doctor is examining a patient right now: a visit of that doctor in the given status. A doctor
-     * examines one patient at a time.
+     * Whether the doctor is examining a patient right now: a visit of that doctor in progress. A doctor examines one
+     * patient at a time. A patient who only waits to leave for another hospital, with a transfer form in effect, does
+     * not count.
      */
-    boolean existsByDoctor_StaffIdAndStatus(String staffId, String status);
+    @Query("select count(e) > 0 from ClinicalEncounter e "
+            + "where e.doctor.staffId = :staffId and e.status = 'IN_PROGRESS' "
+            + "and not exists (select t.transferId from HospitalTransfer t "
+            + "where t.encounterId = e.encounterId and t.status = 'ISSUED')")
+    boolean isExamining(@Param("staffId") String staffId);
 
     /**
      * Calls the patient in: the visit goes to {@code newStatus} with this doctor and the start time, but only where it
