@@ -61,6 +61,9 @@ public final class AuditConstants {
     public static final String ENTITY_BED_BOARD = "bed";
     public static final String ENTITY_BED_ALLOCATION = "bed_usage_history";
 
+    // data_entity: transfers to another hospital
+    public static final String ENTITY_HOSPITAL_TRANSFER = "hospital_transfer";
+
     // data_entity: electronic prescriptions
     public static final String ENTITY_PRESCRIPTION = "prescription";
     public static final String ENTITY_SAFETY_CHECK = "medication_safety_check";
