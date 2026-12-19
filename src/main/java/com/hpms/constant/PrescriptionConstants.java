@@ -48,6 +48,10 @@ public final class PrescriptionConstants {
     /** Safety check identifier prefixes and length limits (UC-PRES-04.3, UC-PRES-04.4, UC-PRES-04.5). */
     public static final String SAFETY_CHECK_CODE_PREFIX = "KTAT";
     public static final String INTERACTION_CODE_PREFIX = "TT";
+
+    /** Where an interaction came from: the internal table, or RxCheck (asked now or within the cache time). */
+    public static final String INTERACTION_SOURCE_INTERNAL = "internal / cache";
+    public static final String INTERACTION_SOURCE_RXCHECK = "rxcheck / external";
     public static final int JUSTIFICATION_MIN_LENGTH = 5;
     public static final int JUSTIFICATION_MAX_LENGTH = 1000;
 

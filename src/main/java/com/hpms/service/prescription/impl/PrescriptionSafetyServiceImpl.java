@@ -12,7 +12,6 @@ import com.hpms.dto.response.prescription.SafetyCheckResponse.AllergyConflictIte
 import com.hpms.dto.response.prescription.SafetyCheckResponse.DdiConflictItem;
 import com.hpms.dto.response.prescription.SafetyCheckResponse.SafetyWarningItem;
 import com.hpms.entity.consultation.ClinicalEncounter;
-import com.hpms.entity.prescription.DrugInteraction;
 import com.hpms.entity.prescription.MedicationSafetyCheck;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
@@ -29,7 +28,6 @@ import com.hpms.exception.PrescriptionErrorCode;
 import com.hpms.mapper.PrescriptionMapper;
 import com.hpms.repository.patient.DrugAllergyHistoryRepository;
 import com.hpms.repository.patient.DrugAllergyRow;
-import com.hpms.repository.prescription.DrugInteractionRepository;
 import com.hpms.repository.prescription.MedicationSafetyCheckRepository;
 import com.hpms.repository.prescription.PrescriptionDetailRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
@@ -37,9 +35,9 @@ import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.prescription.PrescriptionSafetyService;
-import com.hpms.service.prescription.rxcheck.RxCheckClient;
-import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
-import com.hpms.service.prescription.rxcheck.RxCheckLookup;
+import com.hpms.service.prescription.interaction.DrugInteractionFinder;
+import com.hpms.service.prescription.interaction.IngredientPair;
+import com.hpms.service.prescription.interaction.InteractionFindings;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import com.hpms.util.IngredientMatcher;
@@ -47,7 +45,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -57,9 +54,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -67,9 +62,7 @@ import java.util.Set;
  * 04.4, 04.5):
  * <ul>
  * <li>Executes patient drug allergy cross-referencing.</li>
- * <li>Executes drug-drug interaction detection via local PostgreSQL cache and
- * external RxCheck API.</li>
- * <li>Accumulates newly discovered interactions into the database matrix.</li>
+ * <li>Has the drug-drug interactions looked up by {@link DrugInteractionFinder}.</li>
  * <li>Persists append-only safety evaluation snapshots into
  * {@code medication_safety_check}.</li>
  * </ul>
@@ -78,15 +71,12 @@ import java.util.Set;
 public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService {
 
     private static final Logger log = LoggerFactory.getLogger(PrescriptionSafetyServiceImpl.class);
-    private static final String SOURCE_INTERNAL = "internal / cache";
-    private static final String SOURCE_RXCHECK = "rxcheck / external";
 
     private final PrescriptionRepository prescriptionRepository;
     private final PrescriptionDetailRepository detailRepository;
     private final DrugAllergyHistoryRepository allergyRepository;
-    private final DrugInteractionRepository interactionRepository;
     private final MedicationSafetyCheckRepository safetyCheckRepository;
-    private final RxCheckClient rxCheckClient;
+    private final DrugInteractionFinder interactionFinder;
     private final EncounterAccessPolicy accessPolicy;
     private final CodeGenerator codeGenerator;
     private final AccountAuditRecorder audit;
@@ -94,14 +84,12 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
     private final ObjectMapper objectMapper;
     private final TransactionTemplate readTransaction;
     private final TransactionTemplate writeTransaction;
-    private final TransactionTemplate cacheTransaction;
 
     public PrescriptionSafetyServiceImpl(PrescriptionRepository prescriptionRepository,
             PrescriptionDetailRepository detailRepository,
             DrugAllergyHistoryRepository allergyRepository,
-            DrugInteractionRepository interactionRepository,
             MedicationSafetyCheckRepository safetyCheckRepository,
-            RxCheckClient rxCheckClient,
+            DrugInteractionFinder interactionFinder,
             EncounterAccessPolicy accessPolicy,
             CodeGenerator codeGenerator,
             AccountAuditRecorder audit,
@@ -111,9 +99,8 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         this.prescriptionRepository = prescriptionRepository;
         this.detailRepository = detailRepository;
         this.allergyRepository = allergyRepository;
-        this.interactionRepository = interactionRepository;
         this.safetyCheckRepository = safetyCheckRepository;
-        this.rxCheckClient = rxCheckClient;
+        this.interactionFinder = interactionFinder;
         this.accessPolicy = accessPolicy;
         this.codeGenerator = codeGenerator;
         this.audit = audit;
@@ -122,36 +109,28 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
         this.writeTransaction = new TransactionTemplate(transactionManager);
-        this.cacheTransaction = new TransactionTemplate(transactionManager);
-        this.cacheTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
-
-    private record IngredientPair(String drugA, String drugB) {}
-
-    private record DiscoveredInteraction(String drugA, String drugB, String severity, String description) {}
 
     /**
      * Everything the evaluation learned from the database in step 1.
      *
-     * @param draftVersion the {@code updated_at} of the draft whose lines were evaluated; step 4 only records the
+     * @param draftVersion the {@code updated_at} of the draft whose lines were evaluated; step 3 only records the
      *                     result if the draft still has this version, so a result never outlives the lines it judged
      */
     private record LoadedSafetyContext(
             Instant draftVersion,
-            List<AllergyConflictItem> allergyConflicts,
-            List<DdiConflictItem> cachedDdiConflicts,
-            List<IngredientPair> cacheMissPairs
+            List<String> activeIngredients,
+            List<AllergyConflictItem> allergyConflicts
     ) {}
 
     /**
-     * Runs the safety check in four steps so that no database transaction stays open while RxCheck is called:
+     * Runs the safety check in three steps so that no database transaction stays open while RxCheck is called:
      * <ol>
-     *   <li>read the draft lines, the patient's allergies and the local interaction cache (read-only transaction);</li>
-     *   <li>ask RxCheck about the ingredient pairs the cache does not know (no transaction);</li>
-     *   <li>cache what RxCheck found, each pair in its own transaction;</li>
+     *   <li>read the draft lines and the patient's allergies (read-only transaction);</li>
+     *   <li>look up the interactions between the ingredients, which may call RxCheck (no transaction);</li>
      *   <li>lock the prescription row, make sure the draft was not saved again since step 1, and record the result.</li>
      * </ol>
-     * Step 4 is what keeps a slow RxCheck call from approving a draft that the doctor changed in the meantime: the
+     * Step 3 is what keeps a slow RxCheck call from approving a draft that the doctor changed in the meantime: the
      * draft save also locks this row and moves {@code updated_at}, so either the save waits for the result to be
      * recorded (and the newer {@code updated_at} then makes that result stale), or the result sees the new version
      * and is refused with {@code RX_016}.
@@ -161,42 +140,17 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         try {
             String staffId = staffIdOf(caller);
 
-            // 1. Read snapshot inputs and local DDI cache in a short read-only transaction.
+            // 1. Read the lines and the allergies in a short read-only transaction.
             LoadedSafetyContext context = readTransaction.execute(status -> loadSafetyContext(staffId, prescriptionId));
 
-            // 2. Query external RxCheck API outside any database transaction. A pair RxCheck could not answer for
-            //    is kept apart: it is not a conflict, but it is not a verified "no interaction" either.
-            List<DdiConflictItem> externalDdiConflicts = new ArrayList<>();
-            List<DiscoveredInteraction> discoveredInteractions = new ArrayList<>();
-            List<IngredientPair> unverifiedPairs = new ArrayList<>();
-            for (IngredientPair pair : context.cacheMissPairs()) {
-                RxCheckLookup lookup = rxCheckClient.checkInteraction(pair.drugA(), pair.drugB());
-                // A client breaking its never-null contract is treated as the lookup failing, never as a pass.
-                if (lookup == null || lookup.isUnavailable()) {
-                    unverifiedPairs.add(pair);
-                } else if (lookup.isInteractionFound()) {
-                    RxCheckInteractionResult interactionResult = lookup.interaction();
-                    String mappedSeverity = mapRxCheckSeverity(interactionResult.severity());
-                    String description = buildInteractionDescription(pair.drugA(), pair.drugB(), interactionResult);
-                    discoveredInteractions.add(new DiscoveredInteraction(pair.drugA(), pair.drugB(), mappedSeverity, description));
-                    externalDdiConflicts.add(new DdiConflictItem(
-                            pair.drugA(), pair.drugB(), mappedSeverity, description, SOURCE_RXCHECK));
-                }
-            }
+            // 2. Look the interactions up outside any database transaction: RxCheck may be slow.
+            InteractionFindings interactions = interactionFinder.findInteractions(context.activeIngredients());
 
-            // 3. Cache newly discovered interactions in isolated transactions so a duplicate race cannot abort step 4.
-            for (DiscoveredInteraction discovered : discoveredInteractions) {
-                persistInteractionCache(discovered.drugA(), discovered.drugB(), discovered.severity(), discovered.description());
-            }
-
-            List<DdiConflictItem> ddiConflicts = new ArrayList<>(context.cachedDdiConflicts().size() + externalDdiConflicts.size());
-            ddiConflicts.addAll(context.cachedDdiConflicts());
-            ddiConflicts.addAll(externalDdiConflicts);
-
-            // 4. Compute governing decision and persist append-only safety check snapshot, provided the draft is
+            // 3. Compute governing decision and persist append-only safety check snapshot, provided the draft is
             //    still the version that was evaluated.
             return writeTransaction.execute(status -> persistSafetyCheck(caller, staffId, prescriptionId, request,
-                    context.draftVersion(), context.allergyConflicts(), ddiConflicts, unverifiedPairs));
+                    context.draftVersion(), context.allergyConflicts(), interactions.conflicts(),
+                    interactions.unverifiedPairs()));
         } catch (AppException refusal) {
             recordRefusal(caller, prescriptionId, refusal);
             throw refusal;
@@ -217,35 +171,14 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         List<DrugAllergyRow> patientAllergies = allergyRepository.findActiveByPatientId(patientId);
         List<AllergyConflictItem> allergyConflicts = evaluateAllergies(activeIngredients, patientAllergies);
 
-        List<DdiConflictItem> cachedDdiConflicts = new ArrayList<>();
-        List<IngredientPair> cacheMissPairs = new ArrayList<>();
-        for (int i = 0; i < activeIngredients.size(); i++) {
-            for (int j = i + 1; j < activeIngredients.size(); j++) {
-                String drugA = activeIngredients.get(i);
-                String drugB = activeIngredients.get(j);
-                Optional<DrugInteraction> cached = interactionRepository.findByPair(drugA, drugB);
-                if (cached.isPresent()) {
-                    DrugInteraction interaction = cached.get();
-                    cachedDdiConflicts.add(new DdiConflictItem(
-                            drugA,
-                            drugB,
-                            normalizeSeverity(interaction.getSeverity()),
-                            interaction.getDescription(),
-                            SOURCE_INTERNAL));
-                } else {
-                    cacheMissPairs.add(new IngredientPair(drugA, drugB));
-                }
-            }
-        }
-
-        return new LoadedSafetyContext(draftVersion, allergyConflicts, cachedDdiConflicts, cacheMissPairs);
+        return new LoadedSafetyContext(draftVersion, activeIngredients, allergyConflicts);
     }
 
     /**
-     * Records the safety check result. Runs inside the write transaction of step 4.
+     * Records the safety check result. Runs inside the write transaction of step 3.
      *
      * @param evaluatedDraftVersion the {@code updated_at} the draft had when its lines were read in step 1
-     * @param unverifiedPairs       ingredient pairs neither the cache nor RxCheck could answer for
+     * @param unverifiedPairs       ingredient pairs nobody could answer for
      */
     private SafetyCheckResponse persistSafetyCheck(Caller caller, String staffId, String prescriptionId,
                                                    SafetyCheckRequest request,
@@ -315,9 +248,10 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
                 .warningListJson(warningListJson)
                 .systemDecision(systemDecision.name())
                 .clinicalJustification(clinicalJustification)
-                .interactionSource(ddiConflicts.stream().anyMatch(conflict -> SOURCE_RXCHECK.equals(conflict.source()))
-                        ? SOURCE_RXCHECK
-                        : SOURCE_INTERNAL)
+                .interactionSource(ddiConflicts.stream().anyMatch(conflict ->
+                        PrescriptionConstants.INTERACTION_SOURCE_RXCHECK.equals(conflict.source()))
+                        ? PrescriptionConstants.INTERACTION_SOURCE_RXCHECK
+                        : PrescriptionConstants.INTERACTION_SOURCE_INTERNAL)
                 .build();
 
         safetyCheckRepository.save(safetyCheck);
@@ -466,57 +400,6 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
         return conflicts;
     }
 
-    private void persistInteractionCache(String drugA, String drugB, String severity, String description) {
-        try {
-            cacheTransaction.executeWithoutResult(status -> {
-                if (interactionRepository.findByPair(drugA, drugB).isPresent()) {
-                    return;
-                }
-                String interactionId = codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX);
-                DrugInteraction entity = DrugInteraction.builder()
-                        .interactionId(interactionId)
-                        .ingredientA(drugA)
-                        .ingredientB(drugB)
-                        .severity(severity)
-                        .description(description)
-                        .build();
-                interactionRepository.saveAndFlush(entity);
-                log.info("Cached new drug interaction into database: {} + {} [{}]", drugA, drugB, severity);
-            });
-        } catch (Exception exception) {
-            log.warn("Failed to cache drug interaction {} + {}: {}", drugA, drugB, exception.getMessage());
-        }
-    }
-
-    private static String mapRxCheckSeverity(String externalSeverity) {
-        if (externalSeverity == null) {
-            return DdiSeverity.MODERATE.name();
-        }
-        String lower = externalSeverity.toLowerCase(Locale.ROOT);
-        if (lower.contains("major") || lower.contains("severe") || lower.contains("contraindicated")) {
-            return DdiSeverity.SEVERE.name();
-        }
-        if (lower.contains("moderate")) {
-            return DdiSeverity.MODERATE.name();
-        }
-        return DdiSeverity.MILD.name();
-    }
-
-    private static String normalizeSeverity(String severity) {
-        return DdiSeverity.from(severity).name();
-    }
-
-    private static String buildInteractionDescription(String drugA, String drugB,
-            RxCheckInteractionResult result) {
-        if (result.clinicalSignificance() != null && !result.clinicalSignificance().isBlank()) {
-            return result.clinicalSignificance();
-        }
-        if (result.mechanism() != null && !result.mechanism().isBlank()) {
-            return result.mechanism();
-        }
-        return "Phát hiện tương tác thuốc giữa %s và %s từ cơ sở dữ liệu RxCheck.".formatted(drugA, drugB);
-    }
-
     private static AllergySeverity resolveHighestAllergySeverity(List<AllergyConflictItem> conflicts) {
         if (conflicts.isEmpty()) {
             return null;
@@ -578,7 +461,7 @@ public class PrescriptionSafetyServiceImpl implements PrescriptionSafetyService 
             warnings.add(PrescriptionMapper.toStoredWarning(ddi));
         }
         for (IngredientPair pair : unverifiedPairs) {
-            warnings.add(PrescriptionMapper.toUnverifiedInteractionWarning(pair.drugA(), pair.drugB()));
+            warnings.add(PrescriptionMapper.toUnverifiedInteractionWarning(pair.ingredientA(), pair.ingredientB()));
         }
         return warnings;
     }
