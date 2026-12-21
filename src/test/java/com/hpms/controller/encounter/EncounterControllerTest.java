@@ -708,10 +708,10 @@ class EncounterControllerTest {
     private static final List<MyEncounterResponse> MINE = List.of(
             new MyEncounterResponse("PK-26-0128", "IN_PROGRESS",
                     new MyEncounterResponse.Patient("BN-26-0001", "Nguyễn Văn An", 41, "MALE"),
-                    "Sốt cao liên tục 3 ngày", 3, "DEP_OUTPATIENT", Instant.parse("2026-11-26T02:15:42Z")),
+                    "Sốt cao liên tục 3 ngày", 3, "DEP_OUTPATIENT", Instant.parse("2026-11-26T02:15:42Z"), null),
             new MyEncounterResponse("PK-26-0120", "AWAITING_LAB",
                     new MyEncounterResponse.Patient("BN-26-0002", "Trần Thị Bích", 28, "FEMALE"),
-                    "Đau bụng", 1, "DEP_OUTPATIENT", Instant.parse("2026-11-26T01:30:00Z")));
+                    "Đau bụng", 1, "DEP_OUTPATIENT", Instant.parse("2026-11-26T01:30:00Z"), null));
 
     @Test
     @DisplayName("A doctor lists the visits they have open: 200 with the patient and the status, nothing cacheable")

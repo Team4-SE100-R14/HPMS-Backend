@@ -5,13 +5,13 @@ import com.hpms.constant.ClinicalConstants;
 import com.hpms.dto.response.encounter.EncounterAutoLockedEvent;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.consultation.ClinicalEncounter;
-import com.hpms.entity.prescription.Prescription;
 import com.hpms.enums.EncounterStatus;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
-import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.encounter.EncounterAutoLockService;
 import com.hpms.service.encounter.EncounterQueueNotifier;
+import com.hpms.service.prescription.DraftPrescriptionCanceller;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.transfer.IssuedTransferCanceller;
 import com.hpms.util.AuditJson;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Limit;
@@ -34,20 +34,23 @@ import java.util.Optional;
 public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
 
     private final ClinicalEncounterRepository encounterRepository;
-    private final PrescriptionRepository prescriptionRepository;
+    private final DraftPrescriptionCanceller draftCanceller;
+    private final IssuedTransferCanceller transferCanceller;
     private final AccountAuditRecorder audit;
     private final EncounterQueueNotifier notifier;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     public EncounterAutoLockServiceImpl(ClinicalEncounterRepository encounterRepository,
-                                        PrescriptionRepository prescriptionRepository,
+                                        DraftPrescriptionCanceller draftCanceller,
+                                        IssuedTransferCanceller transferCanceller,
                                         AccountAuditRecorder audit,
                                         EncounterQueueNotifier notifier,
                                         Clock clock,
                                         PlatformTransactionManager transactionManager) {
         this.encounterRepository = encounterRepository;
-        this.prescriptionRepository = prescriptionRepository;
+        this.draftCanceller = draftCanceller;
+        this.transferCanceller = transferCanceller;
         this.audit = audit;
         this.notifier = notifier;
         this.clock = clock;
@@ -116,7 +119,8 @@ public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
         }
         ClinicalEncounter encounter = available.get();
         Instant now = clock.instant();
-        cancelDraftPrescription(encounterId, now);
+        draftCanceller.cancelDraftOf(encounterId, null, ClinicalConstants.AUTO_LOCK_NOTE, now);
+        transferCanceller.cancelForAutoLockedEncounter(encounterId, now);
 
         String previousStatus = encounter.getStatus();
         encounter.setStatus(EncounterStatus.COMPLETED.name());
@@ -134,26 +138,5 @@ public class EncounterAutoLockServiceImpl implements EncounterAutoLockService {
         Department department = encounter.getDepartment();
         return new EncounterAutoLockedEvent(encounterId, department == null ? null : department.getDepartmentCode(),
                 encounter.getQueueNumber(), previousStatus, now);
-    }
-
-    /** Cancels the draft of the visit, if any: it can no longer be finished once the visit is locked. */
-    private void cancelDraftPrescription(String encounterId, Instant now) {
-        Optional<Prescription> draft = prescriptionRepository.findByEncounter_EncounterIdAndStatus(encounterId,
-                ClinicalConstants.PRESCRIPTION_DRAFT);
-        if (draft.isEmpty()) {
-            return;
-        }
-        Prescription prescription = draft.get();
-        prescription.setStatus(ClinicalConstants.PRESCRIPTION_CANCELLED);
-        prescription.setUpdatedAt(now);
-        audit.record(null, AuditConstants.ACTION_CANCEL, AuditConstants.ENTITY_PRESCRIPTION,
-                prescription.getPrescriptionId(),
-                AuditJson.object()
-                        .put("actor", AuditConstants.SYSTEM_ACTOR)
-                        .put("reason", ClinicalConstants.AUTO_LOCK_NOTE)
-                        .put("encounterId", encounterId)
-                        .change("status", ClinicalConstants.PRESCRIPTION_DRAFT,
-                                ClinicalConstants.PRESCRIPTION_CANCELLED)
-                        .build());
     }
 }

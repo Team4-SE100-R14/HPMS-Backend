@@ -10,6 +10,7 @@ import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.repository.transfer.HospitalTransferRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.encounter.impl.EncounterExaminationServiceImpl;
@@ -80,6 +81,7 @@ class EncounterExaminationDbTest {
     @Autowired private MedicalStaffRepository staff;
     @Autowired private ParaclinicalOrderRepository orders;
     @Autowired private PrescriptionRepository prescriptions;
+    @Autowired private HospitalTransferRepository transfers;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
@@ -97,8 +99,8 @@ class EncounterExaminationDbTest {
         EncounterAccessPolicy policy = new EncounterAccessPolicy(accounts, encounters);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         examination = new EncounterExaminationServiceImpl(encounters, icd10, policy, audit, clock, transactionManager);
-        signOff = new EncounterSignOffServiceImpl(encounters, orders, prescriptions, staff, policy, audit, clock,
-                transactionManager);
+        signOff = new EncounterSignOffServiceImpl(encounters, orders, prescriptions, transfers, staff, policy, audit,
+                clock, transactionManager);
 
         jdbc.update("INSERT INTO department (department_code, department_name, department_type, is_active) "
                 + "VALUES ('DEP_T', 'Khoa Khám ngoại trú', 'OUTPATIENT', TRUE)");

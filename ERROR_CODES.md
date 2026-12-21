@@ -234,6 +234,25 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | CANCELLATION_DEADLINE_PASSED | APPT_006 | Đã quá hạn hủy lịch hẹn |
 | PATIENT_DOUBLE_BOOKING | APPT_007 | Bệnh nhân đã có lịch hẹn trong khung giờ này |
 
+## Transfer to Another Hospital (`TransferErrorCode`)
+
+| Enum Name | Code | Message |
+|---|---|---|
+| TRANSFER_NOT_FOUND | TRF_001 | Không tìm thấy phiếu chuyển viện. (HTTP 404) |
+| ISSUED_TRANSFER_EXISTS | TRF_002 | Đã có phiếu chuyển viện đang hiệu lực: {mã phiếu}. (HTTP 409) |
+| TRANSFER_NOT_ISSUED | TRF_003 | Phiếu chuyển viện đã hủy hoặc bệnh nhân đã rời viện nên không thể thực hiện thao tác này. (HTTP 409) |
+| ENCOUNTER_NOT_TRANSFERABLE | TRF_004 | Chỉ chuyển viện được cho lượt khám đang khám hoặc đang chờ kết quả cận lâm sàng. (HTTP 409) |
+| TRANSFER_KEY_REUSED | TRF_005 | Khóa chống gửi trùng này đã được dùng cho một phiếu chuyển viện có nội dung khác. (HTTP 422) |
+| TRANSFER_FORM_REQUIRED | TRF_006 | Không thể ký hoàn tất với kết quả chuyển viện. Vui lòng lập phiếu chuyển viện và xác nhận rời viện. (HTTP 422) |
+| ISSUED_TRANSFER_PENDING | TRF_007 | Bệnh nhân còn phiếu chuyển viện đang hiệu lực. Vui lòng xác nhận rời viện hoặc hủy phiếu trước. (HTTP 409) |
+| FINAL_CHECK_REQUIRED | TRF_008 | Chuyển viện cấp cứu phải có kết quả kiểm tra cuối và xác nhận phương tiện đủ thiết bị, thuốc cấp cứu. (HTTP 400) |
+| EXAMINATION_INCOMPLETE | TRF_009 | Phiếu khám phải có triệu chứng lâm sàng và chẩn đoán ICD-10 trước khi lập phiếu chuyển viện. (HTTP 400) |
+| INSURANCE_NOTICE_REQUIRED | TRF_010 | Phải xác nhận đã thông báo mức hưởng bảo hiểm y tế khi người bệnh tự yêu cầu chuyển viện. (HTTP 400) |
+
+A transfer also answers with the clinical codes: `CLI_001` no such visit, `CLI_004` not the doctor of the visit,
+`CLI_011` a missing or malformed `Idempotency-Key`. The sign-off and the admission of a visit answer `TRF_007` while a
+form is in effect.
+
 ## Inpatient Admission (`InpatientErrorCode`)
 
 | Enum Name | Code | Message |

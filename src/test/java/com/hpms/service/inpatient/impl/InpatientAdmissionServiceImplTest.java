@@ -21,6 +21,7 @@ import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.repository.transfer.HospitalTransferRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.security.audit.AccountAuditRecorder;
@@ -84,6 +85,7 @@ class InpatientAdmissionServiceImplTest {
     @Mock private Icd10DiagnosisRepository diagnosisRepository;
     @Mock private ParaclinicalOrderRepository paraclinicalOrderRepository;
     @Mock private PrescriptionRepository prescriptionRepository;
+    @Mock private HospitalTransferRepository transferRepository;
     @Mock private CodeGenerator codeGenerator;
     @Mock private AccountAuditRecorder audit;
     @Mock private PlatformTransactionManager transactionManager;
@@ -127,7 +129,8 @@ class InpatientAdmissionServiceImplTest {
         EncounterAccessPolicy accessPolicy = new EncounterAccessPolicy(medicalStaffRepository, encounterRepository);
         service = new InpatientAdmissionServiceImpl(encounterRepository, inpatientRepository, departmentRepository,
                 medicalStaffRepository, diagnosisRepository, paraclinicalOrderRepository, prescriptionRepository,
-                accessPolicy, codeGenerator, audit, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                transferRepository, accessPolicy, codeGenerator, audit, Clock.fixed(NOW, ZoneOffset.UTC),
+                transactionManager);
     }
 
     // ------------------------------------------------------------------
@@ -278,6 +281,14 @@ class InpatientAdmissionServiceImplTest {
     // ------------------------------------------------------------------
     // The admission
     // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("A patient with a transfer form in effect is refused with TRF_007")
+    void issuedTransfer() {
+        when(transferRepository.existsByEncounterIdAndStatus(ENCOUNTER_ID, "ISSUED")).thenReturn(true);
+
+        assertRefusedWith("TRF_007");
+    }
 
     @Test
     @DisplayName("A patient with an open inpatient record is refused with INP_001")

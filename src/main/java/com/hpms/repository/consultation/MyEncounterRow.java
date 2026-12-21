@@ -17,6 +17,7 @@ public record MyEncounterRow(
         String chiefComplaint,
         Integer queueNumber,
         String departmentCode,
-        Instant startedAt
+        Instant startedAt,
+        String issuedTransferId
 ) {
 }

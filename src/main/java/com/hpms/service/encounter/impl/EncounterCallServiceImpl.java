@@ -97,7 +97,7 @@ public class EncounterCallServiceImpl implements EncounterCallService {
             throw new AppException(takenByAnotherDoctor(encounter, staffId)
                     ? EncounterErrorCode.ENCOUNTER_ALREADY_TAKEN : EncounterErrorCode.ENCOUNTER_NOT_WAITING);
         }
-        if (encounterRepository.existsByDoctor_StaffIdAndStatus(staffId, EncounterStatus.IN_PROGRESS.name())) {
+        if (encounterRepository.isExamining(staffId)) {
             throw new AppException(EncounterErrorCode.DOCTOR_ALREADY_EXAMINING);
         }
 

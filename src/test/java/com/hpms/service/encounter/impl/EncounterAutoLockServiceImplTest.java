@@ -5,8 +5,11 @@ import com.hpms.entity.auth.Department;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.repository.transfer.HospitalTransferRepository;
 import com.hpms.service.encounter.EncounterQueueNotifier;
+import com.hpms.service.prescription.DraftPrescriptionCanceller;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.transfer.IssuedTransferCanceller;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,7 @@ class EncounterAutoLockServiceImplTest {
 
     @Mock private ClinicalEncounterRepository encounterRepository;
     @Mock private PrescriptionRepository prescriptionRepository;
+    @Mock private HospitalTransferRepository transferRepository;
     @Mock private AccountAuditRecorder audit;
     @Mock private EncounterQueueNotifier notifier;
     @Mock private PlatformTransactionManager transactionManager;
@@ -54,7 +58,9 @@ class EncounterAutoLockServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new EncounterAutoLockServiceImpl(encounterRepository, prescriptionRepository, audit, notifier,
+        service = new EncounterAutoLockServiceImpl(encounterRepository,
+                new DraftPrescriptionCanceller(prescriptionRepository, audit),
+                new IssuedTransferCanceller(transferRepository, audit), audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -89,7 +95,7 @@ class EncounterAutoLockServiceImplTest {
         assertThat(service.lockOverdueEncounters()).isZero();
 
         assertThat(signed.getClosureNote()).isNull();
-        verifyNoInteractions(audit, prescriptionRepository, notifier);
+        verifyNoInteractions(audit, prescriptionRepository, transferRepository, notifier);
     }
 
     @Test

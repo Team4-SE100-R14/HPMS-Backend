@@ -99,17 +99,19 @@ class EncounterSignOffIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/v1/encounters/" + withDisposition + "/sign-off")
                         .header("Authorization", "Bearer " + doctor.token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"treatmentConclusion\":\"" + CONCLUSION + "\",\"disposition\":\"TRANSFER_OUT\"}"))
+                        .content("{\"treatmentConclusion\":\"" + CONCLUSION + "\","
+                                + "\"disposition\":\"OUTPATIENT_COMPLETED\"}"))
                 .andExpect(status().isOk());
         signOff(doctor, without, CONCLUSION).andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/encounters/" + unknown + "/sign-off")
                         .header("Authorization", "Bearer " + doctor.token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"treatmentConclusion\":\"" + CONCLUSION + "\",\"disposition\":\"HOME\"}"))
+                        .content("{\"treatmentConclusion\":\"" + CONCLUSION + "\","
+                                + "\"disposition\":\"HOME\"}"))
                 .andExpect(status().isBadRequest());
 
         assertThat(encounterRepository.findById(withDisposition).orElseThrow().getDisposition())
-                .isEqualTo("TRANSFER_OUT");
+                .isEqualTo("OUTPATIENT_COMPLETED");
         assertThat(encounterRepository.findById(without).orElseThrow().getDisposition()).isNull();
         assertThat(encounterRepository.findById(unknown).orElseThrow().getStatus()).isEqualTo("IN_PROGRESS");
     }

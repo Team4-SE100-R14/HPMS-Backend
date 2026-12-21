@@ -43,6 +43,13 @@ public interface ParaclinicalOrderDetailRepository extends JpaRepository<Paracli
     List<ParaclinicalOrderDetail> findResultsByEncounterIdAndStatus(@Param("encounterId") String encounterId,
                                                              @Param("status") String status);
 
+    /** The service lines of all orders of an encounter that are not in the given status, in the order requested. */
+    @Query("select d from ParaclinicalOrderDetail d join fetch d.service "
+            + "where d.order.encounter.encounterId = :encounterId and d.detailStatus <> :status "
+            + "order by d.order.orderDateTime, d.detailId")
+    List<ParaclinicalOrderDetail> findByEncounterIdAndStatusNot(@Param("encounterId") String encounterId,
+                                                                @Param("status") String status);
+
     /**
      * The service lines the patient may see: in the given status and in an order the doctor has confirmed, the most
      * recently completed first, each with its order, its visit and the number of files attached.

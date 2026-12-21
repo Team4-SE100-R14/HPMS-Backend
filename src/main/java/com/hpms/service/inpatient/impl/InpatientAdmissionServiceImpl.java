@@ -14,10 +14,12 @@ import com.hpms.entity.inpatient.InpatientRecord;
 import com.hpms.entity.patient.HealthRecord;
 import com.hpms.enums.EncounterDisposition;
 import com.hpms.enums.EncounterStatus;
+import com.hpms.enums.HospitalTransferStatus;
 import com.hpms.enums.InpatientStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.InpatientErrorCode;
+import com.hpms.exception.TransferErrorCode;
 import com.hpms.mapper.InpatientMapper;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.auth.MedicalStaffRepository;
@@ -26,6 +28,7 @@ import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.repository.transfer.HospitalTransferRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.inpatient.InpatientAdmissionService;
@@ -65,6 +68,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
     private final Icd10DiagnosisRepository diagnosisRepository;
     private final ParaclinicalOrderRepository paraclinicalOrderRepository;
     private final PrescriptionRepository prescriptionRepository;
+    private final HospitalTransferRepository transferRepository;
     private final EncounterAccessPolicy accessPolicy;
     private final CodeGenerator codeGenerator;
     private final AccountAuditRecorder audit;
@@ -79,6 +83,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
                                          Icd10DiagnosisRepository diagnosisRepository,
                                          ParaclinicalOrderRepository paraclinicalOrderRepository,
                                          PrescriptionRepository prescriptionRepository,
+                                         HospitalTransferRepository transferRepository,
                                          EncounterAccessPolicy accessPolicy,
                                          CodeGenerator codeGenerator,
                                          AccountAuditRecorder audit,
@@ -91,6 +96,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
         this.diagnosisRepository = diagnosisRepository;
         this.paraclinicalOrderRepository = paraclinicalOrderRepository;
         this.prescriptionRepository = prescriptionRepository;
+        this.transferRepository = transferRepository;
         this.accessPolicy = accessPolicy;
         this.codeGenerator = codeGenerator;
         this.audit = audit;
@@ -151,6 +157,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
 
         requireExaminingDoctor(staffId, encounter);
         requireVisitInProgress(encounter);
+        requireNoIssuedTransfer(encounterId);
         requireExaminationRecorded(encounter);
         requireNoOpenWork(encounterId);
         HealthRecord healthRecord = encounter.getHealthRecord();
@@ -224,6 +231,13 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
         boolean inProgress = EncounterStatus.IN_PROGRESS.is(encounter.getStatus());
         if (!inProgress || Boolean.TRUE.equals(encounter.getIsLocked())) {
             throw new AppException(ClinicalErrorCode.ENCOUNTER_NOT_IN_PROGRESS);
+        }
+    }
+
+    /** A patient about to leave for another hospital is not admitted here. */
+    private void requireNoIssuedTransfer(String encounterId) {
+        if (transferRepository.existsByEncounterIdAndStatus(encounterId, HospitalTransferStatus.ISSUED.name())) {
+            throw new AppException(TransferErrorCode.ISSUED_TRANSFER_PENDING);
         }
     }
 

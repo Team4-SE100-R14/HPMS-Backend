@@ -12,6 +12,7 @@ import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
+import com.hpms.repository.transfer.HospitalTransferRepository;
 import com.hpms.service.encounter.impl.EncounterSignOffServiceImpl;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +54,7 @@ class EncounterSignOffServiceImplTest {
     @Mock private ClinicalEncounterRepository encounterRepository;
     @Mock private ParaclinicalOrderRepository orderRepository;
     @Mock private PrescriptionRepository prescriptionRepository;
+    @Mock private HospitalTransferRepository transferRepository;
     @Mock private MedicalStaffRepository staffRepository;
     @Mock private EncounterAccessPolicy accessPolicy;
     @Mock private AccountAuditRecorder audit;
@@ -64,7 +66,8 @@ class EncounterSignOffServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new EncounterSignOffServiceImpl(encounterRepository, orderRepository, prescriptionRepository,
-                staffRepository, accessPolicy, audit, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                transferRepository, staffRepository, accessPolicy, audit, Clock.fixed(NOW, ZoneOffset.UTC),
+                transactionManager);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         encounter = ClinicalEncounter.builder().encounterId(ENCOUNTER_ID)
                 .patient(Patient.builder().patientId("BN-26-0001").build())

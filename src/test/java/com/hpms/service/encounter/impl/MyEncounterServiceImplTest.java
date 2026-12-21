@@ -59,7 +59,7 @@ class MyEncounterServiceImplTest {
     private static MyEncounterRow row(String id, String status, String patient, String name, LocalDate born,
                                       int number, Instant started) {
         return new MyEncounterRow(id, status, patient, name, born, "MALE", "Sốt cao liên tục 3 ngày", number,
-                "DEP_OUTPATIENT", started);
+                "DEP_OUTPATIENT", started, null);
     }
 
     @Test
