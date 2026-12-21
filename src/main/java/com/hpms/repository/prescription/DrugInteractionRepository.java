@@ -9,7 +9,7 @@ import java.util.Optional;
 
 /**
  * Drug interaction reference matrix repository (UC-PRES-04.4).
- * Serves as the primary low-latency cache before reaching out to external clinical APIs.
+ * Asked for the pairs Redis has no answer for, before the external RxCheck API.
  */
 public interface DrugInteractionRepository extends JpaRepository<DrugInteraction, String> {
 

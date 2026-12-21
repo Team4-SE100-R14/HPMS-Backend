@@ -26,6 +26,8 @@ import com.hpms.repository.prescription.PrescriptionRepository;
 import com.hpms.service.account.CodeGenerator;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
+import com.hpms.service.prescription.interaction.InteractionAnswerCache;
+import com.hpms.service.prescription.interaction.impl.DrugInteractionFinderImpl;
 import com.hpms.service.prescription.rxcheck.RxCheckClient;
 import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
 import com.hpms.service.prescription.rxcheck.RxCheckLookup;
@@ -83,6 +85,9 @@ class PrescriptionSafetyServiceImplTest {
         private MedicationSafetyCheckRepository safetyCheckRepository;
         @Mock
         private RxCheckClient rxCheckClient;
+        /** Answers nothing, so that these tests reach the internal table and RxCheck. */
+        @Mock
+        private InteractionAnswerCache answerCache;
         @Mock
         private EncounterAccessPolicy accessPolicy;
         @Mock
@@ -109,9 +114,9 @@ class PrescriptionSafetyServiceImplTest {
                                 prescriptionRepository,
                                 detailRepository,
                                 allergyRepository,
-                                interactionRepository,
                                 safetyCheckRepository,
-                                rxCheckClient,
+                                new DrugInteractionFinderImpl(answerCache, interactionRepository, rxCheckClient,
+                                                codeGenerator, transactionManager),
                                 accessPolicy,
                                 codeGenerator,
                                 audit,

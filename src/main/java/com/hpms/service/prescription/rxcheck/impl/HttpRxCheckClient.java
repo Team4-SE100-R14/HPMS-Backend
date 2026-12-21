@@ -2,6 +2,7 @@ package com.hpms.service.prescription.rxcheck.impl;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.hpms.service.prescription.rxcheck.RxCheckCircuitBreaker;
 import com.hpms.service.prescription.rxcheck.RxCheckClient;
 import com.hpms.service.prescription.rxcheck.RxCheckInteractionResult;
 import com.hpms.service.prescription.rxcheck.RxCheckLookup;
@@ -26,7 +27,7 @@ import java.util.List;
  * Communicates with the external RxCheck REST API using the JDK HttpClient.
  * Never breaks the prescribing workflow: timeouts, outages, HTTP errors, unexpected answers and missing configuration
  * are all reported as {@link RxCheckLookup#unavailable()}, which the safety check surfaces as an unverified pair
- * instead of mistaking it for a verified "no interaction".
+ * instead of mistaking it for a verified "no interaction". While the circuit breaker is open no request is sent.
  */
 @Service
 public class HttpRxCheckClient implements RxCheckClient {
@@ -37,23 +38,34 @@ public class HttpRxCheckClient implements RxCheckClient {
     private static final String STATUS_INTERACTION_FOUND = "interaction_found";
     private static final String STATUS_NO_RECORD_FOUND = "no_record_found";
 
+    private static final int HTTP_OK = 200;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final int HTTP_SERVER_ERROR = 500;
+    private static final int DEFAULT_TIMEOUT_MS = 2000;
+
     private final RxCheckProperties properties;
     private final ObjectMapper objectMapper;
+    private final RxCheckCircuitBreaker circuitBreaker;
     private final HttpClient httpClient;
 
     @Autowired
-    public HttpRxCheckClient(RxCheckProperties properties, ObjectMapper objectMapper) {
+    public HttpRxCheckClient(RxCheckProperties properties, ObjectMapper objectMapper,
+                             RxCheckCircuitBreaker circuitBreaker) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.circuitBreaker = circuitBreaker;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(properties.connectTimeoutMs() <= 0 ? 3000 : properties.connectTimeoutMs()))
+                .connectTimeout(Duration.ofMillis(
+                        properties.connectTimeoutMs() <= 0 ? DEFAULT_TIMEOUT_MS : properties.connectTimeoutMs()))
                 .build();
     }
 
     /** Constructor allowing custom HttpClient injection for testing. */
-    public HttpRxCheckClient(RxCheckProperties properties, ObjectMapper objectMapper, HttpClient httpClient) {
+    public HttpRxCheckClient(RxCheckProperties properties, ObjectMapper objectMapper,
+                             RxCheckCircuitBreaker circuitBreaker, HttpClient httpClient) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.circuitBreaker = circuitBreaker;
         this.httpClient = httpClient;
     }
 
@@ -71,22 +83,54 @@ public class HttpRxCheckClient implements RxCheckClient {
             log.warn("RxCheck API key is not configured; interaction of '{}' and '{}' is unverified", drug1, drug2);
             return RxCheckLookup.unavailable();
         }
+        if (!circuitBreaker.tryAcquireCall()) {
+            log.debug("RxCheck is not called now; interaction of '{}' and '{}' is unverified", drug1, drug2);
+            return RxCheckLookup.unavailable();
+        }
+        return askRxCheck(drug1, drug2);
+    }
+
+    /**
+     * Sends the request and tells the circuit breaker how RxCheck did. Any answer that is neither a server error nor
+     * a rate limit shows that RxCheck is up, even when it is of no use for this pair.
+     */
+    private RxCheckLookup askRxCheck(String drug1, String drug2) {
+        HttpResponse<String> response;
         try {
-            HttpResponse<String> response = httpClient.send(buildRequest(drug1, drug2),
-                    HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                log.warn("RxCheck API returned HTTP status {} for drugs '{}' and '{}'",
-                        response.statusCode(), drug1, drug2);
-                return RxCheckLookup.unavailable();
-            }
-            return parseAnswer(objectMapper.readTree(response.body()), drug1, drug2);
+            response = httpClient.send(buildRequest(drug1, drug2), HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            circuitBreaker.recordAbandoned();
             log.warn("RxCheck lookup for drugs '{}' and '{}' was interrupted", drug1, drug2);
             return RxCheckLookup.unavailable();
         } catch (Exception exception) {
+            circuitBreaker.recordFailure();
             log.warn("Failed to check interaction with RxCheck for drugs '{}' and '{}': {}",
                     drug1, drug2, exception.getMessage());
+            return RxCheckLookup.unavailable();
+        }
+
+        int statusCode = response.statusCode();
+        if (statusCode == HTTP_TOO_MANY_REQUESTS) {
+            circuitBreaker.recordRateLimited();
+        } else if (statusCode >= HTTP_SERVER_ERROR) {
+            circuitBreaker.recordFailure();
+        } else {
+            circuitBreaker.recordSuccess();
+        }
+        if (statusCode != HTTP_OK) {
+            log.warn("RxCheck API returned HTTP status {} for drugs '{}' and '{}'", statusCode, drug1, drug2);
+            return RxCheckLookup.unavailable();
+        }
+        return readAnswer(response.body(), drug1, drug2);
+    }
+
+    /** An answer that cannot be read leaves the pair unverified. */
+    private RxCheckLookup readAnswer(String body, String drug1, String drug2) {
+        try {
+            return parseAnswer(objectMapper.readTree(body), drug1, drug2);
+        } catch (RuntimeException unreadable) {
+            log.warn("RxCheck sent an unreadable answer for drugs '{}' and '{}'", drug1, drug2);
             return RxCheckLookup.unavailable();
         }
     }
@@ -97,7 +141,7 @@ public class HttpRxCheckClient implements RxCheckClient {
         String endpointUrl = "%s/v1/interactions?drug1=%s&drug2=%s".formatted(
                 properties.baseUrl().strip().replaceAll("/+$", ""), encodedDrug1, encodedDrug2);
 
-        int timeoutMs = properties.readTimeoutMs() <= 0 ? 5000 : properties.readTimeoutMs();
+        int timeoutMs = properties.readTimeoutMs() <= 0 ? DEFAULT_TIMEOUT_MS : properties.readTimeoutMs();
         return HttpRequest.newBuilder()
                 .uri(URI.create(endpointUrl))
                 .header("X-API-Key", properties.apiKey())

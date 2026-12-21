@@ -16,9 +16,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Clock;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -31,12 +35,14 @@ class HttpRxCheckClientTest {
     private HttpResponse<String> httpResponse;
 
     private HttpRxCheckClient client;
+    private RxCheckCircuitBreaker circuitBreaker;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
-        RxCheckProperties properties = new RxCheckProperties("https://api.rxcheck.dev", "test-key", 1000, 2000);
-        client = new HttpRxCheckClient(properties, objectMapper, httpClient);
+        RxCheckProperties properties = propertiesOf("https://api.rxcheck.dev", "test-key");
+        circuitBreaker = new RxCheckCircuitBreaker(properties, Clock.systemUTC());
+        client = new HttpRxCheckClient(properties, objectMapper, circuitBreaker, httpClient);
     }
 
     @AfterEach
@@ -236,6 +242,40 @@ class HttpRxCheckClientTest {
     }
 
     // ------------------------------------------------------------------
+    // The circuit breaker
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Five server errors in a row: the sixth pair is UNAVAILABLE without a request")
+    void stopsCallingAfterRepeatedServerErrors() throws Exception {
+        givenRxCheckStatus(503);
+
+        checkPairs(6);
+
+        verify(httpClient, times(5)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    @DisplayName("Rate limit (HTTP 429): the next pair is UNAVAILABLE without a request")
+    void pausesAfterRateLimit() throws Exception {
+        givenRxCheckStatus(429);
+
+        checkPairs(2);
+
+        verify(httpClient, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    @DisplayName("Rejected requests (HTTP 404) show that RxCheck is up: calls go on")
+    void keepsCallingAfterClientErrors() throws Exception {
+        givenRxCheckStatus(404);
+
+        checkPairs(6);
+
+        verify(httpClient, times(6)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    // ------------------------------------------------------------------
     // Nothing to look up, or no way to look it up
     // ------------------------------------------------------------------
 
@@ -251,9 +291,9 @@ class HttpRxCheckClientTest {
     @DisplayName("API key is blank or null: UNAVAILABLE without an HTTP request")
     void missingApiKey() {
         HttpRxCheckClient blankKeyClient = new HttpRxCheckClient(
-                new RxCheckProperties("https://api.rxcheck.dev", "", 1000, 2000), objectMapper, httpClient);
+                propertiesOf("https://api.rxcheck.dev", ""), objectMapper, circuitBreaker, httpClient);
         HttpRxCheckClient nullKeyClient = new HttpRxCheckClient(
-                new RxCheckProperties("https://api.rxcheck.dev", null, 1000, 2000), objectMapper, httpClient);
+                propertiesOf("https://api.rxcheck.dev", null), objectMapper, circuitBreaker, httpClient);
 
         assertThat(blankKeyClient.checkInteraction("warfarin", "aspirin").isUnavailable()).isTrue();
         assertThat(nullKeyClient.checkInteraction("warfarin", "aspirin").isUnavailable()).isTrue();
@@ -264,9 +304,9 @@ class HttpRxCheckClientTest {
     @DisplayName("Base URL is blank or null: UNAVAILABLE without an HTTP request")
     void missingBaseUrl() {
         HttpRxCheckClient blankUrlClient = new HttpRxCheckClient(
-                new RxCheckProperties("  ", "test-key", 1000, 2000), objectMapper, httpClient);
+                propertiesOf("  ", "test-key"), objectMapper, circuitBreaker, httpClient);
         HttpRxCheckClient nullUrlClient = new HttpRxCheckClient(
-                new RxCheckProperties(null, "test-key", 1000, 2000), objectMapper, httpClient);
+                propertiesOf(null, "test-key"), objectMapper, circuitBreaker, httpClient);
 
         assertThat(blankUrlClient.checkInteraction("warfarin", "aspirin").isUnavailable()).isTrue();
         assertThat(nullUrlClient.checkInteraction("warfarin", "aspirin").isUnavailable()).isTrue();
@@ -293,5 +333,22 @@ class HttpRxCheckClientTest {
         when(httpResponse.statusCode()).thenReturn(200);
         when(httpResponse.body()).thenReturn(json);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(httpResponse);
+    }
+
+    private static RxCheckProperties propertiesOf(String baseUrl, String apiKey) {
+        return new RxCheckProperties(baseUrl, apiKey, 1000, 2000, 5,
+                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofHours(24));
+    }
+
+    private void givenRxCheckStatus(int status) throws Exception {
+        when(httpResponse.statusCode()).thenReturn(status);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(httpResponse);
+    }
+
+    /** Looks up this many pairs, none of which gets an answer. */
+    private void checkPairs(int count) {
+        for (int i = 0; i < count; i++) {
+            assertThat(client.checkInteraction("drugA", "drugB").isUnavailable()).isTrue();
+        }
     }
 }
