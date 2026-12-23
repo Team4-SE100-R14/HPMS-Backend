@@ -37,6 +37,7 @@ spring:
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: true
+    out-of-order: ${FLYWAY_OUT_OF_ORDER:true}
     locations: classpath:db/migration
 
 # -------------------------------------------------------------------
