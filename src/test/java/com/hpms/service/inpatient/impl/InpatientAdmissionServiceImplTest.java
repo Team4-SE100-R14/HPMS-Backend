@@ -103,7 +103,7 @@ class InpatientAdmissionServiceImplTest {
         examiningDoctor = MedicalStaff.builder().staffId(DOCTOR_ID).fullName("BS. Trần Minh Khoa").build();
         attendingDoctor = MedicalStaff.builder().staffId(ATTENDING_ID).fullName("BS. Lê Thu Hà").build();
         ward = Department.builder().departmentCode(WARD_CODE).departmentName("Khoa Nội tổng hợp")
-                .departmentType("INPATIENT").build();
+                .departmentType("INPATIENT").hasBeds(true).build();
         pneumonia = Icd10Diagnosis.builder().icd10Code(ICD10_CODE).diseaseNameVi("Viêm phổi").build();
         Patient patient = Patient.builder().patientId(PATIENT_ID).build();
         healthRecord = HealthRecord.builder().recordId(HEALTH_RECORD_ID).patient(patient).status("ACTIVE").build();
@@ -319,10 +319,8 @@ class InpatientAdmissionServiceImplTest {
         assertRefusedWith("INP_002");
 
         ward.setIsActive(true);
-        for (String notForInpatients : List.of("OUTPATIENT", "EMERGENCY", "PARACLINICAL")) {
-            ward.setDepartmentType(notForInpatients);
-            assertRefusedWith("INP_002");
-        }
+        ward.setHasBeds(false);
+        assertRefusedWith("INP_002");
     }
 
     @Test

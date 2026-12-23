@@ -26,6 +26,10 @@ public class Department {
     private String departmentType;
 
     @Builder.Default
+    @Column(name = "has_beds", nullable = false)
+    private Boolean hasBeds = false;
+
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 }

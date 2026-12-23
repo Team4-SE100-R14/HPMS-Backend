@@ -86,8 +86,8 @@ public class BedBoardServiceImpl implements BedBoardService {
         if (ownDepartments.isEmpty()) {
             return new BedFilterResponse(List.of());
         }
-        List<Department> departments = departmentRepository.findByDepartmentCodeInAndDepartmentTypeOrderByDepartmentName(
-                ownDepartments, InpatientConstants.TREATMENT_DEPARTMENT_TYPE);
+        List<Department> departments = departmentRepository.findByDepartmentCodeInAndHasBedsTrueOrderByDepartmentName(
+                ownDepartments);
         return BedMapper.toFilters(departments, bedRepository.findRooms(ownDepartments));
     }
 

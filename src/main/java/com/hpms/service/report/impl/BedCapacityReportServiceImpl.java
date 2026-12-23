@@ -79,7 +79,7 @@ public class BedCapacityReportServiceImpl implements BedCapacityReportService {
             return ReportConstants.ALL_DEPARTMENTS;
         }
         Department found = departmentRepository.findById(department.strip())
-                .filter(d -> ReportConstants.INPATIENT_DEPARTMENT_TYPE.equals(d.getDepartmentType()))
+                .filter(d -> Boolean.TRUE.equals(d.getHasBeds()))
                 .orElseThrow(() -> new AppException(ReportErrorCode.DEPARTMENT_INVALID));
         return found.getDepartmentCode();
     }

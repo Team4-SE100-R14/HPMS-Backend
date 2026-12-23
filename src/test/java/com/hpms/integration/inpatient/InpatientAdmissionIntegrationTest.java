@@ -453,8 +453,8 @@ class InpatientAdmissionIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void ensureDepartment(String code, String type) {
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) VALUES (?, ?, ?) "
-                + "ON CONFLICT DO NOTHING", code, "Khoa " + code, type);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) VALUES (?, ?, ?, ?) "
+                + "ON CONFLICT DO NOTHING", code, "Khoa " + code, type, "INPATIENT".equals(type));
     }
 
     private void ensureDiagnosis(String code, String name) {

@@ -43,7 +43,7 @@ class InpatientDepartmentServiceImplTest {
 
     private static Department department(String code, String type, boolean active) {
         return Department.builder().departmentCode(code).departmentName("Khoa " + code)
-                .departmentType(type).isActive(active).build();
+                .departmentType(type).hasBeds("INPATIENT".equals(type)).isActive(active).build();
     }
 
     private static MedicalStaff doctor(String staffId, String fullName) {
@@ -51,9 +51,9 @@ class InpatientDepartmentServiceImplTest {
     }
 
     @Test
-    @DisplayName("Only the departments of the inpatient type are asked for, and they come back as code and name")
+    @DisplayName("Only the departments configured with beds are asked for, and they come back as code and name")
     void listsInpatientDepartments() {
-        when(departmentRepository.findByDepartmentTypeAndIsActiveTrueOrderByDepartmentName("INPATIENT"))
+        when(departmentRepository.findByHasBedsTrueAndIsActiveTrueOrderByDepartmentName())
                 .thenReturn(List.of(department("DEP_INTERNAL", "INPATIENT", true),
                         department("DEP_SURGERY", "INPATIENT", true)));
 
@@ -67,7 +67,7 @@ class InpatientDepartmentServiceImplTest {
     @Test
     @DisplayName("No inpatient department gives an empty list")
     void listsNoDepartment() {
-        when(departmentRepository.findByDepartmentTypeAndIsActiveTrueOrderByDepartmentName("INPATIENT"))
+        when(departmentRepository.findByHasBedsTrueAndIsActiveTrueOrderByDepartmentName())
                 .thenReturn(List.of());
 
         assertThat(service.listInpatientDepartments()).isEmpty();

@@ -89,8 +89,8 @@ class InpatientDepartmentIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void department(String code, String type, boolean active) {
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type, is_active) "
-                + "VALUES (?, ?, ?, ?)", code, "Khoa " + code, type, active);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds, is_active) "
+                + "VALUES (?, ?, ?, ?, ?)", code, "Khoa " + code, type, "INPATIENT".equals(type), active);
     }
 
     private MedicalStaff staff(String role, boolean activeAccount, String fullName, String profileDepartment) {

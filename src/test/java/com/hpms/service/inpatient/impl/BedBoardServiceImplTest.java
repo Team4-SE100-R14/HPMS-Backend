@@ -161,8 +161,8 @@ class BedBoardServiceImplTest {
     @DisplayName("The filters offer the inpatient departments of the caller with their rooms, nothing traced")
     void filtersOfTheCaller() {
         Department ward = Department.builder().departmentCode("DEP_INPATIENT").departmentName("Khoa Nội tổng hợp")
-                .departmentType("INPATIENT").build();
-        when(departmentRepository.findByDepartmentCodeInAndDepartmentTypeOrderByDepartmentName(any(), eq("INPATIENT")))
+                .departmentType("INPATIENT").hasBeds(true).build();
+        when(departmentRepository.findByDepartmentCodeInAndHasBedsTrueOrderByDepartmentName(any()))
                 .thenReturn(List.of(ward));
         when(bedRepository.findRooms(any())).thenReturn(List.of(
                 new BedRoomRow("DEP_INPATIENT", "303"), new BedRoomRow("DEP_INPATIENT", "302")));
@@ -173,8 +173,8 @@ class BedBoardServiceImplTest {
             assertThat(department.departmentCode()).isEqualTo("DEP_INPATIENT");
             assertThat(department.rooms()).containsExactly("302", "303");
         });
-        verify(departmentRepository).findByDepartmentCodeInAndDepartmentTypeOrderByDepartmentName(
-                Set.of("DEP_INPATIENT", "DEP_CLINIC"), "INPATIENT");
+        verify(departmentRepository).findByDepartmentCodeInAndHasBedsTrueOrderByDepartmentName(
+                Set.of("DEP_INPATIENT", "DEP_CLINIC"));
         verifyNoInteractions(audit);
     }
 

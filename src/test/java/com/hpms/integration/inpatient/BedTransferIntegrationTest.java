@@ -520,8 +520,8 @@ class BedTransferIntegrationTest extends AbstractIntegrationTest {
     /** A ward of its own with a nurse who works in it and a doctor, so that tests do not see each other. */
     private Ward ward() {
         String code = "DEP_A_" + shortId();
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) "
-                + "VALUES (?, ?, 'INPATIENT')", code, "Khoa " + code);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) "
+                + "VALUES (?, ?, 'INPATIENT', TRUE)", code, "Khoa " + code);
         UserAccount nurseAccount = userRepository.save(UserAccount.builder()
                 .userId("usr_" + UUID.randomUUID()).username("u_" + UUID.randomUUID().toString().substring(0, 12))
                 .passwordHash("not-used").role("NURSE").isActive(true).build());

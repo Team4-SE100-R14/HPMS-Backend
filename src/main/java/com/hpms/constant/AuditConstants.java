@@ -32,7 +32,8 @@ public final class AuditConstants {
     public static final String OUTCOME_SUCCESS = "SUCCESS";
     public static final String OUTCOME_FAILURE = "FAILURE";
 
-    // data_entity: account management
+    // data_entity: account management & hospital catalogs
+    public static final String ENTITY_DEPARTMENT = "department";
     public static final String ENTITY_STAFF_ACCOUNT = "staff_account";
     public static final String ENTITY_PATIENT_ACCOUNT = "patient_account";
     public static final String ENTITY_PATIENT = "patient";
