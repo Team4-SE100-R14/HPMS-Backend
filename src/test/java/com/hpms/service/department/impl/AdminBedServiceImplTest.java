@@ -17,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -42,12 +44,15 @@ class AdminBedServiceImplTest {
     @Mock private BedRepository bedRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private AccountAuditRecorder audit;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private AdminBedServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new AdminBedServiceImpl(bedRepository, departmentRepository, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+        when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+        service = new AdminBedServiceImpl(bedRepository, departmentRepository, audit,
+                Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
         when(bedRepository.save(any(Bed.class))).thenAnswer(call -> call.getArgument(0));
     }
 

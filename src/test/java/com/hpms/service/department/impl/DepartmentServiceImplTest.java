@@ -17,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
 import java.util.Optional;
@@ -38,12 +40,14 @@ class DepartmentServiceImplTest {
 
     @Mock private DepartmentRepository departmentRepository;
     @Mock private AccountAuditRecorder audit;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private DepartmentServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new DepartmentServiceImpl(departmentRepository, audit);
+        when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+        service = new DepartmentServiceImpl(departmentRepository, audit, transactionManager);
         when(departmentRepository.save(any(Department.class))).thenAnswer(call -> call.getArgument(0));
     }
 

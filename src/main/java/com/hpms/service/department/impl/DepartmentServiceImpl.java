@@ -14,7 +14,9 @@ import com.hpms.service.department.DepartmentService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,14 +27,18 @@ public class DepartmentServiceImpl implements DepartmentService {
 
     private final DepartmentRepository departmentRepository;
     private final AccountAuditRecorder audit;
+    private final TransactionTemplate writeTransaction;
 
-    public DepartmentServiceImpl(DepartmentRepository departmentRepository, AccountAuditRecorder audit) {
+    public DepartmentServiceImpl(DepartmentRepository departmentRepository,
+                                 AccountAuditRecorder audit,
+                                 PlatformTransactionManager transactionManager) {
         this.departmentRepository = departmentRepository;
         this.audit = audit;
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.writeTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<DepartmentResponse> listDepartments(Filter filter) {
         String normalizedType = null;
         if (filter.departmentType() != null && !filter.departmentType().isBlank()) {
@@ -57,14 +63,12 @@ public class DepartmentServiceImpl implements DepartmentService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public DepartmentResponse getDepartment(String departmentCode) {
         Department department = requireDepartment(departmentCode);
         return toResponse(department);
     }
 
     @Override
-    @Transactional
     public DepartmentResponse createDepartment(CreateDepartmentRequest request, String actorId) {
         String code = request.departmentCode().strip().toUpperCase(Locale.ROOT);
         String name = request.departmentName().strip();
@@ -82,21 +86,24 @@ public class DepartmentServiceImpl implements DepartmentService {
         boolean hasBeds = Boolean.TRUE.equals(request.hasBeds());
         boolean isActive = request.isActive() == null || request.isActive();
 
-        Department saved = departmentRepository.save(Department.builder()
-                .departmentCode(code)
-                .departmentName(name)
-                .departmentType(type)
-                .hasBeds(hasBeds)
-                .isActive(isActive)
-                .build());
+        Department saved = writeTransaction.execute(status -> {
+            Department entity = departmentRepository.save(Department.builder()
+                    .departmentCode(code)
+                    .departmentName(name)
+                    .departmentType(type)
+                    .hasBeds(hasBeds)
+                    .isActive(isActive)
+                    .build());
 
-        audit.record(actorId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_DEPARTMENT, saved.getDepartmentCode(),
-                AuditJson.object()
-                        .put("departmentName", saved.getDepartmentName())
-                        .put("departmentType", saved.getDepartmentType())
-                        .put("hasBeds", String.valueOf(saved.getHasBeds()))
-                        .put("isActive", String.valueOf(saved.getIsActive()))
-                        .build());
+            audit.record(actorId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_DEPARTMENT, entity.getDepartmentCode(),
+                    AuditJson.object()
+                            .put("departmentName", entity.getDepartmentName())
+                            .put("departmentType", entity.getDepartmentType())
+                            .put("hasBeds", String.valueOf(entity.getHasBeds()))
+                            .put("isActive", String.valueOf(entity.getIsActive()))
+                            .build());
+            return entity;
+        });
 
         return new DepartmentResponse(
                 saved.getDepartmentCode(),
@@ -110,7 +117,6 @@ public class DepartmentServiceImpl implements DepartmentService {
     }
 
     @Override
-    @Transactional
     public DepartmentResponse updateDepartment(String departmentCode, UpdateDepartmentRequest request, String actorId) {
         Department department = requireDepartment(departmentCode);
         String code = department.getDepartmentCode();
@@ -171,30 +177,34 @@ public class DepartmentServiceImpl implements DepartmentService {
 
         String oldName = department.getDepartmentName();
         String oldType = department.getDepartmentType();
+        String finalName = newName;
+        String finalType = newType;
 
-        department.setDepartmentName(newName);
-        department.setDepartmentType(newType);
-        department.setHasBeds(newHasBeds);
-        department.setIsActive(newActive);
-        Department saved = departmentRepository.save(department);
+        Department saved = writeTransaction.execute(status -> {
+            department.setDepartmentName(finalName);
+            department.setDepartmentType(finalType);
+            department.setHasBeds(newHasBeds);
+            department.setIsActive(newActive);
+            Department updated = departmentRepository.save(department);
 
-        audit.record(actorId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_DEPARTMENT, code,
-                AuditJson.object()
-                        .put("oldName", oldName)
-                        .put("newName", saved.getDepartmentName())
-                        .put("oldType", oldType)
-                        .put("newType", saved.getDepartmentType())
-                        .put("oldHasBeds", String.valueOf(oldHasBeds))
-                        .put("newHasBeds", String.valueOf(saved.getHasBeds()))
-                        .put("oldIsActive", String.valueOf(oldActive))
-                        .put("newIsActive", String.valueOf(saved.getIsActive()))
-                        .build());
+            audit.record(actorId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_DEPARTMENT, code,
+                    AuditJson.object()
+                            .put("oldName", oldName)
+                            .put("newName", updated.getDepartmentName())
+                            .put("oldType", oldType)
+                            .put("newType", updated.getDepartmentType())
+                            .put("oldHasBeds", String.valueOf(oldHasBeds))
+                            .put("newHasBeds", String.valueOf(updated.getHasBeds()))
+                            .put("oldIsActive", String.valueOf(oldActive))
+                            .put("newIsActive", String.valueOf(updated.getIsActive()))
+                            .build());
+            return updated;
+        });
 
         return toResponse(saved);
     }
 
     @Override
-    @Transactional
     public void deleteDepartment(String departmentCode, String actorId) {
         Department department = requireDepartment(departmentCode);
         String code = department.getDepartmentCode();
@@ -236,12 +246,14 @@ public class DepartmentServiceImpl implements DepartmentService {
                             + ". Vui lòng chuyển sang trạng thái ngừng hoạt động.");
         }
 
-        departmentRepository.delete(department);
-        audit.record(actorId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_DEPARTMENT, code,
-                AuditJson.object()
-                        .put("departmentName", department.getDepartmentName())
-                        .put("departmentType", department.getDepartmentType())
-                        .build());
+        writeTransaction.executeWithoutResult(status -> {
+            departmentRepository.delete(department);
+            audit.record(actorId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_DEPARTMENT, code,
+                    AuditJson.object()
+                            .put("departmentName", department.getDepartmentName())
+                            .put("departmentType", department.getDepartmentType())
+                            .build());
+        });
     }
 
     private Department requireDepartment(String departmentCode) {

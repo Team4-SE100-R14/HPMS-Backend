@@ -14,7 +14,9 @@ import com.hpms.service.department.AdminBedService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.util.AuditJson;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -27,38 +29,40 @@ public class AdminBedServiceImpl implements AdminBedService {
     private final DepartmentRepository departmentRepository;
     private final AccountAuditRecorder audit;
     private final Clock clock;
+    private final TransactionTemplate writeTransaction;
 
     public AdminBedServiceImpl(BedRepository bedRepository,
                                DepartmentRepository departmentRepository,
                                AccountAuditRecorder audit,
-                               Clock clock) {
+                               Clock clock,
+                               PlatformTransactionManager transactionManager) {
         this.bedRepository = bedRepository;
         this.departmentRepository = departmentRepository;
         this.audit = audit;
         this.clock = clock;
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.writeTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<AdminBedResponse> listBeds(String departmentCode) {
         if (departmentCode != null && !departmentCode.isBlank()) {
             String normalized = departmentCode.strip();
             if (!departmentRepository.existsById(normalized)) {
                 throw new AppException(DepartmentErrorCode.DEPARTMENT_NOT_FOUND);
             }
-            return bedRepository.findByDepartment_DepartmentCodeOrderByRoomNumberAscBedIdAsc(normalized)
+            return bedRepository.findByDepartmentCodeWithDepartment(normalized)
                     .stream()
                     .map(AdminBedServiceImpl::toResponse)
                     .toList();
         }
-        return bedRepository.findAllByOrderByDepartment_DepartmentCodeAscRoomNumberAscBedIdAsc()
+        return bedRepository.findAllWithDepartment()
                 .stream()
                 .map(AdminBedServiceImpl::toResponse)
                 .toList();
     }
 
     @Override
-    @Transactional
     public AdminBedResponse createBed(CreateBedRequest request, String actorId) {
         String bedId = request.bedId().strip();
         String roomNumber = request.roomNumber().strip();
@@ -95,21 +99,24 @@ public class AdminBedServiceImpl implements AdminBedService {
         }
 
         Instant now = clock.instant();
-        Bed saved = bedRepository.save(Bed.builder()
-                .bedId(bedId)
-                .roomNumber(roomNumber)
-                .department(department)
-                .bedStatus(BedStatus.AVAILABLE.name())
-                .createdAt(now)
-                .updatedAt(now)
-                .build());
+        Bed saved = writeTransaction.execute(status -> {
+            Bed entity = bedRepository.save(Bed.builder()
+                    .bedId(bedId)
+                    .roomNumber(roomNumber)
+                    .department(department)
+                    .bedStatus(BedStatus.AVAILABLE.name())
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
 
-        audit.record(actorId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_BED_BOARD, saved.getBedId(),
-                AuditJson.object()
-                        .put("departmentCode", department.getDepartmentCode())
-                        .put("roomNumber", saved.getRoomNumber())
-                        .put("bedStatus", saved.getBedStatus())
-                        .build());
+            audit.record(actorId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_BED_BOARD, entity.getBedId(),
+                    AuditJson.object()
+                            .put("departmentCode", department.getDepartmentCode())
+                            .put("roomNumber", entity.getRoomNumber())
+                            .put("bedStatus", entity.getBedStatus())
+                            .build());
+            return entity;
+        });
 
         return toResponse(saved);
     }
