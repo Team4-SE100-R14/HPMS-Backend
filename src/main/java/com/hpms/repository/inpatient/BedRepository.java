@@ -13,6 +13,16 @@ import java.util.Optional;
 
 public interface BedRepository extends JpaRepository<Bed, String> {
 
+    /** All beds of one department with department eagerly loaded, ordered by room and bed code. */
+    @Query("select b from Bed b join fetch b.department d where d.departmentCode = :departmentCode "
+            + "order by b.roomNumber asc, b.bedId asc")
+    List<Bed> findByDepartmentCodeWithDepartment(@Param("departmentCode") String departmentCode);
+
+    /** All beds across the hospital with department eagerly loaded, ordered by department, room, and bed code. */
+    @Query("select b from Bed b join fetch b.department d "
+            + "order by d.departmentCode asc, b.roomNumber asc, b.bedId asc")
+    List<Bed> findAllWithDepartment();
+
     /**
      * The beds of the departments, each with the patient under treatment in it (if any), the doctor in charge and the
      * start of the stay, in one query; ordered by room and bed.

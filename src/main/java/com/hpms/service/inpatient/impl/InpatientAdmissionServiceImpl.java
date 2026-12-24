@@ -272,7 +272,7 @@ public class InpatientAdmissionServiceImpl implements InpatientAdmissionService 
     private Department requireTreatmentDepartment(String departmentCode) {
         return departmentRepository.findById(departmentCode)
                 .filter(department -> Boolean.TRUE.equals(department.getIsActive()))
-                .filter(department -> InpatientConstants.TREATMENT_DEPARTMENT_TYPE.equals(department.getDepartmentType()))
+                .filter(department -> Boolean.TRUE.equals(department.getHasBeds()))
                 .orElseThrow(() -> new AppException(InpatientErrorCode.TREATMENT_DEPARTMENT_INVALID));
     }
 

@@ -167,8 +167,8 @@ class BedBoardIntegrationTest extends AbstractIntegrationTest {
                     + "'AVAILABLE')", "Bed-" + ward.departmentCode() + "-R" + room, room, ward.departmentCode());
         }
         String emptyWard = "DEP_E_" + shortId();
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) "
-                + "VALUES (?, ?, 'INPATIENT')", emptyWard, "Khoa " + emptyWard);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) "
+                + "VALUES (?, ?, 'INPATIENT', TRUE)", emptyWard, "Khoa " + emptyWard);
         String token = jwtTokenService.issueAccessToken("usr_" + UUID.randomUUID(), "NURSE",
                 "ses_" + UUID.randomUUID(), List.of(ward.departmentCode(), emptyWard, "DEP_NOT_INPATIENT"));
 
@@ -261,8 +261,8 @@ class BedBoardIntegrationTest extends AbstractIntegrationTest {
     /** A ward of its own, a doctor in it and a nurse token that carries it, so that tests do not see each other. */
     private Ward ward() {
         String code = "DEP_B_" + shortId();
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) "
-                + "VALUES (?, ?, 'INPATIENT')", code, "Khoa " + code);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) "
+                + "VALUES (?, ?, 'INPATIENT', TRUE)", code, "Khoa " + code);
         UserAccount account = userRepository.save(UserAccount.builder()
                 .userId("usr_" + UUID.randomUUID()).username("u_" + UUID.randomUUID().toString().substring(0, 12))
                 .passwordHash("not-used").role("NURSE").isActive(true).build());

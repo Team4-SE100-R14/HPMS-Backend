@@ -102,7 +102,7 @@ public interface MonthlyMetricsRepository extends Repository<ClinicalEncounter, 
 
     @Query(value = "SELECT "
             + "(SELECT COUNT(*) FROM bed b JOIN department d ON d.department_code = b.department_code "
-            + "WHERE d.department_type = 'INPATIENT') AS \"totalBeds\", "
+            + "WHERE d.has_beds = TRUE) AS \"totalBeds\", "
             + "(SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(i.discharge_date_time, :now), :end) "
             + "- GREATEST(i.admission_date_time, :start))) / 86400.0), 0) FROM inpatient_record i "
             + "WHERE i.admission_date_time < :end AND COALESCE(i.discharge_date_time, :now) > :start) "
@@ -149,7 +149,7 @@ public interface MonthlyMetricsRepository extends Repository<ClinicalEncounter, 
      * still appears so the lakehouse sees it; its occupancy rate is then 0.
      */
     @Query(value = "WITH depts AS (SELECT department_code FROM department "
-            + "WHERE department_type = 'INPATIENT' AND is_active), "
+            + "WHERE has_beds = TRUE AND is_active), "
             + "beds AS (SELECT department_code, COUNT(*) AS total_beds FROM bed GROUP BY department_code), "
             + "occ AS (SELECT i.admitting_department_code AS department_code, "
             + "SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(i.discharge_date_time, :now), :end) "

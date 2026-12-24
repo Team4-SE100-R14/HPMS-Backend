@@ -356,3 +356,17 @@ work is still open, `CLI_003` the ICD-10 code is not in the catalog, `CLI_011` a
 | AI_RECIPIENT_NOT_FOUND | RPT_020 | Không tìm thấy đích nhận báo cáo AI (HTTP 404; UC-REPORT-07) |
 | AI_REPORT_CALLBACK_UNAUTHORIZED | RPT_021 | Thiếu hoặc sai token callback của pipeline báo cáo AI (HTTP 401; UC-REPORT-07) |
 | AI_REPORT_CALLBACK_INVALID | RPT_022 | Payload callback không hợp lệ: trạng thái phải VERIFIED/FAILED và tháng phải khớp (HTTP 400; UC-REPORT-07) |
+
+## Department & Bed Configuration (`DEP_*`)
+
+| Enum Name | Code | Message / Meaning |
+| --- | --- | --- |
+| DEPARTMENT_NOT_FOUND | DEP_001 | Không tìm thấy khoa/phòng (HTTP 404) |
+| DEPARTMENT_CODE_EXISTS | DEP_002 | Mã khoa/phòng đã tồn tại trong hệ thống (HTTP 409) |
+| DEPARTMENT_TYPE_INVALID | DEP_003 | Loại khoa/phòng không hợp lệ (HTTP 400) |
+| DEPARTMENT_DELETE_HAS_DEPENDENCIES | DEP_004 | Không thể xóa khoa/phòng vì vẫn còn dữ liệu liên quan (nhân viên, giường bệnh, bệnh án, lượt khám/hàng chờ hoặc cảnh báo y tế) (HTTP 409) |
+| DEPARTMENT_DEACTIVATE_HAS_ACTIVE_OPERATIONS | DEP_005 | Không thể ngừng hoạt động khoa/phòng khi vẫn còn bệnh nhân nội trú đang điều trị, giường đang sử dụng hoặc bệnh nhân đang chờ khám (HTTP 409) |
+| DEPARTMENT_DISABLE_BEDS_HAS_EXISTING_BEDS | DEP_006 | Không thể tắt cấu hình giường bệnh vì khoa vẫn còn giường bệnh tồn tại hoặc bệnh án nội trú đang hoạt động (HTTP 409) |
+| BED_DEPARTMENT_DOES_NOT_ALLOW_BEDS | DEP_007 | Khoa/phòng này không được cấu hình cho phép quản lý giường bệnh (`has_beds = FALSE`) (HTTP 422) |
+| BED_DEPARTMENT_INACTIVE | DEP_008 | Không thể thêm giường bệnh vào khoa/phòng đã ngừng hoạt động (HTTP 422) |
+| BED_ID_EXISTS | DEP_009 | Mã giường bệnh đã tồn tại trong hệ thống (HTTP 409) |

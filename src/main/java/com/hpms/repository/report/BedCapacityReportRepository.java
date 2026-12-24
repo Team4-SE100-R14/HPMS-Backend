@@ -16,7 +16,7 @@ import java.util.List;
  */
 public interface BedCapacityReportRepository extends Repository<Bed, String> {
 
-    String IN_SCOPE = "d.department_type = 'INPATIENT' "
+    String IN_SCOPE = "d.has_beds = TRUE "
             + "AND (CAST(:department AS text) IS NULL OR d.department_code = :department) ";
 
     interface BedCountRow {

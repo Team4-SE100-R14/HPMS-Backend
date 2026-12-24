@@ -230,8 +230,8 @@ class InpatientQueueIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void ensureDepartment(String code) {
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) VALUES (?, ?, "
-                + "'INPATIENT') ON CONFLICT DO NOTHING", code, "Khoa " + code);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) VALUES (?, ?, "
+                + "'INPATIENT', TRUE) ON CONFLICT DO NOTHING", code, "Khoa " + code);
     }
 
     /** A patient with a health record, and an inpatient record of the status in the department. */

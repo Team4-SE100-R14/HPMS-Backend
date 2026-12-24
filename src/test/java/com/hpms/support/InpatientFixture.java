@@ -57,7 +57,7 @@ public final class InpatientFixture {
     }
 
     private void ensureWard() {
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) "
-                + "VALUES (?, 'General Inpatient Ward', 'INPATIENT') ON CONFLICT DO NOTHING", WARD);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) "
+                + "VALUES (?, 'General Inpatient Ward', 'INPATIENT', TRUE) ON CONFLICT DO NOTHING", WARD);
     }
 }

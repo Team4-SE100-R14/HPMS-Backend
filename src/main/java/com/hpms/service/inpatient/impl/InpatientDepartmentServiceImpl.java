@@ -1,6 +1,5 @@
 package com.hpms.service.inpatient.impl;
 
-import com.hpms.constant.InpatientConstants;
 import com.hpms.dto.response.inpatient.AdmissionResponse.DoctorSummary;
 import com.hpms.dto.response.inpatient.InpatientDepartmentResponse;
 import com.hpms.exception.AppException;
@@ -31,7 +30,7 @@ public class InpatientDepartmentServiceImpl implements InpatientDepartmentServic
     @Transactional(readOnly = true)
     public List<InpatientDepartmentResponse> listInpatientDepartments() {
         return departmentRepository
-                .findByDepartmentTypeAndIsActiveTrueOrderByDepartmentName(InpatientConstants.TREATMENT_DEPARTMENT_TYPE)
+                .findByHasBedsTrueAndIsActiveTrueOrderByDepartmentName()
                 .stream()
                 .map(InpatientMapper::toDepartmentResponse)
                 .toList();
@@ -46,11 +45,11 @@ public class InpatientDepartmentServiceImpl implements InpatientDepartmentServic
                 .toList();
     }
 
-    /** The department must be active and of the inpatient type, as an admission requires. */
+    /** The department must be active and configured to own beds, as an admission requires. */
     private void requireInpatientDepartment(String departmentCode) {
         boolean takesInpatients = departmentRepository.findById(departmentCode)
                 .filter(department -> Boolean.TRUE.equals(department.getIsActive()))
-                .filter(department -> InpatientConstants.TREATMENT_DEPARTMENT_TYPE.equals(department.getDepartmentType()))
+                .filter(department -> Boolean.TRUE.equals(department.getHasBeds()))
                 .isPresent();
         if (!takesInpatients) {
             throw new AppException(InpatientErrorCode.TREATMENT_DEPARTMENT_INVALID);

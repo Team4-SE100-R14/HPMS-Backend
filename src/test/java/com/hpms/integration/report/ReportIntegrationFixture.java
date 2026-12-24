@@ -17,8 +17,8 @@ final class ReportIntegrationFixture {
     }
 
     void department(String code, String type) {
-        jdbc.update("INSERT INTO department (department_code, department_name, department_type) VALUES (?, ?, ?) "
-                + "ON CONFLICT DO NOTHING", code, code + " name", type);
+        jdbc.update("INSERT INTO department (department_code, department_name, department_type, has_beds) VALUES (?, ?, ?, ?) "
+                + "ON CONFLICT DO NOTHING", code, code + " name", type, "INPATIENT".equals(type));
     }
 
     /** A patient with a health record; the patient code is the record's owner. */
