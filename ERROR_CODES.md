@@ -196,6 +196,7 @@ HPMS uses a centralized, domain-driven error handling architecture:
 | ENCOUNTER_NOT_LOCKED | CLI_010 | Chỉ bổ sung phụ lục cho lượt khám đã hoàn tất và bị khóa (HTTP 409) |
 | IDEMPOTENCY_KEY_INVALID | CLI_011 | Thiếu hoặc sai định dạng khóa chống gửi trùng (header `Idempotency-Key`, 16 đến 64 ký tự chữ, số, gạch ngang hoặc gạch dưới) (HTTP 400) |
 | IDEMPOTENCY_KEY_REUSED | CLI_012 | Khóa chống gửi trùng này đã được dùng cho một phụ lục có nội dung khác (HTTP 422) |
+| ENCOUNTER_STALE_DIAGNOSIS | CLI_013 | Chẩn đoán xác định đã được thay đổi ở phiên khác. Vui lòng tải lại phiếu khám trước khi ký duyệt. (HTTP 409) |
 
 ## Vital Signs Telemetry (`VitalSignErrorCode`)
 

@@ -76,8 +76,8 @@ public class BedAllocationController {
     @PreAuthorize(InpatientConstants.BED_TRANSFERRERS)
     public ResponseEntity<BaseResponse<BedDetailResponse>> transferBed(
             Caller caller, @PathVariable String inpatientId, @Valid @RequestBody TransferBedRequest request) {
-        Idempotent<BedDetailResponse> bed =
-                transferService.transferBed(caller, inpatientId, request.targetBedId(), request.reason());
+        Idempotent<BedDetailResponse> bed = transferService.transferBed(
+                caller, inpatientId, request.sourceBedId(), request.targetBedId(), request.reason());
         return IdempotentResponses.of(bed.replayed(), HttpStatus.CREATED).body(bed.replayed()
                 ? BaseResponse.ok("Bệnh nhân đã được chuyển sang giường này trước đó", bed.body())
                 : BaseResponse.created("Đã chuyển giường cho bệnh nhân", bed.body()));

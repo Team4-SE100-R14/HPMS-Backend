@@ -222,14 +222,47 @@ class BedTransferServiceImplTest {
                 BedUsageHistory.builder().historyId("bu_new").inpatientRecord(record).bed(newBed).assignedBy(nurse)
                         .startTime(NOW.minusSeconds(30)).build()));
         when(usageRepository.existsTransferEndedByInpatient(eq(INPATIENT_ID), anyString())).thenReturn(true);
+        when(usageRepository.existsTransferEndedFromBed(eq(INPATIENT_ID), eq(OLD_BED_ID), anyString())).thenReturn(true);
 
         Idempotent<BedDetailResponse> again = transfer();
-
         assertThat(again.replayed()).isTrue();
+
+        Idempotent<BedDetailResponse> againWithSource =
+                service.transferBed(callerOf(WARD_CODE), INPATIENT_ID, OLD_BED_ID, NEW_BED_ID, REASON);
+        assertThat(againWithSource.replayed()).isTrue();
+
         verify(usageRepository, never()).save(any());
         verify(statusHistoryRepository, never()).save(any());
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
         verify(bedEvents, never()).bedChanged(anyString());
+    }
+
+    @Test
+    @DisplayName("A stale expected source bed (patient already moved elsewhere) is refused with INP_015 and writes nothing")
+    void staleSourceBedIsRefused() {
+        Bed thirdBed = Bed.builder().bedId("Bed-302C").roomNumber("302").department(ward).bedStatus("AVAILABLE").build();
+        when(bedRepository.findByIdForUpdate("Bed-302C")).thenReturn(Optional.of(thirdBed));
+        // Patient was already moved to Bed-302B by another nurse; this caller still thinks they are in Bed-302A.
+        record.setCurrentBed(newBed);
+        newBed.setBedStatus("OCCUPIED");
+
+        assertRefused(() -> service.transferBed(callerOf(WARD_CODE), INPATIENT_ID, OLD_BED_ID, "Bed-302C", REASON),
+                "INP_015");
+
+        verify(usageRepository, never()).save(any());
+        verify(statusHistoryRepository, never()).save(any());
+        verify(bedEvents, never()).bedChanged(anyString());
+    }
+
+    @Test
+    @DisplayName("A matching expected source bed succeeds normally")
+    void matchingSourceBedMovesThePatient() {
+        Idempotent<BedDetailResponse> moved =
+                service.transferBed(callerOf(WARD_CODE), INPATIENT_ID, OLD_BED_ID, NEW_BED_ID, REASON);
+
+        assertThat(moved.replayed()).isFalse();
+        assertThat(moved.body().bedId()).isEqualTo(NEW_BED_ID);
+        assertThat(record.getCurrentBed()).isSameAs(newBed);
     }
 
     @Test

@@ -179,6 +179,17 @@ class ParaclinicalOrderControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("CLS_023"));
     }
 
+    @Test
+    @DisplayName("Confirming results while examining another patient should come back as 409 with ENC_008")
+    void acknowledgeRefusedWhenDoctorAlreadyExamining() throws Exception {
+        when(orderService.acknowledge(any(), any(), any()))
+                .thenThrow(new AppException(com.hpms.exception.EncounterErrorCode.DOCTOR_ALREADY_EXAMINING));
+
+        mockMvc.perform(post(ORDER_URL + "/acknowledge").with(TestTokens.access(Role.DOCTOR)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ENC_008"));
+    }
+
     @ParameterizedTest
     @EnumSource(value = Role.class, names = "DOCTOR", mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("Every role but doctor should be refused with 403 on every route")

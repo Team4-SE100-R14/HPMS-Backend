@@ -47,6 +47,7 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
 
     private static final String REFUSAL_NOT_EXAMINING_DOCTOR = "NOT_EXAMINING_DOCTOR";
     private static final String REFUSAL_NOT_IN_PROGRESS = "NOT_IN_PROGRESS";
+    private static final String REFUSAL_STALE_DIAGNOSIS = "STALE_DIAGNOSIS";
 
     private final ClinicalEncounterRepository encounterRepository;
     private final ParaclinicalOrderRepository orderRepository;
@@ -84,8 +85,10 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
         String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
         String conclusion = request == null ? null : request.treatmentConclusion();
         EncounterDisposition disposition = request == null ? null : request.disposition();
+        String expectedFinalIcd10Code = request == null ? null : request.expectedFinalIcd10Code();
         try {
-            return transaction.execute(status -> signOffUnderLock(encounterId, conclusion, disposition, actorUserId, staffId));
+            return transaction.execute(status -> signOffUnderLock(
+                    encounterId, conclusion, disposition, expectedFinalIcd10Code, actorUserId, staffId));
         } catch (EncounterRefusal refusal) {
             // the transaction is over and its lock released; the trace gets its own short transaction
             audit.recordRefusal(actorUserId, AuditConstants.ACTION_LOCK, AuditConstants.ENTITY_ENCOUNTER, encounterId,
@@ -95,8 +98,9 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
     }
 
     private SignedEncounterResponse signOffUnderLock(String encounterId, String conclusion,
-                                                      EncounterDisposition disposition, String actorUserId,
-                                                      String staffId) {
+                                                      EncounterDisposition disposition,
+                                                      String expectedFinalIcd10Code,
+                                                      String actorUserId, String staffId) {
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
 
@@ -115,6 +119,10 @@ public class EncounterSignOffServiceImpl implements EncounterSignOffService {
 
         requireNoTransfer(encounterId, disposition);
         requireComplete(encounter, conclusion);
+        if (expectedFinalIcd10Code != null
+                && !expectedFinalIcd10Code.equals(encounter.getFinalDiagnosis().getIcd10Code())) {
+            throw new EncounterRefusal(ClinicalErrorCode.ENCOUNTER_STALE_DIAGNOSIS, REFUSAL_STALE_DIAGNOSIS);
+        }
         requireNoOpenWork(encounterId);
 
         Instant now = clock.instant();
