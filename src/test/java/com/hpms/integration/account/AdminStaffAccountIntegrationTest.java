@@ -285,8 +285,10 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
         assertThat(protector.reveal(staff.getPhoneNumber())).isEqualTo(newPhone);
         assertThat(staff.getDepartment().getDepartmentCode()).isEqualTo(newDepartment);
         assertThat(auditsFor(staffId, "UPDATE")).singleElement().satisfies(entry -> {
-            assertThat(entry.getChangeDiff()).contains("Trương Văn Phúc", "Trương Văn Phước", "phoneNumber", "changed");
-            assertThat(entry.getChangeDiff()).doesNotContain(oldPhone, newPhone);
+            assertThat(entry.getChangeDiff()).contains("fullName", "address", "phoneNumber", "departments", "changed",
+                    oldDepartment, newDepartment);
+            assertThat(entry.getChangeDiff()).doesNotContain("Trương Văn Phúc", "Trương Văn Phước", "12 Lê Lợi",
+                    oldPhone, newPhone);
         });
     }
 
