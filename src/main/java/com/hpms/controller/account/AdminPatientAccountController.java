@@ -1,11 +1,19 @@
 package com.hpms.controller.account;
 
+import com.hpms.constant.AccountConstants;
 import com.hpms.dto.request.account.AccountReasonRequest;
 import com.hpms.dto.response.account.PatientAccountAdminResponse;
 import com.hpms.dto.response.account.PatientTemporaryPasswordResponse;
 import com.hpms.dto.response.common.BaseResponse;
+import com.hpms.dto.response.common.PaginationMeta;
+import com.hpms.enums.AccountStatus;
+import com.hpms.exception.AppException;
+import com.hpms.exception.SystemErrorCode;
 import com.hpms.service.account.PatientAccountAdminService;
+import com.hpms.util.TextUtil;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -16,7 +24,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Patient login management for administrators. {@code SecurityConfig} restricts {@code /api/v1/admin/**} to the
@@ -30,6 +41,30 @@ public class AdminPatientAccountController {
 
     public AdminPatientAccountController(PatientAccountAdminService patientAccountAdminService) {
         this.patientAccountAdminService = patientAccountAdminService;
+    }
+
+    @GetMapping
+    public ResponseEntity<BaseResponse<List<PatientAccountAdminResponse>>> list(
+            @RequestParam(required = false) String status,
+            @RequestParam(name = "q", required = false) String text,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        String normalizedStatus = TextUtil.blankToNull(status);
+        if (normalizedStatus != null && !AccountStatus.isValid(normalizedStatus)
+                && !"NO_ACCOUNT".equals(normalizedStatus)) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Trạng thái lọc phải là ACTIVE, LOCKED hoặc NO_ACCOUNT");
+        }
+        if (page < 0 || size < 1 || size > AccountConstants.MAX_PAGE_SIZE) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Trang phải từ 0 và kích thước trang từ 1 đến " + AccountConstants.MAX_PAGE_SIZE);
+        }
+        Page<PatientAccountAdminResponse> result = patientAccountAdminService.list(
+                new PatientAccountAdminService.Query(normalizedStatus, TextUtil.blankToNull(text)),
+                PageRequest.of(page, size));
+        PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages(), result.hasNext(), result.hasPrevious());
+        return ResponseEntity.ok(BaseResponse.okPaged(result.getContent(), meta));
     }
 
     @GetMapping("/{patientCode}")

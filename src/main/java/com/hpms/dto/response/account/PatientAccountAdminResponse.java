@@ -14,6 +14,21 @@ public record PatientAccountAdminResponse(
         int recoveryCodesRemaining,
         boolean mustChangePassword,
         Instant lastLoginAt,
-        Instant accountCreatedAt
+        Instant accountCreatedAt,
+        String phoneNumberMasked,
+        String citizenIdMasked
 ) {
+    public PatientAccountAdminResponse(
+            String patientCode,
+            String fullName,
+            String status,
+            boolean mfaEnrolled,
+            int recoveryCodesRemaining,
+            boolean mustChangePassword,
+            Instant lastLoginAt,
+            Instant accountCreatedAt
+    ) {
+        this(patientCode, fullName, status, mfaEnrolled, recoveryCodesRemaining, mustChangePassword,
+                lastLoginAt, accountCreatedAt, null, null);
+    }
 }

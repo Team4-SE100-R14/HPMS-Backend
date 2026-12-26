@@ -4,6 +4,7 @@ import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.patient.Patient;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -11,7 +12,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
-public interface PatientRepository extends JpaRepository<Patient, String> {
+public interface PatientRepository extends JpaRepository<Patient, String>, JpaSpecificationExecutor<Patient> {
 
     /** The patient a login account belongs to; empty when the account is not linked to a patient. */
     Optional<Patient> findByUser_UserId(String userId);
