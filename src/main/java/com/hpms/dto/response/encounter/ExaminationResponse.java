@@ -11,8 +11,9 @@ import java.time.Period;
 
 /**
  * An examination as the doctor's screen shows it: who the patient is, the visit, and what has been saved so far.
- * Nothing that reaches the patient (citizen ID, phone numbers, address) is part of it. A value that was never saved is
- * {@code null}.
+ * Sensitive identity numbers ({@code citizenIdMasked}, {@code phoneNumberMasked}) are display-masked server-side per
+ * REQ-ADM-05; revealing full values goes through the audited unmask endpoint (REQ-ADM-06). {@code healthInsuranceNumber}
+ * is outside the masking scope and returned in plaintext when present. A value that was never saved is {@code null}.
  *
  * @param status    the status of the visit; {@code AUTO_LOCKED} when the system closed it after 24 hours
  * @param editable  whether the doctor can save changes now, decided by the server: {@code true} only while the visit is
@@ -37,12 +38,15 @@ public record ExaminationResponse(
 
     /** Maps from a ClinicalEncounter entity to the ExaminationResponse DTO projection. */
     public static ExaminationResponse from(ClinicalEncounter encounter, boolean editable,
-                                           LocalDate hospitalToday, Instant savedAt) {
+                                           LocalDate hospitalToday, Instant savedAt,
+                                           String citizenIdMasked, String phoneNumberMasked,
+                                           String healthInsuranceNumber) {
         return new ExaminationResponse(
                 encounter.getEncounterId(),
                 EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()),
                 editable,
-                Patient.from(encounter.getPatient(), hospitalToday),
+                Patient.from(encounter.getPatient(), hospitalToday, citizenIdMasked, phoneNumberMasked,
+                        healthInsuranceNumber),
                 encounter.getQueueNumber(),
                 encounter.getDepartment() == null ? null : encounter.getDepartment().getDepartmentCode(),
                 encounter.getStartedAt(),
@@ -54,16 +58,30 @@ public record ExaminationResponse(
         );
     }
 
-    /** The patient of the visit; the age instead of the date of birth. */
-    public record Patient(String patientId, String fullName, int age, String gender) {
+    /**
+     * The patient of the visit; the age instead of the date of birth. CCCD and phone are display-masked (REQ-ADM-05),
+     * while health insurance number is shown in plaintext when present.
+     */
+    public record Patient(
+            String patientId,
+            String fullName,
+            int age,
+            String gender,
+            String citizenIdMasked,
+            String phoneNumberMasked,
+            String healthInsuranceNumber
+    ) {
 
-        public static Patient from(com.hpms.entity.patient.Patient patient, LocalDate hospitalToday) {
+        public static Patient from(com.hpms.entity.patient.Patient patient, LocalDate hospitalToday,
+                                   String citizenIdMasked, String phoneNumberMasked,
+                                   String healthInsuranceNumber) {
             if (patient == null) {
                 return null;
             }
             int age = patient.getDateOfBirth() == null ? 0
                     : Period.between(patient.getDateOfBirth(), hospitalToday).getYears();
-            return new Patient(patient.getPatientId(), patient.getFullName(), age, patient.getGender());
+            return new Patient(patient.getPatientId(), patient.getFullName(), age, patient.getGender(),
+                    citizenIdMasked, phoneNumberMasked, healthInsuranceNumber);
         }
     }
 
