@@ -33,7 +33,16 @@ public enum DepartmentErrorCode implements BaseErrorCode {
             HttpStatus.UNPROCESSABLE_ENTITY),
     BED_ID_EXISTS("DEP_009",
             "Mã giường bệnh đã tồn tại trong hệ thống.",
-            HttpStatus.CONFLICT);
+            HttpStatus.CONFLICT),
+    BED_IMPORT_FILE_EMPTY("DEP_010",
+            "Tệp nhập giường bệnh không được để trống.",
+            HttpStatus.BAD_REQUEST),
+    BED_IMPORT_FILE_INVALID("DEP_011",
+            "Tệp tải lên không hợp lệ. Vui lòng sử dụng tệp Excel (.xlsx) hoặc CSV theo đúng mẫu.",
+            HttpStatus.BAD_REQUEST),
+    BED_IMPORT_TOO_LARGE("DEP_012",
+            "Tệp nhập giường bệnh vượt quá giới hạn cho phép (tối đa 2 MB và 500 dòng dữ liệu).",
+            HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String message;
