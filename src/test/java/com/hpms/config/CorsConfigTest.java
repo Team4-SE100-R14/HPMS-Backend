@@ -22,6 +22,7 @@ class CorsConfigTest {
         assertThat(config).isNotNull();
         assertThat(config.getAllowCredentials()).isTrue();
         assertThat(config.getMaxAge()).isEqualTo(3600L);
+        assertThat(config.getAllowedHeaders()).contains("Cache-Control", "Authorization", "Content-Type");
     }
 
     @Test

@@ -137,20 +137,26 @@ public interface ClinicalEncounterRepository extends JpaRepository<ClinicalEncou
                          @Param("startedAt") Instant startedAt, @Param("expectedStatus") String expectedStatus,
                          @Param("newStatus") String newStatus);
 
-    /** The patient's visits in the given status, the most recent first, with the doctor and the final diagnosis. */
+    /**
+     * The patient's visits in the given status, the most recent first, preserving the encounter's own department
+     * (PT-04) and using actual exam start time when available (PT-05).
+     */
     @Query(value = "select new com.hpms.repository.consultation.PatientEncounterRow("
-            + "e.encounterId, e.examDateTime, doc.fullName, dep.departmentName, i.icd10Code, i.diseaseNameVi, "
-            + "e.closureNote) from ClinicalEncounter e left join e.doctor doc left join doc.department dep "
+            + "e.encounterId, coalesce(e.startedAt, e.examDateTime), doc.fullName, "
+            + "coalesce(edep.departmentName, ddep.departmentName), i.icd10Code, i.diseaseNameVi, "
+            + "e.closureNote) from ClinicalEncounter e left join e.department edep "
+            + "left join e.doctor doc left join doc.department ddep "
             + "left join e.finalDiagnosis i "
             + "where e.patient.patientId = :patientId and e.status = :status "
-            + "order by e.examDateTime desc, e.encounterId",
+            + "order by coalesce(e.startedAt, e.examDateTime) desc, e.encounterId",
             countQuery = "select count(e) from ClinicalEncounter e "
                     + "where e.patient.patientId = :patientId and e.status = :status")
     Page<PatientEncounterRow> findPatientEncounters(@Param("patientId") String patientId,
                                                     @Param("status") String status, Pageable pageable);
 
-    /** One visit with what the portal shows of it: the doctor, the doctor's department and the final diagnosis. */
-    @Query("select e from ClinicalEncounter e left join fetch e.doctor doc left join fetch doc.department "
+    /** One visit with what the portal shows of it: the encounter's department, the doctor and the final diagnosis. */
+    @Query("select e from ClinicalEncounter e left join fetch e.department "
+            + "left join fetch e.doctor doc left join fetch doc.department "
             + "left join fetch e.finalDiagnosis where e.encounterId = :encounterId")
     Optional<ClinicalEncounter> findWithDoctorAndDiagnosisById(@Param("encounterId") String encounterId);
 }

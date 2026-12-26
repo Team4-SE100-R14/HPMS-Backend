@@ -102,11 +102,14 @@ public class ReportExportServiceImpl implements ReportExportService {
         String fileName = report.code() + "_" + FILE_STAMP.format(now) + "." + format.extension();
         Path[] written = new Path[1];
         try {
-            Sealed sealed = snapshot.execute(status -> {
-                Sealed result = render(report, request, caller, now, format);
-                written[0] = result.file();
-                return result;
+            // Read and hash in a single pass inside the REPEATABLE_READ snapshot, then release the DB connection
+            // before serializing XLSX/PDF to disk so large exports never double-query or hold Hikari open during I/O (RT-06).
+            HashedDocument hashed = snapshot.execute(status -> {
+                ReportDocument document = documents.build(report, request, caller);
+                return hashAndMaterialize(document, caller.userId(), now.toString());
             });
+            Sealed sealed = writeFile(hashed, caller.userId(), now.toString(), format);
+            written[0] = sealed.file();
             int duration = (int) ((System.nanoTime() - started) / 1_000_000);
             String exportId = "rpt_" + UUID.randomUUID();
             record.executeWithoutResult(status -> {
@@ -129,46 +132,55 @@ public class ReportExportServiceImpl implements ReportExportService {
         }
     }
 
-    private Sealed render(ReportCode report, ExportReportRequest request, Caller caller, Instant now,
-                          ReportFormat format) {
-        ReportDocument document = documents.build(report, request, caller);
-        String generatedAt = now.toString();
-        Counter counter = new Counter();
-        String sha256 = hash(document, caller.userId(), generatedAt, counter);
-        ReportMeta meta = new ReportMeta(hospitalName, caller.userId(), generatedAt, sha256);
+    private Sealed writeFile(HashedDocument hashed, String userId, String generatedAt, ReportFormat format) {
+        ReportMeta meta = new ReportMeta(hospitalName, userId, generatedAt, hashed.sha256());
         Path file = null;
         try {
             file = Files.createTempFile("hpms-report-", "." + format.extension());
             try (OutputStream out = Files.newOutputStream(file)) {
-                exporters.get(format).write(document, meta, out);
+                exporters.get(format).write(hashed.document(), meta, out);
             }
-            return new Sealed(file, sha256, counter.rows);
+            return new Sealed(file, hashed.sha256(), hashed.rows());
         } catch (IOException e) {
             deleteQuietly(file);
             throw new UncheckedIOException(e);
         }
     }
 
-    /** SHA-256 of the report as exported: code, user, time, filters and every cell of every table, in order. */
-    private static String hash(ReportDocument document, String userId, String generatedAt, Counter counter) {
+    private record HashedDocument(ReportDocument document, String sha256, int rows) {
+    }
+
+    /**
+     * Computes SHA-256 over code, user, timestamp, filters, and every cell while buffering each section's rows once,
+     * so exporters write from memory outside the database transaction instead of re-querying paged sources.
+     */
+    private static HashedDocument hashAndMaterialize(ReportDocument document, String userId, String generatedAt) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             update(digest, document.code(), userId, generatedAt);
             document.filters().forEach(f -> update(digest, f));
+            List<ReportDocument.Section> cachedSections = new java.util.ArrayList<>(document.sections().size());
+            int totalRows = 0;
             for (ReportDocument.Section section : document.sections()) {
                 update(digest, section.title());
                 section.headers().forEach(h -> update(digest, h));
+                List<List<Object>> buffered = new java.util.ArrayList<>();
                 Iterator<List<Object>> rows = section.rows().get();
                 while (rows.hasNext()) {
-                    for (Object cell : rows.next()) {
+                    List<Object> row = rows.next();
+                    buffered.add(row);
+                    for (Object cell : row) {
                         update(digest, String.valueOf(cell));
                         digest.update((byte) CELL_SEPARATOR);
                     }
                     digest.update((byte) ROW_SEPARATOR);
-                    counter.rows++;
+                    totalRows++;
                 }
+                cachedSections.add(ReportDocument.Section.of(section.title(), section.headers(), buffered));
             }
-            return HexFormat.of().formatHex(digest.digest());
+            ReportDocument materialized = new ReportDocument(
+                    document.code(), document.title(), document.filters(), cachedSections);
+            return new HashedDocument(materialized, HexFormat.of().formatHex(digest.digest()), totalRows);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }

@@ -138,7 +138,7 @@ public class VitalTrendReportServiceImpl implements VitalTrendReportService {
                 continue;
             }
             double v = measured.doubleValue();
-            boolean alerted = Boolean.TRUE.equals(sheet.getAlerted());
+            boolean alerted = isParameterAlerted(sheet, parameter);
             all.add(new Point(sheet.getRecordedAt(), v, alerted));
             double[] s = stats.computeIfAbsent(
                     resolution.labelOf(sheet.getRecordedAt().atZone(AccountConstants.HOSPITAL_ZONE)),
@@ -157,6 +157,22 @@ public class VitalTrendReportServiceImpl implements VitalTrendReportService {
         boolean trend = all.size() >= 2;
         return new Series(parameter, range(data.thresholds().get(parameter.name())), trend,
                 trend ? null : ReportConstants.MSG_MIN_READINGS, truncated, points, buckets);
+    }
+
+    private static boolean isParameterAlerted(SheetRow sheet, VitalParameter parameter) {
+        String alertedParams = sheet.getAlertedParameters();
+        if (alertedParams != null) {
+            if (alertedParams.isBlank()) {
+                return false;
+            }
+            for (String token : alertedParams.split(",")) {
+                if (parameter.name().equals(token.strip())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return Boolean.TRUE.equals(sheet.getAlerted());
     }
 
     private static ReferenceRange range(VitalThresholdConfig config) {

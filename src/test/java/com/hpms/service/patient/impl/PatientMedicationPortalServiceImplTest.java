@@ -114,6 +114,35 @@ class PatientMedicationPortalServiceImplTest {
         assertThat(medicine.prescriptionCode()).isEqualTo("DT-1");
         assertThat(medicine.encounterId()).isEqualTo("PK-26-0128");
         assertThat(medicine.doctorName()).isEqualTo("Phan Huỳnh Hùng");
+        assertThat(medicine.doctorInstructions()).isNull();
+    }
+
+    @Test
+    @DisplayName("Doctor instructions from the prescription are forwarded to the medication response (PT-06)")
+    void doctorInstructionsForwarded() {
+        PrescriptionDetail withInstructions = line("1", "Amlodipine", PRESCRIBED, 30);
+        withInstructions.getPrescription().setDoctorInstructions("  Uống đều mỗi sáng, không tự ý ngưng thuốc.  ");
+
+        PatientMedicationResponse medicine = listAt("2026-10-10T03:00:00Z", withInstructions).getContent().get(0);
+
+        assertThat(medicine.doctorInstructions()).isEqualTo("Uống đều mỗi sáng, không tự ý ngưng thuốc.");
+    }
+
+    @Test
+    @DisplayName("When SQL active-ID query returns IDs, only the requested page slice is hydrated (PT-07)")
+    void sqlFilteredActiveIdsPath() {
+        PrescriptionDetail d2 = line("2", "Losartan", PRESCRIBED, 30);
+        LocalDate today = LocalDate.of(2026, 10, 10);
+        when(detailRepository.findActiveStandingDetailIds("BN-26-0001", "COMPLETED", "LOCKED", today))
+                .thenReturn(List.of("D-1", "D-2", "D-3"));
+        when(detailRepository.findDetailedByIds(List.of("D-2"))).thenReturn(List.of(d2));
+
+        Page<PatientMedicationResponse> page = serviceAt("2026-10-10T03:00:00Z")
+                .listCurrent("usr_patient", null, PageRequest.of(1, 1));
+
+        assertThat(page.getTotalElements()).isEqualTo(3);
+        assertThat(page.getContent()).extracting(PatientMedicationResponse::medicationName)
+                .containsExactly("Losartan");
     }
 
     @Test

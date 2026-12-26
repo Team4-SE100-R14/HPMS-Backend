@@ -13,6 +13,7 @@ public record PatientMedicationResponse(
         String strength,
         String usageFrequency,
         String dosageInstructions,
+        String doctorInstructions,
         String administrationRoute,
         Integer quantity,
         String unit,
@@ -25,4 +26,25 @@ public record PatientMedicationResponse(
         String encounterId,
         String doctorName
 ) {
+    public PatientMedicationResponse(
+            String medicationName,
+            String activeIngredient,
+            String strength,
+            String usageFrequency,
+            String dosageInstructions,
+            String administrationRoute,
+            Integer quantity,
+            String unit,
+            Integer durationDays,
+            LocalDate startDate,
+            LocalDate endDate,
+            long daysLeft,
+            String status,
+            String prescriptionCode,
+            String encounterId,
+            String doctorName) {
+        this(medicationName, activeIngredient, strength, usageFrequency, dosageInstructions, null,
+                administrationRoute, quantity, unit, durationDays, startDate, endDate, daysLeft, status,
+                prescriptionCode, encounterId, doctorName);
+    }
 }

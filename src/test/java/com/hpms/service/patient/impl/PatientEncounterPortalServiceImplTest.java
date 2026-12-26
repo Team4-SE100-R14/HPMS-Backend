@@ -178,6 +178,19 @@ class PatientEncounterPortalServiceImplTest {
     }
 
     @Test
+    @DisplayName("Detail prefers encounter's own department over doctor's current department and startedAt over examDateTime (PT-04, PT-05)")
+    void detailUsesHistoricalDepartmentAndStartedAt() {
+        encounter.setDepartment(Department.builder().departmentCode("DEP_INTERNAL").departmentName("Khoa Nội tổng hợp").build());
+        encounter.setStartedAt(Instant.parse("2026-09-29T02:00:00Z"));
+        when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of());
+
+        PatientEncounterDetailResponse detail = service.getCompletedEncounter("usr_patient", null, ENCOUNTER);
+
+        assertThat(detail.doctor().departmentName()).isEqualTo("Khoa Nội tổng hợp");
+        assertThat(detail.examDate()).isEqualTo(LocalDate.of(2026, 9, 29));
+    }
+
+    @Test
     @DisplayName("The instructions of several prescriptions are joined one per line, each once; blank ones are left out")
     void instructionsOfSeveralPrescriptions() {
         when(prescriptionRepository.findStandingByEncounterId(ENCOUNTER, "LOCKED")).thenReturn(List.of(

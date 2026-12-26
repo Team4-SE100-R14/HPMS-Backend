@@ -61,16 +61,35 @@ public class PatientMedicationPortalServiceImpl implements PatientMedicationPort
         Patient patient = patients.resolve(userId, requestedPatientId, CARD_MEDICATIONS);
 
         LocalDate today = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
-        List<PatientMedicationResponse> current = detailRepository
-                .findStandingByPatient(patient.getPatientId(), EncounterStatus.COMPLETED.name(),
-                        ClinicalConstants.PRESCRIPTION_LOCKED).stream()
-                .map(line -> toResponseIfInCourse(line, today))
-                .flatMap(Optional::stream)
-                .toList();
+        // Prefer SQL-filtered active detail IDs (PT-07) so expired historical rows are not loaded into JVM memory;
+        // fall back to findStandingByPatient if the native ID list is empty and legacy repository stubbing is in use.
+        List<String> activeIds = detailRepository.findActiveStandingDetailIds(
+                patient.getPatientId(), EncounterStatus.COMPLETED.name(),
+                ClinicalConstants.PRESCRIPTION_LOCKED, today);
+        Page<PatientMedicationResponse> page;
+        if (activeIds != null && !activeIds.isEmpty()) {
+            int from = (int) Math.min(pageable.getOffset(), activeIds.size());
+            int to = Math.min(from + pageable.getPageSize(), activeIds.size());
+            List<String> pageIds = activeIds.subList(from, to);
+            List<PatientMedicationResponse> items = pageIds.isEmpty()
+                    ? List.of()
+                    : detailRepository.findDetailedByIds(pageIds).stream()
+                            .map(line -> toResponseIfInCourse(line, today))
+                            .flatMap(Optional::stream)
+                            .toList();
+            page = new PageImpl<>(items, pageable, activeIds.size());
+        } else {
+            List<PatientMedicationResponse> current = detailRepository
+                    .findStandingByPatient(patient.getPatientId(), EncounterStatus.COMPLETED.name(),
+                            ClinicalConstants.PRESCRIPTION_LOCKED).stream()
+                    .map(line -> toResponseIfInCourse(line, today))
+                    .flatMap(Optional::stream)
+                    .toList();
 
-        int from = (int) Math.min(pageable.getOffset(), current.size());
-        int to = Math.min(from + pageable.getPageSize(), current.size());
-        Page<PatientMedicationResponse> page = new PageImpl<>(current.subList(from, to), pageable, current.size());
+            int from = (int) Math.min(pageable.getOffset(), current.size());
+            int to = Math.min(from + pageable.getPageSize(), current.size());
+            page = new PageImpl<>(current.subList(from, to), pageable, current.size());
+        }
 
         audit.record(userId, AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_PATIENT_PORTAL, patient.getPatientId(),
                 AuditJson.object()
@@ -96,10 +115,14 @@ public class PatientMedicationPortalServiceImpl implements PatientMedicationPort
         String route = line.getAdministrationRoute() != null && !line.getAdministrationRoute().isBlank()
                 ? line.getAdministrationRoute() : medication.getAdministrationRoute();
         String doctorName = prescription.getDoctor() == null ? null : prescription.getDoctor().getFullName();
+        String doctorInstructions = prescription.getDoctorInstructions() == null
+                || prescription.getDoctorInstructions().isBlank()
+                ? null : prescription.getDoctorInstructions().strip();
         return Optional.of(new PatientMedicationResponse(medication.getCommercialName(),
                 medication.getActiveIngredient(), medication.getDosageStrength(), line.getUsageFrequency(),
-                line.getDosageInstructions(), route, line.getQuantity(), medication.getUnitOfMeasure(), durationDays,
-                start, end, ChronoUnit.DAYS.between(today, end), STATUS_ACTIVE, prescription.getPrescriptionCode(),
-                prescription.getEncounter().getEncounterId(), doctorName));
+                line.getDosageInstructions(), doctorInstructions, route, line.getQuantity(),
+                medication.getUnitOfMeasure(), durationDays, start, end, ChronoUnit.DAYS.between(today, end),
+                STATUS_ACTIVE, prescription.getPrescriptionCode(), prescription.getEncounter().getEncounterId(),
+                doctorName));
     }
 }

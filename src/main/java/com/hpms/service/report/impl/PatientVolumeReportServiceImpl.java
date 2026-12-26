@@ -41,7 +41,7 @@ public class PatientVolumeReportServiceImpl implements PatientVolumeReportServic
     }
 
     @Override
-    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PatientVolumeReportResponse generate(LocalDate from, LocalDate to, ReportAggregation mode) {
         Instant now = clock.instant();
         ReportPeriod period = ReportPeriod.of(from, to, now.atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate());

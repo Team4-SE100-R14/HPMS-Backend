@@ -121,7 +121,9 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         List<PatientEncounterDetailResponse.ParaclinicalResult> results = completedResultsOf(encounterId);
 
         PatientEncounterDetailResponse response = new PatientEncounterDetailResponse(
-                encounter.getEncounterId(), hospitalDayOf(encounter.getExamDateTime()), encounter.getCompletionTime(),
+                encounter.getEncounterId(),
+                hospitalDayOf(encounter.getStartedAt() != null ? encounter.getStartedAt() : encounter.getExamDateTime()),
+                encounter.getCompletionTime(),
                 EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()), doctorOf(encounter), diagnosisOf(encounter.getFinalDiagnosis()),
                 encounter.getTreatmentConclusion(), joinedInstructionsOf(prescriptions),
                 prescriptions.stream().map(prescription -> toPrescription(prescription,
@@ -181,8 +183,11 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         if (encounter.getDoctor() == null) {
             return null;
         }
-        String department = encounter.getDoctor().getDepartment() == null
-                ? null : encounter.getDoctor().getDepartment().getDepartmentName();
+        // Preserve the encounter's own department so reassigning a doctor does not mutate historical visits (PT-04).
+        String department = encounter.getDepartment() != null
+                ? encounter.getDepartment().getDepartmentName()
+                : (encounter.getDoctor().getDepartment() == null
+                        ? null : encounter.getDoctor().getDepartment().getDepartmentName());
         return new PatientEncounterDetailResponse.Doctor(encounter.getDoctor().getFullName(), department);
     }
 
