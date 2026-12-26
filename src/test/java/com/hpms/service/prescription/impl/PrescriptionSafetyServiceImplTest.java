@@ -189,7 +189,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0001");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0001");
 
                 PrescriptionDetail line1 = createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol");
                 PrescriptionDetail line2 = createLine("L2", "M2", "Amoxicillin 500mg", "Amoxicillin");
@@ -210,7 +210,7 @@ class PrescriptionSafetyServiceImplTest {
 
                 verify(safetyCheckRepository).save(any(MedicationSafetyCheck.class));
                 verify(audit).record(eq(USER_ID), eq(AuditConstants.ACTION_ADD), eq(AuditConstants.ENTITY_SAFETY_CHECK),
-                                eq("KTAT-26-0001"), any());
+                                eq("KQAT-26-0001"), any());
         }
 
         @Test
@@ -219,7 +219,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0002");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0002");
 
                 PrescriptionDetail line = createLine("L1", "M1", "Amoxicillin 500mg", "Amoxicillin");
                 when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
@@ -244,7 +244,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0003");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0003");
 
                 PrescriptionDetail line = createLine("L1", "M1", "Aspirin 81mg", "Aspirin");
                 when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
@@ -271,7 +271,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0004");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0004");
 
                 PrescriptionDetail line1 = createLine("L1", "M1", "Warfarin 5mg", "Warfarin");
                 PrescriptionDetail line2 = createLine("L2", "M2", "Aspirin 100mg", "Aspirin");
@@ -306,7 +306,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0005");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0005");
                 when(codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX)).thenReturn("TT-26-0099");
 
                 PrescriptionDetail line1 = createLine("L1", "M1", "Metformin 500mg", "Metformin");
@@ -384,7 +384,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
 
                 MedicationSafetyCheck snapshot = MedicationSafetyCheck.builder()
-                                .checkId("KTAT-26-0001")
+                                .checkId("KQAT-26-0001")
                                 .prescription(prescription)
                                 .doctor(doctor)
                                 .evaluationDateTime(Instant.now())
@@ -399,7 +399,7 @@ class PrescriptionSafetyServiceImplTest {
                                 .thenReturn(Optional.of(snapshot));
 
                 SafetyCheckResponse response = safetyService.getLatest(CALLER, PRESCRIPTION_ID);
-                assertThat(response.checkId()).isEqualTo("KTAT-26-0001");
+                assertThat(response.checkId()).isEqualTo("KQAT-26-0001");
                 assertThat(response.systemDecision()).isEqualTo("ALLOW");
                 assertThat(response.canProceed()).isTrue();
 
@@ -415,7 +415,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0006");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0006");
 
                 PrescriptionDetail line = createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol");
                 when(detailRepository.findByPrescriptionIds(List.of(PRESCRIPTION_ID))).thenReturn(List.of(line));
@@ -440,7 +440,7 @@ class PrescriptionSafetyServiceImplTest {
                 when(accessPolicy.staffIdOf(USER_ID)).thenReturn(Optional.of(STAFF_ID));
                 when(prescriptionRepository.findById(PRESCRIPTION_ID)).thenReturn(Optional.of(prescription));
                 when(accessPolicy.isDoctorOfEncounter(STAFF_ID, encounter)).thenReturn(true);
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0007");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0007");
                 when(codeGenerator.next(PrescriptionConstants.INTERACTION_CODE_PREFIX)).thenReturn("TT-26-0100");
 
                 PrescriptionDetail line1 = createLine("L1", "M1", "Metformin 500mg", "Metformin");
@@ -457,7 +457,7 @@ class PrescriptionSafetyServiceImplTest {
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
                                 new SafetyCheckRequest(null));
 
-                assertThat(response.checkId()).isEqualTo("KTAT-26-0007");
+                assertThat(response.checkId()).isEqualTo("KQAT-26-0007");
                 assertThat(response.systemDecision()).isEqualTo(PrescriptionConstants.DECISION_WARNING);
                 verify(safetyCheckRepository).save(any(MedicationSafetyCheck.class));
         }
@@ -483,7 +483,7 @@ class PrescriptionSafetyServiceImplTest {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Cuprimine 250mg", "Penicillamine"));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
                                 new DrugAllergyRow("DU-1", "Penicillin", "SEVERE", "Sốc phản vệ", LocalDate.of(2024, 5, 2))));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0040");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0040");
 
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
                                 new SafetyCheckRequest(null));
@@ -498,7 +498,7 @@ class PrescriptionSafetyServiceImplTest {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Amoxicillin 500mg", "Amoxicillin trihydrate"));
                 when(allergyRepository.findActiveByPatientId(PATIENT_ID)).thenReturn(List.of(
                                 new DrugAllergyRow("DU-1", "Amoxicillin", "SEVERE", "Phù mạch", LocalDate.of(2024, 5, 2))));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0041");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0041");
 
                 SafetyCheckResponse response = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
                                 new SafetyCheckRequest(null));
@@ -519,7 +519,7 @@ class PrescriptionSafetyServiceImplTest {
                 givenDraftOfAssignedDoctor(
                                 createLine("L1", "M1", "Metformin 500mg", "Metformin"),
                                 createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0030");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0030");
                 when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
                 when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(RxCheckLookup.unavailable());
 
@@ -545,7 +545,7 @@ class PrescriptionSafetyServiceImplTest {
                 givenDraftOfAssignedDoctor(
                                 createLine("L1", "M1", "Metformin 500mg", "Metformin"),
                                 createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0031");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0031");
                 when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
                 when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(null);
 
@@ -562,7 +562,7 @@ class PrescriptionSafetyServiceImplTest {
                                 createLine("L1", "M1", "Warfarin 5mg", "Warfarin"),
                                 createLine("L2", "M2", "Aspirin 100mg", "Aspirin"),
                                 createLine("L3", "M3", "Omeprazole 20mg", "Omeprazole"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0032");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0032");
                 when(interactionRepository.findByPair("Warfarin", "Aspirin")).thenReturn(Optional.of(
                                 DrugInteraction.builder().interactionId("TT-0001").ingredientA("Warfarin")
                                                 .ingredientB("Aspirin").severity("MODERATE")
@@ -588,7 +588,7 @@ class PrescriptionSafetyServiceImplTest {
                 givenDraftOfAssignedDoctor(
                                 createLine("L1", "M1", "Metformin 500mg", "Metformin"),
                                 createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0033");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0033");
                 when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
                 when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenReturn(RxCheckLookup.unavailable());
                 safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null));
@@ -620,7 +620,7 @@ class PrescriptionSafetyServiceImplTest {
         private MedicationSafetyCheck snapshotEvaluatedAt(Instant evaluatedAt, String decision, String justification,
                         String warningListJson) {
                 return MedicationSafetyCheck.builder()
-                                .checkId("KTAT-26-0020")
+                                .checkId("KQAT-26-0020")
                                 .prescription(prescription)
                                 .doctor(doctor)
                                 .evaluationDateTime(evaluatedAt)
@@ -701,7 +701,7 @@ class PrescriptionSafetyServiceImplTest {
                                 DrugInteraction.builder().interactionId("TT-0001").ingredientA("Warfarin")
                                                 .ingredientB("Aspirin").severity("MODERATE")
                                                 .description("Tăng nguy cơ chảy máu").build()));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0021");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0021");
 
                 SafetyCheckResponse evaluated = safetyService.evaluate(CALLER, PRESCRIPTION_ID,
                                 new SafetyCheckRequest(null));
@@ -773,7 +773,7 @@ class PrescriptionSafetyServiceImplTest {
                 givenDraftOfAssignedDoctor(
                                 createLine("L1", "M1", "Metformin 500mg", "Metformin"),
                                 createLine("L2", "M2", "Ciprofloxacin 500mg", "Ciprofloxacin"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0010");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0010");
                 when(interactionRepository.findByPair("Metformin", "Ciprofloxacin")).thenReturn(Optional.empty());
                 // The doctor saves the draft (for example adding a dangerous drug) while RxCheck is answering.
                 when(rxCheckClient.checkInteraction("Metformin", "Ciprofloxacin")).thenAnswer(call -> {
@@ -797,7 +797,7 @@ class PrescriptionSafetyServiceImplTest {
         @DisplayName("Draft unchanged during the evaluation: the result is recorded after re-reading the row under a lock")
         void unchangedDraftIsRecordedUnderRowLock() {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0011");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0011");
                 // A different instance with the same version: what a fresh read in the write transaction returns.
                 when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID))
                                 .thenReturn(Optional.of(draftSavedAgainAt(DRAFT_SAVED_AT)));
@@ -816,7 +816,7 @@ class PrescriptionSafetyServiceImplTest {
         @DisplayName("Draft locked by another request during the evaluation: refused with RX_007, nothing recorded")
         void draftLockedDuringEvaluationIsRefused() {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0012");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0012");
                 Prescription lockedMeanwhile = draftSavedAgainAt(DRAFT_SAVED_AT);
                 lockedMeanwhile.setStatus(ClinicalConstants.PRESCRIPTION_LOCKED);
                 when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID)).thenReturn(Optional.of(lockedMeanwhile));
@@ -832,7 +832,7 @@ class PrescriptionSafetyServiceImplTest {
         @DisplayName("Prescription deleted during the evaluation: refused with RX_001, nothing recorded")
         void prescriptionGoneDuringEvaluationIsRefused() {
                 givenDraftOfAssignedDoctor(createLine("L1", "M1", "Paracetamol 500mg", "Paracetamol"));
-                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KTAT-26-0013");
+                when(codeGenerator.next(PrescriptionConstants.SAFETY_CHECK_CODE_PREFIX)).thenReturn("KQAT-26-0013");
                 when(prescriptionRepository.findByIdForUpdate(PRESCRIPTION_ID)).thenReturn(Optional.empty());
 
                 assertThatThrownBy(() -> safetyService.evaluate(CALLER, PRESCRIPTION_ID, new SafetyCheckRequest(null)))

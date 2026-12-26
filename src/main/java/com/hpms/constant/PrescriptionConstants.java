@@ -45,8 +45,8 @@ public final class PrescriptionConstants {
     public static final String SEARCH_TOO_SHORT_MESSAGE =
             "Từ khóa tìm thuốc phải có ít nhất " + SEARCH_MIN_LENGTH + " ký tự chữ hoặc số";
 
-    /** Safety check identifier prefixes and length limits (UC-PRES-04.3, UC-PRES-04.4, UC-PRES-04.5). */
-    public static final String SAFETY_CHECK_CODE_PREFIX = "KTAT";
+    /** Safety check identifier prefixes and length limits (UC-PRES-04.3, UC-PRES-04.4, UC-PRES-04.5, SRS KQAT-xxxx). */
+    public static final String SAFETY_CHECK_CODE_PREFIX = "KQAT";
     public static final String INTERACTION_CODE_PREFIX = "TT";
 
     /** Where an interaction came from: the internal table, or RxCheck (asked now or within the cache time). */

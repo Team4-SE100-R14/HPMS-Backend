@@ -105,6 +105,9 @@ public class PatientAccountAdminServiceImpl implements PatientAccountAdminServic
 
     private Specification<Patient> specification(Query query) {
         return (root, criteria, cb) -> {
+            if (criteria.getResultType() != Long.class && criteria.getResultType() != long.class) {
+                root.fetch("user", JoinType.LEFT);
+            }
             List<Predicate> predicates = new ArrayList<>();
             if (query != null && query.status() != null) {
                 Join<Patient, UserAccount> user = root.join("user", JoinType.LEFT);

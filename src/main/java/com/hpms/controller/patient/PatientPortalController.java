@@ -1,10 +1,14 @@
 package com.hpms.controller.patient;
 
 import com.hpms.constant.PatientConstants;
+import com.hpms.dto.request.patient.AvatarUploadInitRequest;
+import com.hpms.dto.request.patient.ConfirmAvatarUploadRequest;
 import com.hpms.dto.request.patient.OwnUnmaskRequest;
+import com.hpms.dto.request.patient.UpdateOwnProfileRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.paraclinical.AttachmentDownloadResponse;
+import com.hpms.dto.response.patient.AvatarUploadInitResponse;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
@@ -30,6 +34,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -90,6 +95,43 @@ public class PatientPortalController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .body(BaseResponse.ok("Hồ sơ sức khỏe của tôi", profile));
+    }
+
+    /** Self-service update of editable contact fields (phone, address, emergency contact). */
+    @PatchMapping("/profile")
+    public ResponseEntity<BaseResponse<PatientProfileResponse>> updateProfile(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
+            @Valid @RequestBody UpdateOwnProfileRequest request) {
+        PatientProfileResponse updated = portalService.updateProfile(jwt.getSubject(), patientId, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Đã cập nhật thông tin cá nhân", updated));
+    }
+
+    /** Issues a short-lived signed S3 PUT URL for uploading a patient profile avatar image (<= 5 MB). */
+    @PostMapping("/profile/avatar/upload-url")
+    public ResponseEntity<BaseResponse<AvatarUploadInitResponse>> initAvatarUpload(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
+            @Valid @RequestBody AvatarUploadInitRequest request) {
+        AvatarUploadInitResponse init = portalService.initAvatarUpload(jwt.getSubject(), patientId, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Đã tạo liên kết tải ảnh đại diện", init));
+    }
+
+    /** Confirms an uploaded avatar object in S3 and attaches it to the patient's profile. */
+    @PostMapping("/profile/avatar/confirm")
+    public ResponseEntity<BaseResponse<PatientProfileResponse>> confirmAvatarUpload(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String patientId,
+            @Valid @RequestBody ConfirmAvatarUploadRequest request) {
+        PatientProfileResponse updated = portalService.confirmAvatarUpload(
+                jwt.getSubject(), patientId, request.objectKey());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(BaseResponse.ok("Đã cập nhật ảnh đại diện", updated));
     }
 
     /** The patient's completed outpatient visits, the most recent first. */

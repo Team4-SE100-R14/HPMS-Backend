@@ -361,21 +361,21 @@ class PrescriptionIntegrationTest extends AbstractIntegrationTest {
                 .toInstant();
 
         // A check older than the latest draft edit does not count.
-        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0001", draftSavedAt.minusSeconds(5), "ALLOW", null);
+        insertSafetyCheck(prescriptionId, doctorId, "KQAT-T-0001", draftSavedAt.minusSeconds(5), "ALLOW", null);
         assertDirectLockRefused(prescriptionId);
 
         // An ALLOW recorded after the edit is overridden by a newer BLOCK: only the latest check counts.
-        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0002", draftSavedAt.plusSeconds(1), "ALLOW", null);
-        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0003", draftSavedAt.plusSeconds(2), "BLOCK", null);
+        insertSafetyCheck(prescriptionId, doctorId, "KQAT-T-0002", draftSavedAt.plusSeconds(1), "ALLOW", null);
+        insertSafetyCheck(prescriptionId, doctorId, "KQAT-T-0003", draftSavedAt.plusSeconds(2), "BLOCK", null);
         assertDirectLockRefused(prescriptionId);
 
         // A WARNING needs a justification of at least 5 characters once trimmed.
-        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0004", draftSavedAt.plusSeconds(3), "WARNING", null);
+        insertSafetyCheck(prescriptionId, doctorId, "KQAT-T-0004", draftSavedAt.plusSeconds(3), "WARNING", null);
         assertDirectLockRefused(prescriptionId);
-        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0005", draftSavedAt.plusSeconds(4), "WARNING", "   ab   ");
+        insertSafetyCheck(prescriptionId, doctorId, "KQAT-T-0005", draftSavedAt.plusSeconds(4), "WARNING", "   ab   ");
         assertDirectLockRefused(prescriptionId);
 
-        insertSafetyCheck(prescriptionId, doctorId, "KTAT-T-0006", draftSavedAt.plusSeconds(5), "WARNING",
+        insertSafetyCheck(prescriptionId, doctorId, "KQAT-T-0006", draftSavedAt.plusSeconds(5), "WARNING",
                 "Theo dõi sát phản ứng da");
         assertThat(jdbc.update("UPDATE prescription SET status = 'LOCKED' WHERE prescription_id = ?", prescriptionId))
                 .isEqualTo(1);
