@@ -478,6 +478,8 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
         Instant now = clock.instant();
         prescription.setStatus(PrescriptionStatus.LOCKED.name());
+        // Stamp prescribedDateTime at lock time so overnight replacement drafts start their active course when locked (PT-01).
+        prescription.setPrescribedDateTime(now);
         prescription.setUpdatedAt(now);
         prescription = prescriptionRepository.saveAndFlush(prescription);
 

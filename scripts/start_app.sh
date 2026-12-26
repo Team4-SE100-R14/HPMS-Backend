@@ -55,7 +55,7 @@ REDIS_HOST=$(aws ssm get-parameter --name "/hpms/prod/redis/host" --query "Param
 # The prefix is fixed to "prod": the same bucket is also used from developer machines under "dev", and the backend
 # refuses to read or delete any object outside its own prefix. The role needs s3:PutObject, GetObject, DeleteObject,
 # AbortMultipartUpload and ListBucketMultipartUploads on arn:aws:s3:::<bucket>/prod/*.
-HPMS_S3_BUCKET=$(aws ssm get-parameter --name "/hpms/prod/storage/s3_bucket" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "hpms-prod-diagnostic-media-518270655156")
+HPMS_S3_BUCKET=$(aws ssm get-parameter --name "/hpms/prod/s3/diagnostic_media_bucket" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || aws ssm get-parameter --name "/hpms/prod/storage/s3_bucket" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "hpms-prod-diagnostic-media-518270655156")
 HPMS_S3_PREFIX="prod"
 
 # 5. Fast back-to-back container swap

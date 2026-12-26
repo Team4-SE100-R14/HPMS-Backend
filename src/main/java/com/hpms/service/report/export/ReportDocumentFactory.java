@@ -175,6 +175,20 @@ public class ReportDocumentFactory {
     private List<ReportDocument.Section> medicationSafety(ExportReportRequest r, Caller caller) {
         MedicationSafetyReportResponse m = medicationSafety.generate(caller, require(r.from()), require(r.to()),
                 r.severity(), r.doctorId(), r.medication());
+        List<List<Object>> overrideRows = new ArrayList<>(m.overrides().stream().map(o -> row(o.prescriptionCode(),
+                o.doctorId(), o.doctorName(), o.severity(), o.justification(), o.prescribedAt())).toList());
+        if (m.overrideCount() > m.overrides().size()) {
+            overrideRows.add(0, row("LƯU Ý CẮT NGẮN", "", "", "",
+                    "Chi tiết chỉ hiển thị " + m.overrides().size() + " / " + m.overrideCount()
+                            + " lần ghi đè gần nhất (giới hạn " + ReportConstants.MAX_CASE_LIST + " dòng).", ""));
+        }
+        List<List<Object>> missingRows = new ArrayList<>(m.missingChecks().stream().map(c -> row(c.prescriptionCode(),
+                c.doctorId(), c.doctorName(), c.prescribedAt())).toList());
+        if (m.missingCheckCount() > m.missingChecks().size()) {
+            missingRows.add(0, row("LƯU Ý CẮT NGẮN", "",
+                    "Chi tiết chỉ hiển thị " + m.missingChecks().size() + " / " + m.missingCheckCount()
+                            + " đơn thiếu kiểm tra gần nhất (giới hạn " + ReportConstants.MAX_CASE_LIST + " dòng).", ""));
+        }
         return List.of(
                 ReportDocument.Section.of("Tổng quan", METRIC_HEADERS, List.of(
                         row("Đơn thuốc đã khoá", m.lockedPrescriptions()),
@@ -190,8 +204,7 @@ public class ReportDocumentFactory {
                         row("Đơn khoá còn nghiêm trọng chưa xử lý (phải bằng 0)", m.unresolvedSevere()))),
                 ReportDocument.Section.of("Ghi đè cảnh báo", List.of("Mã đơn", "Mã bác sĩ", "Bác sĩ", "Mức độ",
                                 "Lý do lâm sàng", "Ngày kê"),
-                        m.overrides().stream().map(o -> row(o.prescriptionCode(), o.doctorId(), o.doctorName(),
-                                o.severity(), o.justification(), o.prescribedAt())).toList()),
+                        overrideRows),
                 ReportDocument.Section.of("Cặp thuốc tương tác thường gặp",
                         List.of("Hoạt chất A", "Hoạt chất B", "Mức độ", "Số lần"),
                         m.topPairs().stream().map(p -> row(p.ingredientA(), p.ingredientB(), p.severity(),
@@ -203,8 +216,7 @@ public class ReportDocumentFactory {
                                 d.overridesWithoutReason(), d.complianceRate())).toList()),
                 ReportDocument.Section.of("Đơn khoá thiếu kết quả kiểm tra an toàn",
                         List.of("Mã đơn", "Mã bác sĩ", "Bác sĩ", "Ngày kê"),
-                        m.missingChecks().stream().map(c -> row(c.prescriptionCode(), c.doctorId(), c.doctorName(),
-                                c.prescribedAt())).toList()));
+                        missingRows));
     }
 
     // ------------------------------------------------------------------ 05
