@@ -1,5 +1,6 @@
 package com.hpms.controller.paraclinical;
 
+import com.hpms.constant.AuthConstants;
 import com.hpms.constant.ParaclinicalConstants;
 import com.hpms.controller.IdempotentResponses;
 import com.hpms.controller.NoStoreResponses;
@@ -107,7 +108,10 @@ public class ParaclinicalOrderController {
     public ResponseEntity<SseEmitter> events(@AuthenticationPrincipal Jwt jwt) {
         return NoStoreResponses.of(ResponseEntity.ok().header("X-Accel-Buffering", "no"))
                 .contentType(MediaType.TEXT_EVENT_STREAM)
-                .body(eventStream.subscribe(jwt.getSubject()));
+                .body(eventStream.subscribe(
+                        jwt.getSubject(),
+                        jwt.getClaimAsString(AuthConstants.CLAIM_SESSION_ID),
+                        jwt.getExpiresAt()));
     }
 
     private static String validKey(String idempotencyKey) {

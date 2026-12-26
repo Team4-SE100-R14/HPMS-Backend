@@ -180,8 +180,8 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
         try {
             verified = verify(key, stored);
         } catch (RuntimeException rejected) {
-            // a file that fails the checks must not stay in the bucket
-            deleteQuietly(key);
+            // a file that fails the checks must not stay in the bucket, unless another request already attached it
+            deleteIfUnattached(key);
             throw rejected;
         }
 
@@ -227,9 +227,9 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
             });
         } catch (RuntimeException notRecorded) {
             // the object is removed only when no attachment points at it: a refusal because the key is attached
-            // already must not delete the file that attachment shows
+            // already (or a late failure after another request attached it) must not delete the stored file
             if (!isAlreadyAttached(notRecorded)) {
-                deleteQuietly(key);
+                deleteIfUnattached(key);
             }
             throw notRecorded;
         }
@@ -304,30 +304,47 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
     @Override
     public void abort(String detailId, AbortUploadRequest request, String actorUserId) {
         String key = request.key().strip();
-        tx.executeWithoutResult(status -> {
-            guard.authorize(detailId, actorUserId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_MEDIA_ATTACHMENT);
+        boolean attached = Boolean.TRUE.equals(tx.execute(status -> {
+            // Allow the assigned technician to abort an unattached upload even if the detail just completed (IN-03),
+            // while still enforcing technician ownership and key scoping.
+            guard.authorizeAssignedTechnician(detailId, actorUserId,
+                    AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_MEDIA_ATTACHMENT);
             if (!keyPolicy.owns(key, ParaclinicalConstants.MEDIA_AREA, detailId)) {
                 throw new AppException(ParaclinicalErrorCode.FILE_KEY_INVALID);
             }
-        });
-        storage.abortMultipartUpload(key, request.uploadId().strip());
+            return attachmentRepository.existsByFilePath(key);
+        }));
+        if (!attached) {
+            storage.abortMultipartUpload(key, request.uploadId().strip());
+        }
     }
 
     @Override
     public void delete(String detailId, String attachmentId, String actorUserId) {
+        // Step 1: validate authorization and read the storage key without holding a write lock across S3 I/O.
         String key = tx.execute(status -> {
-            orderRepository.findByDetailIdForUpdate(detailId)
-                    .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
             guard.authorize(detailId, actorUserId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_MEDIA_ATTACHMENT);
             MediaAttachment attachment = attachmentRepository.findById(attachmentId)
                     .filter(found -> found.getOrderDetail().getDetailId().equals(detailId))
                     .orElseThrow(() -> new AppException(ParaclinicalErrorCode.ATTACHMENT_NOT_FOUND));
-            attachmentRepository.delete(attachment);
-            audit.record(actorUserId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_MEDIA_ATTACHMENT,
-                    attachmentId, AuditJson.object().put("detailId", detailId).build());
             return attachment.getFilePath();
         });
-        deleteQuietly(key);
+        // Step 2: remove from object storage BEFORE removing the DB row so storage failures (e.g. 503) do not leave
+        // orphaned objects behind a falsely successful deletion (IN-04).
+        storage.delete(key);
+        // Step 3: delete the DB row and record the audit entry under the order lock.
+        tx.executeWithoutResult(status -> {
+            orderRepository.findByDetailIdForUpdate(detailId)
+                    .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
+            guard.authorize(detailId, actorUserId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_MEDIA_ATTACHMENT);
+            attachmentRepository.findById(attachmentId)
+                    .filter(found -> found.getOrderDetail().getDetailId().equals(detailId))
+                    .ifPresent(attachment -> {
+                        attachmentRepository.delete(attachment);
+                        audit.record(actorUserId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_MEDIA_ATTACHMENT,
+                                attachmentId, AuditJson.object().put("detailId", detailId).build());
+                    });
+        });
     }
 
     @Override
@@ -402,6 +419,21 @@ public class ParaclinicalAttachmentServiceImpl implements ParaclinicalAttachment
     // ------------------------------------------------------------------
     // Clean-up that must never hide the real outcome
     // ------------------------------------------------------------------
+
+    private void deleteIfUnattached(String key) {
+        try {
+            boolean attached = Boolean.TRUE.equals(tx.execute(status -> attachmentRepository.existsByFilePath(key)));
+            if (attached) {
+                log.info("Skipping cleanup delete for key {} because it is already attached in DB", key);
+                return;
+            }
+        } catch (RuntimeException e) {
+            // Err on the side of preserving data if we cannot verify DB state.
+            log.warn("Could not verify attachment state before cleanup of key {}; keeping object", key);
+            return;
+        }
+        deleteQuietly(key);
+    }
 
     private void deleteQuietly(String key) {
         try {

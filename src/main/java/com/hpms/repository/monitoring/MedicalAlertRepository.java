@@ -20,9 +20,9 @@ public interface MedicalAlertRepository extends JpaRepository<MedicalAlert, Stri
             + "join fetch i.healthRecord h "
             + "join fetch h.patient p join fetch a.department d ";
 
-    /** The alerts of the wards in a status, newest first, with the patient they are about. */
+    /** The alerts of the wards in a status, critical (RED) first then newest first, with the patient they are about. */
     @Query(WITH_PATIENT + "where d.departmentCode in :wards and a.processingStatus = :status "
-            + "order by a.detectedTime desc, a.alertId desc")
+            + "order by case when a.severity = 'RED' then 0 else 1 end, a.detectedTime desc, a.alertId desc")
     List<MedicalAlert> findByWardsAndStatus(@Param("wards") Collection<String> wards,
                                             @Param("status") String status, Pageable pageable);
 

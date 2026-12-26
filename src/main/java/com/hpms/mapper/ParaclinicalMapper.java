@@ -64,7 +64,8 @@ public final class ParaclinicalMapper {
                 detail.getCompletedTime(),
                 technician == null ? null : technician.getStaffId(),
                 technician == null ? null : technician.getFullName(),
-                attachments.stream().map(ParaclinicalMapper::toAttachment).toList());
+                attachments.stream().map(ParaclinicalMapper::toAttachment).toList(),
+                Boolean.TRUE.equals(detail.getService().getRequiresMediaAttachment()));
     }
 
     public static WorklistItemResponse toWorklistItem(ParaclinicalOrderDetail detail) {
@@ -87,7 +88,8 @@ public final class ParaclinicalMapper {
                 order.getOrderDateTime(),
                 technician == null ? null : technician.getStaffId(),
                 technician == null ? null : technician.getFullName(),
-                detail.getStartedTime());
+                detail.getStartedTime(),
+                Boolean.TRUE.equals(detail.getService().getRequiresMediaAttachment()));
     }
 
     public static MediaAttachmentResponse toAttachment(MediaAttachment attachment) {
