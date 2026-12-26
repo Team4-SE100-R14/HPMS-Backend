@@ -78,10 +78,14 @@ public class BedTransferServiceImpl implements BedTransferService {
     }
 
     @Override
-    public Idempotent<BedDetailResponse> transferBed(Caller caller, String inpatientId, String targetBedId,
-                                                     String reason) {
+    public Idempotent<BedDetailResponse> transferBed(Caller caller, String inpatientId, String expectedSourceBedId,
+                                                     String targetBedId, String reason) {
+        String normalizedSource = (expectedSourceBedId == null || expectedSourceBedId.isBlank())
+                ? null
+                : expectedSourceBedId.strip();
         try {
-            return writeTransaction.execute(transaction -> transfer(caller, inpatientId, targetBedId, reason));
+            return writeTransaction.execute(
+                    transaction -> transfer(caller, inpatientId, normalizedSource, targetBedId, reason));
         } catch (DataIntegrityViolationException violation) {
             // Past the locks only the unique indexes can still refuse: another request got the bed or the patient.
             AppException refusal = new AppException(InpatientErrorCode.BED_NOT_AVAILABLE);
@@ -96,19 +100,22 @@ public class BedTransferServiceImpl implements BedTransferService {
     }
 
     /** The part that must be atomic: the locks, the checks, both stays, both beds, the record and their trace. */
-    private Idempotent<BedDetailResponse> transfer(Caller caller, String inpatientId, String targetBedId,
-                                                   String reason) {
+    private Idempotent<BedDetailResponse> transfer(Caller caller, String inpatientId, String expectedSourceBedId,
+                                                   String targetBedId, String reason) {
         InpatientRecord record = inpatientRepository.findByIdForUpdate(inpatientId)
                 .orElseThrow(() -> new AppException(InpatientErrorCode.INPATIENT_RECORD_NOT_FOUND));
         InpatientBedSupport.requireWorksInTreatingDepartment(caller, record);
         String staffId = accessPolicy.staffIdOf(caller.userId()).orElse(null);
 
-        if (alreadyMovedBy(staffId, record, targetBedId)) {
+        if (alreadyMovedBy(staffId, record, expectedSourceBedId, targetBedId)) {
             return Idempotent.replay(InpatientBedSupport.detailOf(bedRepository, targetBedId, clock.instant()));
         }
         requireUnderTreatment(record);
         Bed source = record.getCurrentBed();
         if (source == null) {
+            throw new AppException(InpatientErrorCode.SOURCE_BED_NOT_LINKED);
+        }
+        if (expectedSourceBedId != null && !source.getBedId().equals(expectedSourceBedId)) {
             throw new AppException(InpatientErrorCode.SOURCE_BED_NOT_LINKED);
         }
         if (source.getBedId().equals(targetBedId)) {
@@ -174,7 +181,8 @@ public class BedTransferServiceImpl implements BedTransferService {
     }
 
     /** The same person asking again for the bed the patient was moved to: nothing is done, nothing is traced. */
-    private boolean alreadyMovedBy(String staffId, InpatientRecord record, String targetBedId) {
+    private boolean alreadyMovedBy(String staffId, InpatientRecord record, String expectedSourceBedId,
+                                   String targetBedId) {
         if (staffId == null || record.getCurrentBed() == null
                 || !record.getCurrentBed().getBedId().equals(targetBedId)
                 || !InpatientStatus.UNDER_TREATMENT.name().equals(record.getStatus())) {
@@ -183,12 +191,16 @@ public class BedTransferServiceImpl implements BedTransferService {
         return usageRepository.findOpenByInpatient(record.getInpatientId())
                 .map(stay -> stay.getAssignedBy() != null && staffId.equals(stay.getAssignedBy().getStaffId())
                         && stay.getBed().getBedId().equals(targetBedId)
-                        && closedByTransfer(record.getInpatientId()))
+                        && closedByTransfer(record.getInpatientId(), expectedSourceBedId))
                 .orElse(false);
     }
 
-    /** Whether the stay before the open one ended in a change of bed, so a first allocation is not a replay. */
-    private boolean closedByTransfer(String inpatientId) {
+    /** Whether the stay before the open one ended in a change of bed (matching the expected source when supplied). */
+    private boolean closedByTransfer(String inpatientId, String expectedSourceBedId) {
+        if (expectedSourceBedId != null) {
+            return usageRepository.existsTransferEndedFromBed(
+                    inpatientId, expectedSourceBedId, InpatientConstants.BED_TRANSFER_RELEASE_REASON);
+        }
         return usageRepository.existsTransferEndedByInpatient(inpatientId, InpatientConstants.BED_TRANSFER_RELEASE_REASON);
     }
 

@@ -41,7 +41,8 @@ public final class InpatientMapper {
                 toDiagnosisSummary(admission.getIcd10Diagnosis()),
                 admission.getIndicatedAt(),
                 new SourceEncounterSummary(sourceEncounter.getEncounterId(), sourceEncounter.getStatus(),
-                        sourceEncounter.getCompletionTime()));
+                        sourceEncounter.getCompletionTime(), sourceEncounter.getDisposition(),
+                        sourceEncounter.getTreatmentConclusion()));
     }
 
     /**

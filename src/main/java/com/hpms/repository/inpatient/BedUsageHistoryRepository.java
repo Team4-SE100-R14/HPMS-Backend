@@ -26,6 +26,13 @@ public interface BedUsageHistoryRepository extends JpaRepository<BedUsageHistory
     boolean existsTransferEndedByInpatient(@Param("inpatientId") String inpatientId,
                                            @Param("releaseReason") String releaseReason);
 
+    /** Whether a stay of the patient in the given source bed ended with the given release reason. */
+    @Query("select count(u) > 0 from BedUsageHistory u where u.inpatientRecord.inpatientId = :inpatientId "
+            + "and u.bed.bedId = :bedId and u.releaseReason = :releaseReason")
+    boolean existsTransferEndedFromBed(@Param("inpatientId") String inpatientId,
+                                       @Param("bedId") String bedId,
+                                       @Param("releaseReason") String releaseReason);
+
     /** Whether somebody still lies in the bed. */
     @Query("select count(u) > 0 from BedUsageHistory u where u.bed.bedId = :bedId and u.endTime is null")
     boolean existsOpenByBed(@Param("bedId") String bedId);

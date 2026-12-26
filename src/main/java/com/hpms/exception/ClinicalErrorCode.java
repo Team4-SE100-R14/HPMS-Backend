@@ -31,7 +31,10 @@ public enum ClinicalErrorCode implements BaseErrorCode {
             "Thiếu hoặc sai định dạng khóa chống gửi trùng (Idempotency-Key, 16 đến 64 ký tự chữ, số, gạch ngang hoặc gạch dưới)",
             HttpStatus.BAD_REQUEST),
     IDEMPOTENCY_KEY_REUSED("CLI_012",
-            "Khóa chống gửi trùng này đã được dùng cho một phụ lục có nội dung khác", HttpStatus.UNPROCESSABLE_ENTITY);
+            "Khóa chống gửi trùng này đã được dùng cho một phụ lục có nội dung khác", HttpStatus.UNPROCESSABLE_ENTITY),
+    ENCOUNTER_STALE_DIAGNOSIS("CLI_013",
+            "Chẩn đoán xác định đã được thay đổi ở phiên khác. Vui lòng tải lại phiếu khám trước khi ký duyệt.",
+            HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

@@ -14,6 +14,7 @@ import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.BaseErrorCode;
 import com.hpms.exception.ClinicalErrorCode;
+import com.hpms.exception.EncounterErrorCode;
 import com.hpms.exception.ParaclinicalErrorCode;
 import com.hpms.mapper.ParaclinicalMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
@@ -51,6 +52,7 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
     private static final String REFUSAL_OPEN_ORDER = "OPEN_ORDER_EXISTS";
     private static final String REFUSAL_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED";
     private static final String REFUSAL_NOT_COMPLETED = "NOT_COMPLETED";
+    private static final String REFUSAL_DOCTOR_ALREADY_EXAMINING = "DOCTOR_ALREADY_EXAMINING";
 
     private final ClinicalEncounterRepository encounterRepository;
     private final ParaclinicalOrderRepository orderRepository;
@@ -236,9 +238,14 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
     @Override
     @Transactional
     public Idempotent<ParaclinicalOrderResponse> acknowledge(String encounterId, String orderId, String actorUserId) {
+        String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
+        // Lock the doctor row before the encounter so acknowledge and callPatient follow the same lock order and
+        // cannot race to leave a doctor with two IN_PROGRESS encounters.
+        if (staffId != null) {
+            medicalStaffRepository.findByIdForUpdate(staffId);
+        }
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
-        String staffId = accessPolicy.staffIdOf(actorUserId).orElse(null);
         if (!accessPolicy.mayHandleParaclinical(staffId, encounter)) {
             refuseAcknowledge(actorUserId, orderId, REFUSAL_NOT_EXAMINING_DOCTOR, ClinicalErrorCode.DOCTOR_NOT_ASSIGNED);
         }
@@ -252,6 +259,10 @@ public class ParaclinicalOrderServiceImpl implements ParaclinicalOrderService {
         }
         if (!ParaclinicalStatus.COMPLETED.is(order.getOverallStatus())) {
             refuseAcknowledge(actorUserId, orderId, REFUSAL_NOT_COMPLETED, ParaclinicalErrorCode.ORDER_NOT_COMPLETED);
+        }
+        if (EncounterStatus.AWAITING_LAB.is(encounter.getStatus()) && encounterRepository.isExamining(staffId)) {
+            refuseAcknowledge(actorUserId, orderId, REFUSAL_DOCTOR_ALREADY_EXAMINING,
+                    EncounterErrorCode.DOCTOR_ALREADY_EXAMINING);
         }
 
         Instant now = clock.instant();

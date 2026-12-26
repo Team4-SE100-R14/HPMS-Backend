@@ -14,10 +14,22 @@ public record SignOffRequest(
         @Size(max = ClinicalConstants.CONCLUSION_MAX,
                 message = "Kết luận điều trị tối đa " + ClinicalConstants.CONCLUSION_MAX + " ký tự")
         String treatmentConclusion,
-        EncounterDisposition disposition
+        EncounterDisposition disposition,
+        @Size(max = 20, message = "Mã ICD-10 không hợp lệ")
+        String expectedFinalIcd10Code
 ) {
 
+    public SignOffRequest {
+        expectedFinalIcd10Code = (expectedFinalIcd10Code == null || expectedFinalIcd10Code.isBlank())
+                ? null
+                : expectedFinalIcd10Code.strip();
+    }
+
     public SignOffRequest(String treatmentConclusion) {
-        this(treatmentConclusion, null);
+        this(treatmentConclusion, null, null);
+    }
+
+    public SignOffRequest(String treatmentConclusion, EncounterDisposition disposition) {
+        this(treatmentConclusion, disposition, null);
     }
 }

@@ -200,6 +200,35 @@ class EncounterSignOffServiceImplTest {
         assertThat(encounter.getIsLocked()).isFalse();
     }
 
+    @Test
+    @DisplayName("Signing off with a stale expected final ICD-10 code should be refused with CLI_013 and audited")
+    void staleDiagnosisRefused() {
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(false);
+        // Another tab changed the stored diagnosis from I10 to I11 before this tab signed off
+        encounter.setFinalDiagnosis(Icd10Diagnosis.builder().icd10Code("I11").diseaseNameVi("Bệnh tim tăng huyết áp").build());
+
+        assertRefused(ENCOUNTER_ID, new SignOffRequest("Uống thuốc đủ liều", null, "I10"),
+                ClinicalErrorCode.ENCOUNTER_STALE_DIAGNOSIS);
+
+        assertThat(encounter.getIsLocked()).isFalse();
+        assertThat(encounter.getStatus()).isEqualTo("IN_PROGRESS");
+        verify(audit).recordRefusal(eq(USER), eq("LOCK"), eq("clinical_encounter"), eq(ENCOUNTER_ID),
+                contains("STALE_DIAGNOSIS"));
+    }
+
+    @Test
+    @DisplayName("Signing off with a matching expected final ICD-10 code should succeed")
+    void matchingExpectedDiagnosisSucceeds() {
+        when(orderRepository.existsUnfinishedByEncounterId(ENCOUNTER_ID)).thenReturn(false);
+        when(staffRepository.getReferenceById(DOCTOR)).thenReturn(MedicalStaff.builder().staffId(DOCTOR).build());
+
+        SignedEncounterResponse response = service.signOff(ENCOUNTER_ID,
+                new SignOffRequest("Uống thuốc đủ liều", null, " I10 "), USER);
+
+        assertThat(response.locked()).isTrue();
+        assertThat(encounter.getStatus()).isEqualTo("COMPLETED");
+    }
+
     private void assertRefused(String encounterId, SignOffRequest request, ClinicalErrorCode expected) {
         assertThatThrownBy(() -> service.signOff(encounterId, request, USER))
                 .isInstanceOfSatisfying(AppException.class,

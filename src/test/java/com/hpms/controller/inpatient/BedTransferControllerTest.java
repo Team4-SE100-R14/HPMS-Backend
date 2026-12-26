@@ -59,7 +59,7 @@ class BedTransferControllerTest {
     @Test
     @DisplayName("The patient is moved: 201 with the new bed, and the bed and the reason reach the service trimmed")
     void movesThePatient() throws Exception {
-        when(transferService.transferBed(any(), eq("BA-26-0058"), eq("Bed-302B"), eq(REASON)))
+        when(transferService.transferBed(any(), eq("BA-26-0058"), eq(null), eq("Bed-302B"), eq(REASON)))
                 .thenReturn(Idempotent.fresh(MOVED));
 
         mockMvc.perform(post(TRANSFER_URL).contentType(MediaType.APPLICATION_JSON).content(BODY)
@@ -72,9 +72,23 @@ class BedTransferControllerTest {
     }
 
     @Test
+    @DisplayName("An optional sourceBedId reaches the service trimmed for optimistic source-bed guarding")
+    void forwardsTrimmedSourceBedId() throws Exception {
+        String bodyWithSource = "{\"sourceBedId\": \" Bed-302A \", \"targetBedId\": \" Bed-302B \", \"reason\": \""
+                + REASON + "\"}";
+        when(transferService.transferBed(any(), eq("BA-26-0058"), eq("Bed-302A"), eq("Bed-302B"), eq(REASON)))
+                .thenReturn(Idempotent.fresh(MOVED));
+
+        mockMvc.perform(post(TRANSFER_URL).contentType(MediaType.APPLICATION_JSON).content(bodyWithSource)
+                        .with(TestTokens.access(Role.NURSE, "DEP_INPATIENT")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.bedId").value("Bed-302B"));
+    }
+
+    @Test
     @DisplayName("A doctor may move the patient too, and the same request sent again is 200 with Idempotent-Replayed")
     void doctorAndReplay() throws Exception {
-        when(transferService.transferBed(any(), eq("BA-26-0058"), eq("Bed-302B"), eq(REASON)))
+        when(transferService.transferBed(any(), eq("BA-26-0058"), eq(null), eq("Bed-302B"), eq(REASON)))
                 .thenReturn(Idempotent.replay(MOVED));
 
         mockMvc.perform(post(TRANSFER_URL).contentType(MediaType.APPLICATION_JSON).content(BODY)
@@ -93,7 +107,9 @@ class BedTransferControllerTest {
                 "{\"targetBedId\": \"Bed-302B\", \"reason\": \"     \"}",
                 "{\"targetBedId\": \"Bed-302B\", \"reason\": \"abcd\"}",
                 "{\"targetBedId\": \"Bed-302B\", \"reason\": \"" + "x".repeat(256) + "\"}",
-                "{\"targetBedId\": \"" + "B".repeat(51) + "\", \"reason\": \"" + REASON + "\"}"};
+                "{\"targetBedId\": \"" + "B".repeat(51) + "\", \"reason\": \"" + REASON + "\"}",
+                "{\"sourceBedId\": \"" + "S".repeat(51) + "\", \"targetBedId\": \"Bed-302B\", \"reason\": \""
+                        + REASON + "\"}"};
         for (String body : bodies) {
             mockMvc.perform(post(TRANSFER_URL).contentType(MediaType.APPLICATION_JSON).content(body)
                             .with(TestTokens.access(Role.NURSE, "DEP_INPATIENT")))
@@ -114,7 +130,7 @@ class BedTransferControllerTest {
                 {InpatientErrorCode.TRANSFER_TO_SAME_BED, 422, "INP_017"}};
         for (Object[] refusal : cases) {
             doThrow(new AppException((InpatientErrorCode) refusal[0]))
-                    .when(transferService).transferBed(any(), any(), any(), any());
+                    .when(transferService).transferBed(any(), any(), any(), any(), any());
 
             mockMvc.perform(post(TRANSFER_URL).contentType(MediaType.APPLICATION_JSON).content(BODY)
                             .with(TestTokens.access(Role.NURSE, "DEP_INPATIENT")))

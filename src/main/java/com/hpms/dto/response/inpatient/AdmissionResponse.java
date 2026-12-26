@@ -33,6 +33,15 @@ public record AdmissionResponse(
     }
 
     /** The visit the patient was admitted from, which the admission signed off and locked. */
-    public record SourceEncounterSummary(String encounterId, String status, Instant completedAt) {
+    public record SourceEncounterSummary(
+            String encounterId,
+            String status,
+            Instant completedAt,
+            String disposition,
+            String treatmentConclusion
+    ) {
+        public SourceEncounterSummary(String encounterId, String status, Instant completedAt) {
+            this(encounterId, status, completedAt, null, null);
+        }
     }
 }
