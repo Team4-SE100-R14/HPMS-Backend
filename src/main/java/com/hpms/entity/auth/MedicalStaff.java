@@ -50,7 +50,7 @@ public class MedicalStaff {
 
     /** Encrypted at rest by {@link PiiStringConverter}; the entity holds the plaintext. */
     @Convert(converter = PiiStringConverter.class)
-    @Column(name = "address", nullable = false, length = 500)
+    @Column(name = "address", nullable = false, length = 1500)
     private String address;
 
     @Column(name = "role", nullable = false, length = 50)

@@ -117,4 +117,36 @@ class AlertStreamHubTest {
 
         assertThat(alertStreamHub.openStreams()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("Out-of-order alert ids are both delivered while duplicate ids are still skipped (IF-01)")
+    void deliversOutOfOrderAlertsWithoutDroppingLowerId() {
+        List<String> frames = new java.util.ArrayList<>();
+        AlertStreamHub recordingHub = new AlertStreamHub(buffer, revocations, clock) {
+            @Override
+            protected org.springframework.web.servlet.mvc.method.annotation.SseEmitter createEmitter(long timeoutMillis) {
+                return new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(timeoutMillis) {
+                    @Override
+                    public void send(SseEventBuilder builder) {
+                        StringBuilder sb = new StringBuilder();
+                        builder.build().forEach(part -> sb.append(part.getData()));
+                        frames.add(sb.toString());
+                    }
+                };
+            }
+        };
+
+        recordingHub.subscribe("usr_1", "ses_1", List.of("DEP_A"), NOW.plus(Duration.ofMinutes(15)), null);
+
+        // Higher id arrives before lower id from concurrent evaluation workers
+        recordingHub.broadcast("DEP_A", 10L, "CLINICAL_ALERT", "{\"alertId\":\"ALT-10\"}");
+        recordingHub.broadcast("DEP_A", 9L, "CLINICAL_ALERT", "{\"alertId\":\"ALT-9\"}");
+        // Exact duplicate of id 10 must still be skipped
+        recordingHub.broadcast("DEP_A", 10L, "CLINICAL_ALERT", "{\"alertId\":\"ALT-10\"}");
+
+        long alt10Count = frames.stream().filter(f -> f.contains("ALT-10")).count();
+        long alt9Count = frames.stream().filter(f -> f.contains("ALT-9")).count();
+        assertThat(alt10Count).isEqualTo(1);
+        assertThat(alt9Count).isEqualTo(1);
+    }
 }

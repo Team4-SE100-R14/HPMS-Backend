@@ -2,6 +2,7 @@ package com.hpms.service.security.workstation;
 
 import com.hpms.service.encounter.EncounterQueueStream;
 import com.hpms.service.monitoring.AlertStreamHub;
+import com.hpms.service.paraclinical.ParaclinicalEventStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +22,7 @@ class WorkstationLockStreamCloserTest {
 
     @Mock private AlertStreamHub alertStreams;
     @Mock private EncounterQueueStream queueStreams;
+    @Mock private ParaclinicalEventStream paraclinicalStreams;
     @InjectMocks private WorkstationLockStreamCloser streamCloser;
 
     /** Verifies a stream opened before the last refresh is closed together with the current one. */
@@ -31,7 +33,9 @@ class WorkstationLockStreamCloserTest {
 
         verify(alertStreams).closeSession("ses_current");
         verify(queueStreams).closeSessionStreams("ses_current");
+        verify(paraclinicalStreams).closeSession("ses_current");
         verify(alertStreams).closeSession("ses_older");
         verify(queueStreams).closeSessionStreams("ses_older");
+        verify(paraclinicalStreams).closeSession("ses_older");
     }
 }

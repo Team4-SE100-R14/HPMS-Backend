@@ -15,6 +15,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,23 +40,43 @@ public class AlertStreamHub {
 
     private static final Logger log = LoggerFactory.getLogger(AlertStreamHub.class);
 
+    private static final int MAX_REMEMBERED_IDS = 2048;
+
     private static final class Subscription {
         final String userId;
         final String sessionId;
         final Set<String> wards;
         final Instant expiresAt;
         final SseEmitter emitter;
-        /** Highest event id sent; frames at or below it are not sent again. */
-        long lastSent;
+        /** Event id already received before connecting (Last-Event-ID); ids at or below it are never re-sent. */
+        final long replayFloor;
+        /** Exact event ids already sent on this stream; deduplicates without dropping out-of-order arrivals. */
+        final LinkedHashSet<Long> sentIds = new LinkedHashSet<>();
 
         Subscription(String userId, String sessionId, Set<String> wards, Instant expiresAt, SseEmitter emitter,
-                     long lastSent) {
+                     long replayFloor) {
             this.userId = userId;
             this.sessionId = sessionId;
             this.wards = wards;
             this.expiresAt = expiresAt;
             this.emitter = emitter;
-            this.lastSent = lastSent;
+            this.replayFloor = replayFloor;
+        }
+
+        boolean alreadySent(Long id) {
+            return id != null && (id <= replayFloor || sentIds.contains(id));
+        }
+
+        void recordSent(Long id) {
+            if (id == null) {
+                return;
+            }
+            sentIds.add(id);
+            while (sentIds.size() > MAX_REMEMBERED_IDS) {
+                Iterator<Long> oldest = sentIds.iterator();
+                oldest.next();
+                oldest.remove();
+            }
         }
     }
 
@@ -79,8 +101,9 @@ public class AlertStreamHub {
         //    and the client must refresh its token and connect again (with Last-Event-ID).
         Instant now = clock.instant();
         Instant expiresAt = tokenExpiresAt != null ? tokenExpiresAt : now.plus(AuthConstants.ACCESS_TOKEN_TTL);
-        SseEmitter emitter = new SseEmitter(Math.max(1, Duration.between(now, expiresAt).toMillis()));
-        // lastSent is the highest event id this client has already been sent; it is how duplicates are skipped below
+        SseEmitter emitter = createEmitter(Math.max(1, Duration.between(now, expiresAt).toMillis()));
+        // replayFloor is the Last-Event-ID reported at connect; sentIds deduplicates live & replayed frames without
+        // dropping out-of-order ids arriving from concurrent evaluation workers.
         Subscription subscription = new Subscription(userId, sessionId, Set.copyOf(wards), expiresAt, emitter,
                 lastEventId == null ? -1 : lastEventId);
 
@@ -121,12 +144,13 @@ public class AlertStreamHub {
                     continue;
                 }
                 synchronized (subscription) {
-                    // already sent to this client (for example while it was being replayed): do not send it twice
-                    if (id != null && id <= subscription.lastSent) {
+                    // already sent to this client (for example while it was being replayed): do not send it twice,
+                    // but still deliver lower ids that arrive out of order from concurrent workers
+                    if (subscription.alreadySent(id)) {
                         continue;
                     }
-                    if (send(subscription, frame(id, eventName, json)) && id != null) {
-                        subscription.lastSent = id;
+                    if (send(subscription, frame(id, eventName, json))) {
+                        subscription.recordSent(id);
                     }
                 }
             }
@@ -172,6 +196,11 @@ public class AlertStreamHub {
         });
     }
 
+    /** Overridable for unit tests to inspect emitted SSE frames. */
+    protected SseEmitter createEmitter(long timeoutMillis) {
+        return new SseEmitter(timeoutMillis);
+    }
+
     /** Number of open streams, for tests and diagnostics. */
     public int openStreams() {
         return streamsByUser.values().stream().mapToInt(Deque::size).sum();
@@ -181,10 +210,10 @@ public class AlertStreamHub {
         try {
             AlertReplayBuffer.Replay replay = replayBuffer.replay(subscription.wards, lastEventId, now);
             for (AlertReplayBuffer.BufferedEvent event : replay.events()) {
-                if (event.sequence() > subscription.lastSent
+                if (!subscription.alreadySent(event.sequence())
                         && send(subscription, frame(event.sequence(), MonitoringConstants.EVENT_CLINICAL_ALERT,
                         event.json()))) {
-                    subscription.lastSent = event.sequence();
+                    subscription.recordSent(event.sequence());
                 }
             }
             if (!replay.complete()) {

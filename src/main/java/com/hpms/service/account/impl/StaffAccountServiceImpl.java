@@ -191,18 +191,21 @@ public class StaffAccountServiceImpl implements StaffAccountService {
         if (request.isEmpty()) {
             throw new AppException(AccountErrorCode.NOTHING_TO_UPDATE);
         }
-        MedicalStaff staff = requireStaff(staffId);
+        // Lock the staff row FOR UPDATE so concurrent PATCH requests editing different fields serialize cleanly
+        // under READ COMMITTED instead of silently overwriting each other (PO-01).
+        MedicalStaff staff = staffRepository.findByIdForUpdate(staffId)
+                .orElseThrow(() -> new AppException(AccountErrorCode.STAFF_NOT_FOUND));
         AuditJson diff = AuditJson.object();
 
         if (request.fullName() != null) {
             String fullName = request.fullName().strip();
             if (!fullName.equals(staff.getFullName())) {
-                diff.change("fullName", staff.getFullName(), fullName);
+                diff.changed("fullName"); // PII: record only that the field changed, not raw old/new values (PO-04)
                 staff.setFullName(fullName);
             }
         }
         if (request.dateOfBirth() != null && !request.dateOfBirth().equals(staff.getDateOfBirth())) {
-            diff.change("dateOfBirth", String.valueOf(staff.getDateOfBirth()), request.dateOfBirth().toString());
+            diff.changed("dateOfBirth"); // PII: record only that the field changed, not raw old/new values (PO-04)
             staff.setDateOfBirth(request.dateOfBirth());
         }
         if (request.gender() != null && !request.gender().equals(staff.getGender())) {
@@ -350,9 +353,27 @@ public class StaffAccountServiceImpl implements StaffAccountService {
         try {
             staffRepository.saveAndFlush(staff);
         } catch (DataIntegrityViolationException e) {
-            throw new AppException(SystemErrorCode.RESOURCE_CONFLICT,
-                    "Số điện thoại hoặc số CCCD đã được sử dụng bởi nhân viên khác", e);
+            if (isPhoneOrCitizenIdUniqueViolation(e)) {
+                throw new AppException(SystemErrorCode.RESOURCE_CONFLICT,
+                        "Số điện thoại hoặc số CCCD đã được sử dụng bởi nhân viên khác", e);
+            }
+            throw e;
         }
+    }
+
+    private static boolean isPhoneOrCitizenIdUniqueViolation(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            String msg = cause.getMessage();
+            if (msg == null) {
+                continue;
+            }
+            String lower = msg.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("phone_number_hash") || lower.contains("citizen_id_hash")
+                    || (lower.contains("unique") && (lower.contains("phone") || lower.contains("citizen")))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Map<String, List<String>> departmentCodesOf(Collection<String> staffIds) {

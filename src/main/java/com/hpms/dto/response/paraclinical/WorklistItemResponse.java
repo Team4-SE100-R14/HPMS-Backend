@@ -20,5 +20,27 @@ public record WorklistItemResponse(
         Instant orderedAt,
         String technicianId,
         String technicianName,
-        Instant startedTime) {
+        Instant startedTime,
+        boolean requiresMediaAttachment) {
+
+    public WorklistItemResponse(
+            String detailId,
+            String orderId,
+            String serviceCode,
+            String serviceName,
+            String serviceType,
+            String status,
+            String patientId,
+            String patientName,
+            String provisionalDiagnosis,
+            String orderedByStaffId,
+            String orderedByName,
+            Instant orderedAt,
+            String technicianId,
+            String technicianName,
+            Instant startedTime) {
+        this(detailId, orderId, serviceCode, serviceName, serviceType, status, patientId, patientName,
+                provisionalDiagnosis, orderedByStaffId, orderedByName, orderedAt, technicianId, technicianName,
+                startedTime, false);
+    }
 }

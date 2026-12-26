@@ -11,9 +11,11 @@ import com.hpms.service.encounter.QueueEventBuffer;
 import com.hpms.service.encounter.QueueStreamEvent;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.ReceptionQueues;
+import com.hpms.service.security.token.TokenRevocationStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -48,6 +50,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     private static final Duration MIN_LIFETIME = Duration.ofSeconds(1);
 
     private final QueueEventBuffer buffer;
+    private final TokenRevocationStore revocationStore;
     private final Clock clock;
     private final List<Subscriber> subscribers = new CopyOnWriteArrayList<>();
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -56,11 +59,18 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         return thread;
     });
 
-    public SseEncounterQueueBroker(QueueEventBuffer buffer, Clock clock) {
+    @Autowired
+    public SseEncounterQueueBroker(QueueEventBuffer buffer, TokenRevocationStore revocationStore, Clock clock) {
         this.buffer = buffer;
+        this.revocationStore = revocationStore;
         this.clock = clock;
         long period = EncounterConstants.HEARTBEAT_INTERVAL.toMillis();
         heartbeat.scheduleWithFixedDelay(this::sendHeartbeat, period, period, TimeUnit.MILLISECONDS);
+    }
+
+    /** Test-friendly constructor without a revocation store. */
+    public SseEncounterQueueBroker(QueueEventBuffer buffer, Clock clock) {
+        this(buffer, null, clock);
     }
 
     @PreDestroy
@@ -85,7 +95,7 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
 
         SseEmitter emitter = createEmitter(lifetime.toMillis());
-        Subscriber subscriber = new Subscriber(emitter, sessionId, readableDepartmentCodes);
+        Subscriber subscriber = new Subscriber(emitter, sessionId, expiresAt, readableDepartmentCodes);
         emitter.onCompletion(() -> subscribers.remove(subscriber));
         emitter.onTimeout(() -> {
             subscribers.remove(subscriber);
@@ -186,8 +196,35 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
     }
 
     void sendHeartbeat() {
+        closeInvalid(clock.instant());
         for (Subscriber subscriber : subscribers) {
             sendOrDropSubscriber(subscriber, SseEmitter.event().comment("keep-alive"));
+        }
+    }
+
+    /** Ends subscribers whose token expired or whose session was revoked. */
+    public void closeInvalid(Instant now) {
+        for (Subscriber subscriber : subscribers) {
+            if (!subscriber.expiresAt().isAfter(now) || isRevoked(subscriber)) {
+                subscribers.remove(subscriber);
+                try {
+                    subscriber.emitter().complete();
+                } catch (RuntimeException ignored) {
+                    // already finished
+                }
+            }
+        }
+    }
+
+    private boolean isRevoked(Subscriber subscriber) {
+        if (revocationStore == null || subscriber.sessionId() == null) {
+            return false;
+        }
+        try {
+            return revocationStore.isSessionRevoked(subscriber.sessionId());
+        } catch (RuntimeException e) {
+            log.warn("Could not check the session of a queue stream: {}", e.toString());
+            return false;
         }
     }
 
@@ -206,6 +243,6 @@ public class SseEncounterQueueBroker implements EncounterQueueStream, EncounterQ
         }
     }
 
-    private record Subscriber(SseEmitter emitter, String sessionId, Set<String> departmentCodes) {
+    private record Subscriber(SseEmitter emitter, String sessionId, Instant expiresAt, Set<String> departmentCodes) {
     }
 }

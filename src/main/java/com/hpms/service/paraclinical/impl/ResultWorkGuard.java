@@ -71,6 +71,30 @@ public class ResultWorkGuard {
         return new Authorized(staffId, detail);
     }
 
+    /**
+     * Authorizes the assigned technician regardless of whether the detail has already left {@code PROCESSING}
+     * (used for aborting in-flight unattached multipart uploads after result completion).
+     */
+    public Authorized authorizeAssignedTechnician(String detailId, String actorUserId,
+                                                  String auditAction, String auditEntity) {
+        String staffId = accessPolicy.technicianStaffId(actorUserId).orElse(null);
+        if (staffId == null) {
+            if (accessPolicy.isDoctor(actorUserId)) {
+                throw refuse(actorUserId, auditAction, auditEntity, detailId, REFUSAL_DOCTOR,
+                        ParaclinicalErrorCode.DOCTOR_CANNOT_EDIT_RESULT);
+            }
+            throw refuse(actorUserId, auditAction, auditEntity, detailId, REFUSAL_NOT_TECHNICIAN,
+                    ParaclinicalErrorCode.RESULT_TECHNICIAN_ONLY);
+        }
+        ParaclinicalOrderDetail detail = detailRepository.findById(detailId)
+                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
+        if (detail.getTechnician() == null || !staffId.equals(detail.getTechnician().getStaffId())) {
+            throw refuse(actorUserId, auditAction, auditEntity, detailId, REFUSAL_NOT_ASSIGNED,
+                    ParaclinicalErrorCode.NOT_ASSIGNED_TECHNICIAN);
+        }
+        return new Authorized(staffId, detail);
+    }
+
     private AppException refuse(String actorUserId, String action, String entity, String detailId, String reason,
                                 BaseErrorCode error) {
         audit.recordRefusal(actorUserId, action, entity, detailId, AuditJson.object().put("reason", reason).build());
