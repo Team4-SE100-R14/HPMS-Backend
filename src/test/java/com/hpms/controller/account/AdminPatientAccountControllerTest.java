@@ -11,10 +11,15 @@ import com.hpms.support.TestTokens;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -31,6 +36,29 @@ class AdminPatientAccountControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PatientAccountAdminService service;
+
+    @Test
+    @DisplayName("List should return paginated patient accounts and reject invalid status filter")
+    void listPatients() throws Exception {
+        PatientAccountAdminResponse row = new PatientAccountAdminResponse("BN-26-0001", "Nguyễn Văn A",
+                "ACTIVE", true, 8, false, null, null, "090xxxx567", "079xxxxxx123");
+        when(service.list(new PatientAccountAdminService.Query("ACTIVE", "BN-26"), PageRequest.of(0, 20)))
+                .thenReturn(new PageImpl<>(List.of(row), PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/api/v1/admin/patient-accounts")
+                        .param("status", "ACTIVE")
+                        .param("q", "BN-26")
+                        .with(TestTokens.access(Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].patientCode").value("BN-26-0001"))
+                .andExpect(jsonPath("$.data[0].phoneNumberMasked").value("090xxxx567"))
+                .andExpect(jsonPath("$.pagination.totalElements").value(1));
+
+        mockMvc.perform(get("/api/v1/admin/patient-accounts")
+                        .param("status", "INVALID")
+                        .with(TestTokens.access(Role.ADMIN)))
+                .andExpect(status().isBadRequest());
+    }
 
     @Test
     @DisplayName("Get should return the login state of a patient, and a patient without a login should be a 409")
