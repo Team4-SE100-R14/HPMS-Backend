@@ -635,14 +635,14 @@ class PrescriptionServiceImplWriteTest {
         when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
 
         MedicationSafetyCheck warningCheck = MedicationSafetyCheck.builder()
-                .checkId("KTAT-26-0001")
+                .checkId("KQAT-26-0001")
                 .prescription(draft)
                 .systemDecision(SafetyDecision.WARNING.name())
                 .clinicalJustification(null)
                 .evaluationDateTime(NOW)
                 .build();
         when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(warningCheck));
-        when(codeGenerator.next("KTAT")).thenReturn("KTAT-26-0002");
+        when(codeGenerator.next("KQAT")).thenReturn("KQAT-26-0002");
 
         PrescriptionResponse locked = service.lock(caller, "DT-26-0087",
                 new LockPrescriptionRequest("Bệnh nhân dung nạp tốt và được theo dõi sát")).body();
@@ -651,7 +651,7 @@ class PrescriptionServiceImplWriteTest {
         verify(safetyCheckRepository).saveAndFlush(any(MedicationSafetyCheck.class));
         ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
         verify(audit).record(eq("usr_doctor"), eq("LOCK"), eq("prescription"), eq("DT-26-0087"), diff.capture());
-        assertThat(diff.getValue()).contains("KTAT-26-0002").doesNotContain("KTAT-26-0001");
+        assertThat(diff.getValue()).contains("KQAT-26-0002").doesNotContain("KQAT-26-0001");
     }
 
     @Test
@@ -662,15 +662,15 @@ class PrescriptionServiceImplWriteTest {
                 .medication(amlodipine).quantity(30).durationDays(30).build();
         when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
         when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(
-                MedicationSafetyCheck.builder().checkId("KTAT-26-0001").prescription(draft)
+                MedicationSafetyCheck.builder().checkId("KQAT-26-0001").prescription(draft)
                         .systemDecision(SafetyDecision.WARNING.name()).evaluationDateTime(NOW).build()));
-        when(codeGenerator.next("KTAT")).thenReturn("KTAT-26-0002");
+        when(codeGenerator.next("KQAT")).thenReturn("KQAT-26-0002");
 
         service.lock(caller, "DT-26-0087", new LockPrescriptionRequest("Đã cân nhắc lợi ích điều trị"));
 
         // CodeGenerator clears the persistence context: everything used afterwards must be loaded again.
         InOrder order = inOrder(codeGenerator, prescriptionRepository, detailRepository, safetyCheckRepository);
-        order.verify(codeGenerator).next("KTAT");
+        order.verify(codeGenerator).next("KQAT");
         order.verify(prescriptionRepository).findByIdForUpdate("DT-26-0087");
         order.verify(detailRepository).findByPrescriptionIds(List.of("DT-26-0087"));
         order.verify(safetyCheckRepository).saveAndFlush(any(MedicationSafetyCheck.class));
@@ -684,14 +684,14 @@ class PrescriptionServiceImplWriteTest {
                 .medication(amlodipine).quantity(30).durationDays(30).build();
         when(detailRepository.findByPrescriptionIds(List.of("DT-26-0087"))).thenReturn(List.of(line));
         when(safetyCheckRepository.findLatestByPrescriptionId("DT-26-0087")).thenReturn(Optional.of(
-                MedicationSafetyCheck.builder().checkId("KTAT-26-0001").prescription(draft)
+                MedicationSafetyCheck.builder().checkId("KQAT-26-0001").prescription(draft)
                         .systemDecision(SafetyDecision.WARNING.name())
                         .clinicalJustification("Đã cân nhắc lợi ích điều trị").evaluationDateTime(NOW).build()));
 
         // Same justification as the one already recorded, with whitespace the request trims away.
         service.lock(caller, "DT-26-0087", new LockPrescriptionRequest("  Đã cân nhắc lợi ích điều trị  "));
 
-        verify(codeGenerator, never()).next("KTAT");
+        verify(codeGenerator, never()).next("KQAT");
         verify(safetyCheckRepository, never()).saveAndFlush(any(MedicationSafetyCheck.class));
         verify(detailRepository, times(1)).findByPrescriptionIds(List.of("DT-26-0087"));
     }
