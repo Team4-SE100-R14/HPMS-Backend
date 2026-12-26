@@ -11,9 +11,15 @@ import java.util.List;
  * @param role        role of the account
  * @param departments departments a staff member works in; empty for a patient
  * @param mfaEnabled  whether the account has an authenticator set up
+ * @param avatarUrl   short-lived signed URL for the user's avatar image, or {@code null} when unset
  */
 public record CurrentAccountResponse(String username, String fullName, String role, List<DepartmentInfo> departments,
-                                     boolean mfaEnabled) {
+                                     boolean mfaEnabled, String avatarUrl) {
+
+    public CurrentAccountResponse(String username, String fullName, String role, List<DepartmentInfo> departments,
+                                  boolean mfaEnabled) {
+        this(username, fullName, role, departments, mfaEnabled, null);
+    }
 
     /** One department: its code, as in the token's {@code khoaPhongIds}, and its name. */
     public record DepartmentInfo(String code, String name) {

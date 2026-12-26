@@ -90,6 +90,9 @@ public interface MedicalStaffRepository
     @Query("select s.staffId from MedicalStaff s where s.account.userId = :userId")
     Optional<String> findStaffIdByAccountId(@Param("userId") String userId);
 
+    /** Full staff profile linked to the login account; empty for accounts without a staff profile. */
+    Optional<MedicalStaff> findByAccount_UserId(String userId);
+
     /**
      * Loads the staff member and locks the row until the transaction ends, so that the calls of one doctor run one
      * after the other.

@@ -81,6 +81,32 @@ public class ParaclinicalWorkflowServiceImpl implements ParaclinicalWorkflowServ
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Page<WorklistItemResponse> myWorklist(ParaclinicalServiceType type, ParaclinicalStatus status,
+                                                 String actorUserId, Pageable pageable) {
+        String staffId = accessPolicy.technicianStaffId(actorUserId)
+                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.TECHNICIAN_ONLY));
+        List<String> statuses = status == null
+                ? List.of(ParaclinicalStatus.PROCESSING.name(), ParaclinicalStatus.COMPLETED.name())
+                : List.of(status.name());
+        return detailRepository.findTechnicianHistory(staffId, type == null ? null : type.name(), statuses, pageable)
+                .map(ParaclinicalMapper::toWorklistItem);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ParaclinicalDetailUpdateResponse getDetail(String detailId, String actorUserId) {
+        if (accessPolicy.technicianStaffId(actorUserId).isEmpty()) {
+            throw new AppException(ParaclinicalErrorCode.TECHNICIAN_ONLY);
+        }
+        ParaclinicalOrderDetail detail = detailRepository.findDetailWithOrderById(detailId)
+                .orElseThrow(() -> new AppException(ParaclinicalErrorCode.DETAIL_NOT_FOUND));
+        ParaclinicalOrder order = detail.getOrder();
+        return new ParaclinicalDetailUpdateResponse(order.getOrderId(), order.getOverallStatus(),
+                ParaclinicalMapper.toDetail(detail, attachmentRepository.findByDetailIds(List.of(detailId))));
+    }
+
+    @Override
     @Transactional
     public Idempotent<ParaclinicalDetailUpdateResponse> accept(String detailId, String actorUserId) {
         String staffId = accessPolicy.technicianStaffId(actorUserId).orElse(null);

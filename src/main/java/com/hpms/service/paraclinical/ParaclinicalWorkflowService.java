@@ -24,6 +24,18 @@ public interface ParaclinicalWorkflowService {
     Page<WorklistItemResponse> worklist(ParaclinicalServiceType type, ParaclinicalStatus status, Pageable pageable);
 
     /**
+     * Service lines handled by the signed-in technician (most recently completed/started first).
+     * When {@code status} is null, returns both {@code PROCESSING} and {@code COMPLETED} lines handled by the caller.
+     */
+    Page<WorklistItemResponse> myWorklist(ParaclinicalServiceType type, ParaclinicalStatus status,
+                                          String actorUserId, Pageable pageable);
+
+    /**
+     * Read-only view of one paraclinical service line (including completed results and attachments) for a technician.
+     */
+    ParaclinicalDetailUpdateResponse getDetail(String detailId, String actorUserId);
+
+    /**
      * A technician takes a waiting service line (TiepNhan): it becomes in progress with the technician and the start
      * time recorded, and the status of its order is recalculated. Anyone who is not a technician is refused.
      *
