@@ -79,7 +79,10 @@ public class DepartmentServiceImpl implements DepartmentService {
 
         if (departmentRepository.existsById(code)) {
             audit.recordRefusal(actorId, AuditConstants.ACTION_ADD, AuditConstants.ENTITY_DEPARTMENT, code,
-                    AuditJson.object().put("reason", DepartmentErrorCode.DEPARTMENT_CODE_EXISTS.code()).build());
+                    AuditJson.object()
+                            .put("reason", DepartmentErrorCode.DEPARTMENT_CODE_EXISTS.code())
+                            .put("reasonMessage", DepartmentErrorCode.DEPARTMENT_CODE_EXISTS.message())
+                            .build());
             throw new AppException(DepartmentErrorCode.DEPARTMENT_CODE_EXISTS);
         }
 
@@ -151,6 +154,7 @@ public class DepartmentServiceImpl implements DepartmentService {
                 audit.recordRefusal(actorId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_DEPARTMENT, code,
                         AuditJson.object()
                                 .put("reason", DepartmentErrorCode.DEPARTMENT_DISABLE_BEDS_HAS_EXISTING_BEDS.code())
+                                .put("reasonMessage", DepartmentErrorCode.DEPARTMENT_DISABLE_BEDS_HAS_EXISTING_BEDS.message())
                                 .put("bedCount", String.valueOf(bedCount))
                                 .put("openInpatientCount", String.valueOf(openInpatients))
                                 .build());
@@ -167,6 +171,7 @@ public class DepartmentServiceImpl implements DepartmentService {
                 audit.recordRefusal(actorId, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_DEPARTMENT, code,
                         AuditJson.object()
                                 .put("reason", DepartmentErrorCode.DEPARTMENT_DEACTIVATE_HAS_ACTIVE_OPERATIONS.code())
+                                .put("reasonMessage", DepartmentErrorCode.DEPARTMENT_DEACTIVATE_HAS_ACTIVE_OPERATIONS.message())
                                 .put("occupiedBeds", String.valueOf(occupiedBeds))
                                 .put("openInpatients", String.valueOf(openInpatients))
                                 .put("openEncounters", String.valueOf(openEncounters))
@@ -235,15 +240,16 @@ public class DepartmentServiceImpl implements DepartmentService {
         }
 
         if (!blockers.isEmpty()) {
+            String refusalMessage = "Không thể xóa khoa/phòng vì vẫn còn dữ liệu liên quan: "
+                    + String.join(", ", blockers)
+                    + ". Vui lòng chuyển sang trạng thái ngừng hoạt động.";
             audit.recordRefusal(actorId, AuditConstants.ACTION_DELETE, AuditConstants.ENTITY_DEPARTMENT, code,
                     AuditJson.object()
                             .put("reason", DepartmentErrorCode.DEPARTMENT_DELETE_HAS_DEPENDENCIES.code())
+                            .put("reasonMessage", refusalMessage)
                             .put("dependencies", String.join(", ", blockers))
                             .build());
-            throw new AppException(DepartmentErrorCode.DEPARTMENT_DELETE_HAS_DEPENDENCIES,
-                    "Không thể xóa khoa/phòng vì vẫn còn dữ liệu liên quan: "
-                            + String.join(", ", blockers)
-                            + ". Vui lòng chuyển sang trạng thái ngừng hoạt động.");
+            throw new AppException(DepartmentErrorCode.DEPARTMENT_DELETE_HAS_DEPENDENCIES, refusalMessage);
         }
 
         writeTransaction.executeWithoutResult(status -> {

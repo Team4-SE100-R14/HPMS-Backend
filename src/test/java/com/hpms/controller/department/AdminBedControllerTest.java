@@ -2,6 +2,7 @@ package com.hpms.controller.department;
 
 import com.hpms.dto.request.department.CreateBedRequest;
 import com.hpms.dto.response.department.AdminBedResponse;
+import com.hpms.dto.response.department.BulkBedImportResponse;
 import com.hpms.enums.Role;
 import com.hpms.exception.AppException;
 import com.hpms.exception.DepartmentErrorCode;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -23,7 +25,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -82,5 +86,38 @@ class AdminBedControllerTest {
         mockMvc.perform(get(BASE).with(TestTokens.access(Role.NURSE)))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(adminBedService);
+    }
+
+    @Test
+    @DisplayName("Admin can download XLSX bed import template")
+    void downloadTemplate() throws Exception {
+        when(adminBedService.generateImportTemplate()).thenReturn(new byte[]{1, 2, 3});
+
+        mockMvc.perform(get(BASE + "/import-template").with(TestTokens.access(Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"mau-nhap-giuong-benh.xlsx\""));
+    }
+
+    @Test
+    @DisplayName("Admin can bulk import beds from Excel file")
+    void importBeds() throws Exception {
+        BulkBedImportResponse summary = new BulkBedImportResponse(
+                "DEP_CARDIO", "Khoa Tim mạch", 1, 1, 0, List.of(BED), List.of());
+        when(adminBedService.importBeds(eq("DEP_CARDIO"), any(), eq(TestTokens.USER_ID)))
+                .thenReturn(summary);
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "beds.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                new byte[]{1, 2, 3});
+
+        mockMvc.perform(multipart(BASE + "/import")
+                        .file(file)
+                        .param("departmentCode", "DEP_CARDIO")
+                        .with(TestTokens.access(Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.createdCount").value(1))
+                .andExpect(jsonPath("$.data.failedCount").value(0));
     }
 }
