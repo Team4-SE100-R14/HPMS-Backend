@@ -76,6 +76,8 @@ class EncounterExaminationServiceImplTest {
                 .citizenId(protector.encrypt("079085000123"))
                 .phoneNumber(protector.encrypt("0901234567"))
                 .healthInsuranceNumber(protector.encrypt("DN4791234567890"))
+                .emergencyContactName("Nguyễn Thị Bình")
+                .emergencyContactPhone(protector.encrypt("0912345999"))
                 .build();
         MedicalStaff doctor = MedicalStaff.builder().staffId("NV-26-0002").fullName("Phan Huỳnh Hùng").build();
         encounter = ClinicalEncounter.builder().encounterId(ENCOUNTER).patient(patient).doctor(doctor)
@@ -135,6 +137,8 @@ class EncounterExaminationServiceImplTest {
         assertThat(response.patient().citizenIdMasked()).isEqualTo("079xxxxxx123");
         assertThat(response.patient().phoneNumberMasked()).isEqualTo("090xxxx567");
         assertThat(response.patient().healthInsuranceNumber()).isEqualTo("DN4791234567890");
+        assertThat(response.patient().emergencyContactName()).isEqualTo("Nguyễn Thị Bình");
+        assertThat(response.patient().emergencyContactPhoneMasked()).isEqualTo("091xxxx999");
         assertThat(response.queueNumber()).isEqualTo(3);
         assertThat(response.departmentCode()).isEqualTo("DEP_OUTPATIENT");
         assertThat(response.startedAt()).isEqualTo(STARTED);
@@ -175,7 +179,7 @@ class EncounterExaminationServiceImplTest {
         assertThat(signed.status()).isEqualTo("COMPLETED");
         encounter.setClosureNote("AUTO_LOCKED_24H_INACTIVITY");
         assertThat(ExaminationResponse.from(encounter, false, LocalDate.of(2026, 12, 16), null,
-                "079xxxxxx123", "090xxxx567", "DN4791234567890").status())
+                "079xxxxxx123", "090xxxx567", "DN4791234567890", "Nguyễn Thị Bình", "091xxxx999").status())
                 .isEqualTo("AUTO_LOCKED");
         assertThat(signed.editable()).isFalse();
     }

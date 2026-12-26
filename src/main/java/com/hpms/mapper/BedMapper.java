@@ -65,6 +65,14 @@ public final class BedMapper {
 
     /** A bed with everything the card leaves out. {@code now} is the instant the days in hospital are counted to. */
     public static BedDetailResponse toDetail(BedRow bed, List<BedReadingRow> readings, Instant now) {
+        return toDetail(bed, readings, now, null, null, null, null, null);
+    }
+
+    /** A bed with everything the card leaves out, including display-masked patient PII (REQ-ADM-05) and BHYT. */
+    public static BedDetailResponse toDetail(BedRow bed, List<BedReadingRow> readings, Instant now,
+                                             String citizenIdMasked, String phoneNumberMasked,
+                                             String healthInsuranceNumber, String emergencyContactName,
+                                             String emergencyContactPhoneMasked) {
         BedCardResponse card = toCard(bed, readings);
         boolean hasPatient = bed.inpatientId() != null;
         return new BedDetailResponse(
@@ -84,7 +92,12 @@ public final class BedMapper {
                 hasPatient ? Math.max(0L, Duration.between(bed.admittedAt(), now).toDays()) : null,
                 bed.occupiedSince(),
                 card.measuredAt(),
-                card.readings());
+                card.readings(),
+                hasPatient ? citizenIdMasked : null,
+                hasPatient ? phoneNumberMasked : null,
+                hasPatient ? healthInsuranceNumber : null,
+                hasPatient ? emergencyContactName : null,
+                hasPatient ? emergencyContactPhoneMasked : null);
     }
 
     /**

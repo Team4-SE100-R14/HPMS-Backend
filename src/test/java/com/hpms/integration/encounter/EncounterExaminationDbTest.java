@@ -114,10 +114,9 @@ class EncounterExaminationDbTest {
                 + "'Hà Nội', 'DOCTOR', 'DEP_T')");
         jdbc.update("INSERT INTO patient (patient_id, full_name, date_of_birth, gender, citizen_id, phone_number, "
                 + "phone_number_hash, health_insurance_number, emergency_contact_name, emergency_contact_phone) "
-                + "VALUES ('BN-1', 'Nguyễn Văn An', DATE '1985-08-15', 'MALE', ?, ?, 'hash-1', ?, 'Người thân', "
-                + "'0900000009')",
+                + "VALUES ('BN-1', 'Nguyễn Văn An', DATE '1985-08-15', 'MALE', ?, ?, 'hash-1', ?, 'Người thân', ?)",
                 protector.encrypt("079085000123"), protector.encrypt("0901234567"),
-                protector.encrypt("DN4791234567890"));
+                protector.encrypt("DN4791234567890"), protector.encrypt("0900000009"));
         jdbc.update("INSERT INTO health_record (record_id, patient_id) VALUES ('rec-1', 'BN-1')");
         jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi, disease_name_en, is_active) VALUES "
                 + "('J06', 'Nhiễm trùng đường hô hấp trên cấp', 'Acute upper respiratory infections', TRUE), "
@@ -174,6 +173,8 @@ class EncounterExaminationDbTest {
         assertThat(draft.patient().citizenIdMasked()).isEqualTo("079xxxxxx123");
         assertThat(draft.patient().phoneNumberMasked()).isEqualTo("090xxxx567");
         assertThat(draft.patient().healthInsuranceNumber()).isEqualTo("DN4791234567890");
+        assertThat(draft.patient().emergencyContactName()).isEqualTo("Người thân");
+        assertThat(draft.patient().emergencyContactPhoneMasked()).isEqualTo("090xxxx009");
         assertThat(draft.queueNumber()).isEqualTo(3);
         assertThat(draft.editable()).isTrue();
     }

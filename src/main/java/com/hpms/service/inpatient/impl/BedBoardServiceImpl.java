@@ -6,18 +6,26 @@ import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.dto.response.inpatient.BedFilterResponse;
 import com.hpms.entity.auth.Department;
+import com.hpms.entity.patient.Patient;
 import com.hpms.enums.BedStatus;
+import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
 import com.hpms.exception.InpatientErrorCode;
+import com.hpms.exception.PatientErrorCode;
+import com.hpms.exception.PiiDecryptionException;
 import com.hpms.mapper.BedMapper;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.inpatient.BedReadingRow;
 import com.hpms.repository.inpatient.BedRepository;
 import com.hpms.repository.inpatient.BedRow;
+import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.inpatient.BedBoardService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,15 +40,22 @@ import java.util.Set;
 @Service
 public class BedBoardServiceImpl implements BedBoardService {
 
+    private static final Logger log = LoggerFactory.getLogger(BedBoardServiceImpl.class);
+
     private final BedRepository bedRepository;
     private final DepartmentRepository departmentRepository;
+    private final PatientRepository patientRepository;
+    private final PiiProtector protector;
     private final AccountAuditRecorder audit;
     private final Clock clock;
 
     public BedBoardServiceImpl(BedRepository bedRepository, DepartmentRepository departmentRepository,
+                               PatientRepository patientRepository, PiiProtector protector,
                                AccountAuditRecorder audit, Clock clock) {
         this.bedRepository = bedRepository;
         this.departmentRepository = departmentRepository;
+        this.patientRepository = patientRepository;
+        this.protector = protector;
         this.audit = audit;
         this.clock = clock;
     }
@@ -105,9 +120,35 @@ public class BedBoardServiceImpl implements BedBoardService {
 
         List<BedReadingRow> readings = bed.inpatientId() == null
                 ? List.of() : bedRepository.findLatestReadings(List.of(bed.inpatientId()));
+        Patient patient = bed.patientId() == null
+                ? null : patientRepository.findById(bed.patientId()).orElse(null);
+        String citizenIdMasked = patient == null ? null
+                : protector.maskedView(PiiField.CITIZEN_ID, patient.getCitizenId());
+        String phoneNumberMasked = patient == null ? null
+                : protector.maskedView(PiiField.PHONE_NUMBER, patient.getPhoneNumber());
+        String healthInsuranceNumber = patient == null ? null : revealInsuranceNumber(patient);
+        String emergencyContactName = patient == null ? null : patient.getEmergencyContactName();
+        String emergencyContactPhoneMasked = patient == null ? null
+                : protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone());
+
         audit.record(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_BED_BOARD, bedId,
                 AuditJson.object().put("departmentCode", bed.departmentCode()).build());
-        return BedMapper.toDetail(bed, readings, clock.instant());
+        return BedMapper.toDetail(bed, readings, clock.instant(),
+                citizenIdMasked, phoneNumberMasked, healthInsuranceNumber,
+                emergencyContactName, emergencyContactPhoneMasked);
+    }
+
+    private String revealInsuranceNumber(Patient patient) {
+        String stored = patient.getHealthInsuranceNumber();
+        if (stored == null || stored.isBlank()) {
+            return null;
+        }
+        try {
+            return protector.reveal(stored);
+        } catch (PiiDecryptionException unreadable) {
+            log.error("Stored healthInsuranceNumber of patient ID: {} could not be decrypted", patient.getPatientId());
+            throw new AppException(PatientErrorCode.PII_DECRYPTION_FAILED, unreadable);
+        }
     }
 
     /** The latest vital signs of the patients in the beds; no query at all when every bed is empty. */

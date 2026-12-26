@@ -285,8 +285,12 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
         String phoneNumberMasked = patient == null ? null
                 : protector.maskedView(PiiField.PHONE_NUMBER, patient.getPhoneNumber());
         String healthInsuranceNumber = patient == null ? null : revealInsuranceNumber(patient);
+        String emergencyContactName = patient == null ? null : patient.getEmergencyContactName();
+        String emergencyContactPhoneMasked = patient == null ? null
+                : protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone());
         return ExaminationResponse.from(encounter, editable, hospitalToday, savedAt,
-                citizenIdMasked, phoneNumberMasked, healthInsuranceNumber);
+                citizenIdMasked, phoneNumberMasked, healthInsuranceNumber,
+                emergencyContactName, emergencyContactPhoneMasked);
     }
 
     private String revealInsuranceNumber(Patient patient) {

@@ -42,7 +42,7 @@ class EncounterExaminationControllerTest {
 
     private static final ExaminationResponse DRAFT = new ExaminationResponse(ENCOUNTER, "IN_PROGRESS", true,
             new ExaminationResponse.Patient("BN-26-0001", "Nguyễn Văn An", 41, "MALE",
-                    "079xxxxxx123", "090xxxx567", "DN4791234567890"),
+                    "079xxxxxx123", "090xxxx567", "DN4791234567890", "Nguyễn Thị Bình", "091xxxx999"),
             3, "DEP_OUTPATIENT", Instant.parse("2026-11-27T02:15:42Z"), "Sốt cao liên tục 3 ngày",
             "Sốt cao, ho nhiều có đờm",
             new ExaminationResponse.Diagnosis("J06", "Nhiễm trùng đường hô hấp trên cấp"), null, null);
@@ -75,6 +75,8 @@ class EncounterExaminationControllerTest {
                 .andExpect(jsonPath("$.data.patient.citizenIdMasked").value("079xxxxxx123"))
                 .andExpect(jsonPath("$.data.patient.phoneNumberMasked").value("090xxxx567"))
                 .andExpect(jsonPath("$.data.patient.healthInsuranceNumber").value("DN4791234567890"))
+                .andExpect(jsonPath("$.data.patient.emergencyContactName").value("Nguyễn Thị Bình"))
+                .andExpect(jsonPath("$.data.patient.emergencyContactPhoneMasked").value("091xxxx999"))
                 .andExpect(jsonPath("$.data.queueNumber").value(3))
                 .andExpect(jsonPath("$.data.departmentCode").value("DEP_OUTPATIENT"))
                 .andExpect(jsonPath("$.data.startedAt").value("2026-11-27T02:15:42Z"))
