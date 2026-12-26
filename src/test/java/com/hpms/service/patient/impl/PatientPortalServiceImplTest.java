@@ -1,5 +1,9 @@
 package com.hpms.service.patient.impl;
 
+import com.hpms.config.StorageProperties;
+import com.hpms.dto.request.patient.AvatarUploadInitRequest;
+import com.hpms.dto.request.patient.UpdateOwnProfileRequest;
+import com.hpms.dto.response.patient.AvatarUploadInitResponse;
 import com.hpms.dto.response.patient.OwnUnmaskResponse;
 import com.hpms.dto.response.patient.PatientProfileResponse;
 import com.hpms.entity.patient.HealthRecord;
@@ -17,6 +21,9 @@ import com.hpms.service.security.audit.AccountAuditRecorder;
 import com.hpms.service.security.pii.PiiBlindIndex;
 import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
+import com.hpms.service.storage.ObjectKeyPolicy;
+import com.hpms.service.storage.ObjectStorage;
+import com.hpms.service.storage.StoredObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +34,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -55,6 +63,7 @@ class PatientPortalServiceImplTest {
     @Mock private DrugAllergyHistoryRepository allergyRepository;
     @Mock private MedicalHistoryRepository historyRepository;
     @Mock private AccountAuditRecorder audit;
+    @Mock private ObjectStorage objectStorage;
 
     private PiiProtector protector;
     private PatientPortalServiceImpl service;
@@ -83,8 +92,11 @@ class PatientPortalServiceImplTest {
         when(historyRepository.findRowsByRecordId("HSSK-26-0001")).thenReturn(List.of(
                 new MedicalHistoryRow("TS-1", "I10", "Bệnh tăng huyết áp vô căn (nguyên phát)", LocalDate.of(2025, 9, 28),
                         null, "ONGOING", true)));
+        ObjectKeyPolicy keyPolicy = new ObjectKeyPolicy(
+                new StorageProperties("fake", "test-bucket", "ap-southeast-2", "dev", Duration.ofMinutes(10)));
         service = new PatientPortalServiceImpl(new PortalPatientResolver(patientRepository, audit),
-                healthRecordRepository, allergyRepository, historyRepository, protector, audit);
+                healthRecordRepository, allergyRepository, historyRepository, protector, audit,
+                patientRepository, objectStorage, keyPolicy);
     }
 
     private static void assertRefusedWith(Runnable call, String code) {
@@ -297,5 +309,49 @@ class PatientPortalServiceImplTest {
         assertRefusedWith(() -> service.unmask("usr_patient", null, List.of(PiiField.PHONE_NUMBER)), "PAT_008");
 
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Self-service update encrypts phone numbers, updates address & emergency contact, and audits without PII")
+    void updateProfileContactFields() {
+        PatientProfileResponse updated = service.updateProfile("usr_patient", null,
+                new UpdateOwnProfileRequest("0987 654 321", "  99 Lê Lợi, Q.1  ", "Trần Thị Mai", "0912345678"));
+
+        assertThat(updated.address()).isEqualTo("99 Lê Lợi, Q.1");
+        assertThat(updated.phoneNumberMasked()).isEqualTo("098xxxx321");
+        assertThat(updated.emergencyContact().name()).isEqualTo("Trần Thị Mai");
+        assertThat(updated.emergencyContact().phoneMasked()).isEqualTo("091xxxx678");
+        assertThat(protector.reveal(patient.getPhoneNumber())).isEqualTo("0987654321");
+        assertThat(patient.getPhoneNumberHash()).isEqualTo(protector.searchHash(PiiField.PHONE_NUMBER, "0987654321"));
+
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_patient"), eq("UPDATE"), eq("patient.portal"), eq("BN-26-0001"), diff.capture());
+        assertThat(diff.getValue()).contains("phoneNumber", "address", "emergencyContactName")
+                .doesNotContain("0987654321", "99 Lê Lợi", "Trần Thị Mai");
+    }
+
+    @Test
+    @DisplayName("Avatar upload validates type/size, confirms ownership via S3 stat, deletes previous key, and returns presigned URL")
+    void avatarUploadAndConfirm() {
+        patient.setAvatarKey("dev/patient-avatars/BN-26-0001/00000000-0000-0000-0000-000000000001.jpg");
+        when(objectStorage.presignSingleUpload(anyString(), eq("image/png"), eq(1024L)))
+                .thenReturn("https://s3.example/put");
+        AvatarUploadInitResponse init = service.initAvatarUpload("usr_patient", null,
+                new AvatarUploadInitRequest("image/png", 1024L));
+
+        assertThat(init.objectKey()).startsWith("dev/patient-avatars/BN-26-0001/").endsWith(".png");
+        assertThat(init.uploadUrl()).isEqualTo("https://s3.example/put");
+
+        when(objectStorage.stat(init.objectKey())).thenReturn(Optional.of(new StoredObject(1024L, "image/png")));
+        when(objectStorage.presignDownload(init.objectKey(), "avatar", "image/png"))
+                .thenReturn("https://s3.example/get-avatar");
+
+        PatientProfileResponse updated = service.confirmAvatarUpload("usr_patient", null, init.objectKey());
+
+        assertThat(updated.avatarUrl()).isEqualTo("https://s3.example/get-avatar");
+        assertThat(patient.getAvatarKey()).isEqualTo(init.objectKey());
+        verify(objectStorage).delete("dev/patient-avatars/BN-26-0001/00000000-0000-0000-0000-000000000001.jpg");
+        assertRefusedWith(() -> service.initAvatarUpload("usr_patient", null,
+                new AvatarUploadInitRequest("application/pdf", 1024L)), "SYS_006");
     }
 }

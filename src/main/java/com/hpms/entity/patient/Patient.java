@@ -75,6 +75,12 @@ public class Patient {
     @JoinColumn(name = "user_id")
     private UserAccount user;
 
+    @Column(name = "avatar_key", length = 300)
+    private String avatarKey;
+
+    @Column(name = "avatar_content_type", length = 50)
+    private String avatarContentType;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

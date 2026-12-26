@@ -43,11 +43,12 @@ All seeded accounts share the default development password: **`Password@123`**
 
 | Role | Username | Full Name | Associated Domain Entity | Assigned Department |
 |---|---|---|---|---|
-| **ADMIN** | `admin` | System Administrator | `medical_staff` (`stf_admin_001`) | Facility-wide (Unrestricted audit/admin clearance) |
-| **DOCTOR** | `doctor_john` | Dr. Johnathan Doe, MD | `medical_staff` (`stf_doctor_001`) | `DEP_OUTPATIENT` (Outpatient Clinic) |
-| **NURSE** | `nurse_mary` | Mary Smith, BSN RN | `medical_staff` (`stf_nurse_001`) | `DEP_EMERGENCY` (Emergency Department) |
-| **PARACLINICAL_TECHNICIAN** | `tech_alex` | Alexander Chen, MLS | `medical_staff` (`stf_tech_001`) | `DEP_LABORATORY` (Laboratory Department) |
-| **PATIENT** | `patient_david` | David Miller | `patient` (`pat_001`) + `health_record` (`rec_pat_001`) | N/A (Outpatient portal user) |
+| **ADMIN** | `admin` | System Administrator | `medical_staff` (`NV-26-0001`) | Facility-wide (Unrestricted audit/admin clearance) |
+| **DOCTOR** | `doctor_john` | Dr. Johnathan Doe, MD | `medical_staff` (`NV-26-0002`) | `DEP_OUTPATIENT` (Outpatient Clinic) |
+| **NURSE** | `nurse_mary` | Mary Smith, BSN RN | `medical_staff` (`NV-26-0003`) | `DEP_EMERGENCY` (Emergency Department) |
+| **PARACLINICAL_TECHNICIAN** | `tech_alex` | Alexander Chen, MLS | `medical_staff` (`NV-26-0004`) | `DEP_LABORATORY` (Laboratory Department) |
+| **RECEPTIONIST** | `receptionist_emma` | Emma Watson | `medical_staff` (`NV-26-0005`) | `DEP_OUTPATIENT` (Front Desk / Intake) |
+| **PATIENT** | `patient_david` | David Miller | `patient` (`BN-26-0001`) + `health_record` (`HSSK-26-0001`) | N/A (Outpatient portal user) |
 
 ---
 

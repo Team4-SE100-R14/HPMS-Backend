@@ -50,6 +50,12 @@ COOKIE_SECURE=$(aws ssm get-parameter --name "/hpms/prod/auth/cookie_secure" --q
 PII_ENCRYPTION_KEY=$(aws ssm get-parameter --name "/hpms/prod/pii/encryption_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
 PII_BLIND_INDEX_KEY=$(aws ssm get-parameter --name "/hpms/prod/pii/blind_index_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "")
 REDIS_HOST=$(aws ssm get-parameter --name "/hpms/prod/redis/host" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "10.0.2.133")
+RXCHECK_API_KEY=$(aws ssm get-parameter --name "/hpms/prod/api/rxcheck_key" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${RXCHECK_API_KEY:-}")
+ANALYTICS_EXTRACT_TOKEN=$(aws ssm get-parameter --name "/hpms/prod/ai-reporting/hpms-extract-token" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${ANALYTICS_EXTRACT_TOKEN:-}")
+AI_REPORT_WEBHOOK_URL=$(aws ssm get-parameter --name "/hpms/prod/ai-reporting/webhook-url" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${AI_REPORT_WEBHOOK_URL:-}")
+AI_REPORT_WEBHOOK_TOKEN=$(aws ssm get-parameter --name "/hpms/prod/ai-reporting/webhook-token" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${AI_REPORT_WEBHOOK_TOKEN:-}")
+AI_REPORT_CALLBACK_TOKEN=$(aws ssm get-parameter --name "/hpms/prod/ai-reporting/callback-token" --with-decryption --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${AI_REPORT_CALLBACK_TOKEN:-}")
+AI_REPORT_GOLD_BUCKET=$(aws ssm get-parameter --name "/hpms/prod/ai-reporting/gold-bucket" --query "Parameter.Value" --output text --region "$AWS_REGION" 2>/dev/null || echo "${AI_REPORT_GOLD_BUCKET:-}")
 
 # Paraclinical result files (Amazon S3). The container reaches S3 through the instance role, so no access key is passed.
 # The prefix is fixed to "prod": the same bucket is also used from developer machines under "dev", and the backend
@@ -101,9 +107,15 @@ docker run -d \
   -e AWS_REGION="$AWS_REGION" \
   -e HPMS_S3_BUCKET="$HPMS_S3_BUCKET" \
   -e HPMS_S3_PREFIX="$HPMS_S3_PREFIX" \
+  -e RXCHECK_API_KEY="$RXCHECK_API_KEY" \
+  -e ANALYTICS_EXTRACT_TOKEN="$ANALYTICS_EXTRACT_TOKEN" \
+  -e AI_REPORT_WEBHOOK_URL="$AI_REPORT_WEBHOOK_URL" \
+  -e AI_REPORT_WEBHOOK_TOKEN="$AI_REPORT_WEBHOOK_TOKEN" \
+  -e AI_REPORT_CALLBACK_TOKEN="$AI_REPORT_CALLBACK_TOKEN" \
+  -e AI_REPORT_GOLD_BUCKET="$AI_REPORT_GOLD_BUCKET" \
   "$TARGET_IMAGE"
 
-# 6. Clean up dangling images AFTER new container is running (preserves layer cache during pull)
-docker image prune -f || true
+# 6. Clean up unused old tagged images AFTER new container is running (prevents 8GB EC2 disk exhaustion)
+docker image prune -af || true
 
 echo "[ApplicationStart] Backend container swapped and launched ($TARGET_IMAGE)."

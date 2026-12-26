@@ -75,7 +75,13 @@ public class PiiBackfillService {
         PageOutcome outcome;
         for (int page = 0; ; page++) {
             int pageNumber = page;
-            outcome = transaction.execute(status -> backfillPatients(pageNumber));
+            try {
+                outcome = transaction.execute(status -> backfillPatients(pageNumber));
+            } catch (RuntimeException batchFailure) {
+                log.warn("Batch PII backfill failed on patient page {}; retrying row-by-row: {}",
+                        pageNumber, batchFailure.getClass().getSimpleName());
+                outcome = backfillPatientsRowByRow(pageNumber);
+            }
             patients += outcome.updated();
             if (!outcome.hasNext()) {
                 break;
@@ -83,7 +89,13 @@ public class PiiBackfillService {
         }
         for (int page = 0; ; page++) {
             int pageNumber = page;
-            outcome = transaction.execute(status -> backfillStaff(pageNumber));
+            try {
+                outcome = transaction.execute(status -> backfillStaff(pageNumber));
+            } catch (RuntimeException batchFailure) {
+                log.warn("Batch PII backfill failed on staff page {}; retrying row-by-row: {}",
+                        pageNumber, batchFailure.getClass().getSimpleName());
+                outcome = backfillStaffRowByRow(pageNumber);
+            }
             staff += outcome.updated();
             if (!outcome.hasNext()) {
                 break;
@@ -144,6 +156,93 @@ public class PiiBackfillService {
         }
         staffRepository.saveAll(changed);
         return new PageOutcome(changed.size(), page.hasNext());
+    }
+
+    private PageOutcome backfillPatientsRowByRow(int pageNumber) {
+        Page<String> ids = transaction.execute(status -> patientRepository
+                .findAll(PageRequest.of(pageNumber, PAGE_SIZE, Sort.by("patientId")))
+                .map(Patient::getPatientId));
+        if (ids == null) {
+            return new PageOutcome(0, false);
+        }
+        int updated = 0;
+        for (String patientId : ids.getContent()) {
+            try {
+                Boolean saved = transaction.execute(status -> patientRepository.findById(patientId)
+                        .map(this::applyPatientBackfill)
+                        .map(dirty -> {
+                            if (dirty != null) {
+                                patientRepository.saveAndFlush(dirty);
+                                return true;
+                            }
+                            return false;
+                        }).orElse(false));
+                if (Boolean.TRUE.equals(saved)) {
+                    updated++;
+                }
+            } catch (RuntimeException rowFailure) {
+                log.error("Skipping PII backfill for patient {} due to data constraint error: {}",
+                        patientId, rowFailure.getMessage());
+            }
+        }
+        return new PageOutcome(updated, ids.hasNext());
+    }
+
+    private Patient applyPatientBackfill(Patient p) {
+        boolean dirty = false;
+        Resolved citizenId = resolve(PiiField.CITIZEN_ID, p.getCitizenId());
+        dirty |= update(p.getCitizenId(), citizenId.ciphertext(), p::setCitizenId);
+        dirty |= update(p.getCitizenIdHash(), citizenId.hash(), p::setCitizenIdHash);
+
+        Resolved phone = resolve(PiiField.PHONE_NUMBER, p.getPhoneNumber());
+        dirty |= update(p.getPhoneNumber(), phone.ciphertext(), p::setPhoneNumber);
+        dirty |= update(p.getPhoneNumberHash(), phone.hash(), p::setPhoneNumberHash);
+
+        Resolved insurance = resolve(PiiField.HEALTH_INSURANCE_NUMBER, p.getHealthInsuranceNumber());
+        dirty |= update(p.getHealthInsuranceNumber(), insurance.ciphertext(), p::setHealthInsuranceNumber);
+        dirty |= update(p.getHealthInsuranceNumberHash(), insurance.hash(), p::setHealthInsuranceNumberHash);
+
+        Resolved emergency = resolve(PiiField.EMERGENCY_CONTACT_PHONE, p.getEmergencyContactPhone());
+        dirty |= update(p.getEmergencyContactPhone(), emergency.ciphertext(), p::setEmergencyContactPhone);
+        dirty |= update(p.getFullNameSearch(), VietnameseText.toSearchForm(p.getFullName()), p::setFullNameSearch);
+        return dirty ? p : null;
+    }
+
+    private PageOutcome backfillStaffRowByRow(int pageNumber) {
+        Page<String> ids = transaction.execute(status -> staffRepository
+                .findAll(PageRequest.of(pageNumber, PAGE_SIZE, Sort.by("staffId")))
+                .map(MedicalStaff::getStaffId));
+        if (ids == null) {
+            return new PageOutcome(0, false);
+        }
+        int updated = 0;
+        for (String staffId : ids.getContent()) {
+            try {
+                Boolean saved = transaction.execute(status -> staffRepository.findById(staffId)
+                        .map(s -> {
+                            boolean dirty = false;
+                            Resolved citizenId = resolve(PiiField.CITIZEN_ID, s.getCitizenId());
+                            dirty |= update(s.getCitizenId(), citizenId.ciphertext(), s::setCitizenId);
+                            dirty |= update(s.getCitizenIdHash(), citizenId.hash(), s::setCitizenIdHash);
+
+                            Resolved phone = resolve(PiiField.PHONE_NUMBER, s.getPhoneNumber());
+                            dirty |= update(s.getPhoneNumber(), phone.ciphertext(), s::setPhoneNumber);
+                            dirty |= update(s.getPhoneNumberHash(), phone.hash(), s::setPhoneNumberHash);
+                            if (dirty) {
+                                staffRepository.saveAndFlush(s);
+                                return true;
+                            }
+                            return false;
+                        }).orElse(false));
+                if (Boolean.TRUE.equals(saved)) {
+                    updated++;
+                }
+            } catch (RuntimeException rowFailure) {
+                log.error("Skipping PII backfill for staff {} due to data constraint error: {}",
+                        staffId, rowFailure.getMessage());
+            }
+        }
+        return new PageOutcome(updated, ids.hasNext());
     }
 
     /**
