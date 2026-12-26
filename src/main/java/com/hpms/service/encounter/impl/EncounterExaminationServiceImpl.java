@@ -9,10 +9,14 @@ import com.hpms.dto.request.encounter.SaveExaminationRequest;
 import com.hpms.dto.response.encounter.ExaminationResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
 import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.entity.patient.Patient;
 import com.hpms.enums.EncounterStatus;
+import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.exception.EncounterErrorCode;
+import com.hpms.exception.PatientErrorCode;
+import com.hpms.exception.PiiDecryptionException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.Icd10DiagnosisRepository;
@@ -20,7 +24,10 @@ import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.encounter.EncounterExaminationService;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -48,12 +55,14 @@ import java.util.Objects;
 @Service
 public class EncounterExaminationServiceImpl implements EncounterExaminationService {
 
+    private static final Logger log = LoggerFactory.getLogger(EncounterExaminationServiceImpl.class);
     private static final String CARD_EXAMINATION = "examination";
 
     private final ClinicalEncounterRepository encounterRepository;
     private final Icd10DiagnosisRepository icd10Repository;
     private final EncounterAccessPolicy accessPolicy;
     private final AccountAuditRecorder audit;
+    private final PiiProtector protector;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
@@ -61,12 +70,14 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                                            Icd10DiagnosisRepository icd10Repository,
                                            EncounterAccessPolicy accessPolicy,
                                            AccountAuditRecorder audit,
+                                           PiiProtector protector,
                                            Clock clock,
                                            PlatformTransactionManager transactionManager) {
         this.encounterRepository = encounterRepository;
         this.icd10Repository = icd10Repository;
         this.accessPolicy = accessPolicy;
         this.audit = audit;
+        this.protector = protector;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -101,7 +112,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
 
         LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
         boolean editable = accessPolicy.mayWriteExamination(staffId, encounter);
-        ExaminationResponse response = ExaminationResponse.from(encounter, editable, hospitalToday, null);
+        ExaminationResponse response = toExaminationResponse(encounter, editable, hospitalToday, null);
 
         // Audit log access to the clinical examination card
         audit.record(caller.userId(), AuditConstants.ACTION_VIEW, AuditConstants.ENTITY_ENCOUNTER, encounterId,
@@ -181,7 +192,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
 
         LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
         boolean editable = accessPolicy.mayWriteExamination(staffId, encounter);
-        return ExaminationResponse.from(encounter, editable, hospitalToday, clock.instant());
+        return toExaminationResponse(encounter, editable, hospitalToday, clock.instant());
     }
 
     /**
@@ -265,6 +276,35 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    private ExaminationResponse toExaminationResponse(ClinicalEncounter encounter, boolean editable,
+                                                      LocalDate hospitalToday, Instant savedAt) {
+        Patient patient = encounter.getPatient();
+        String citizenIdMasked = patient == null ? null
+                : protector.maskedView(PiiField.CITIZEN_ID, patient.getCitizenId());
+        String phoneNumberMasked = patient == null ? null
+                : protector.maskedView(PiiField.PHONE_NUMBER, patient.getPhoneNumber());
+        String healthInsuranceNumber = patient == null ? null : revealInsuranceNumber(patient);
+        String emergencyContactName = patient == null ? null : patient.getEmergencyContactName();
+        String emergencyContactPhoneMasked = patient == null ? null
+                : protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone());
+        return ExaminationResponse.from(encounter, editable, hospitalToday, savedAt,
+                citizenIdMasked, phoneNumberMasked, healthInsuranceNumber,
+                emergencyContactName, emergencyContactPhoneMasked);
+    }
+
+    private String revealInsuranceNumber(Patient patient) {
+        String stored = patient.getHealthInsuranceNumber();
+        if (stored == null || stored.isBlank()) {
+            return null;
+        }
+        try {
+            return protector.reveal(stored);
+        } catch (PiiDecryptionException unreadable) {
+            log.error("Stored healthInsuranceNumber of patient ID: {} could not be decrypted", patient.getPatientId());
+            throw new AppException(PatientErrorCode.PII_DECRYPTION_FAILED, unreadable);
+        }
+    }
 
     private String staffIdOf(Caller caller) {
         return accessPolicy.staffIdOf(caller.userId())

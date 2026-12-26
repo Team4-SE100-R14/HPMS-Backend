@@ -47,7 +47,8 @@ class BedBoardControllerTest {
     private static final BedDetailResponse DETAIL = new BedDetailResponse("Bed-302A", "302A", BedStatus.OCCUPIED,
             BedCardStatus.CRITICAL, "302", "DEP_INPATIENT", "Khoa Nội tổng hợp", "BA-26-0001", "BN-26-0901",
             "Nguyễn Văn An", new DoctorSummary("NV-26-0005", "BS. Lê Thu Hà"), "Viêm phổi", MEASURED_AT, 3L,
-            MEASURED_AT, MEASURED_AT, List.of(new VitalReading("SPO2", "88", "RED")));
+            MEASURED_AT, MEASURED_AT, List.of(new VitalReading("SPO2", "88", "RED")),
+            "079xxxxxx123", "090xxxx567", "DN4791234567890", "Nguyễn Thị Bình", "091xxxx999");
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private BedBoardService bedBoardService;

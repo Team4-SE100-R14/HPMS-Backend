@@ -5,6 +5,7 @@ import com.hpms.dto.response.inpatient.BedCardResponse;
 import com.hpms.dto.response.inpatient.BedDetailResponse;
 import com.hpms.dto.response.inpatient.BedFilterResponse;
 import com.hpms.entity.auth.Department;
+import com.hpms.entity.patient.Patient;
 import com.hpms.enums.BedCardStatus;
 import com.hpms.enums.BedStatus;
 import com.hpms.exception.AppException;
@@ -13,8 +14,12 @@ import com.hpms.repository.inpatient.BedReadingRow;
 import com.hpms.repository.inpatient.BedRepository;
 import com.hpms.repository.inpatient.BedRoomRow;
 import com.hpms.repository.inpatient.BedRow;
+import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.pii.PiiBlindIndex;
+import com.hpms.service.security.pii.PiiProtector;
+import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,13 +60,18 @@ class BedBoardServiceImplTest {
 
     @Mock private BedRepository bedRepository;
     @Mock private DepartmentRepository departmentRepository;
+    @Mock private PatientRepository patientRepository;
     @Mock private AccountAuditRecorder audit;
 
+    private PiiProtector protector;
     private BedBoardServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BedBoardServiceImpl(bedRepository, departmentRepository, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+        byte[] key = new byte[32];
+        protector = new PiiProtector(new AesGcmPiiCipher(key), new PiiBlindIndex(key));
+        service = new BedBoardServiceImpl(bedRepository, departmentRepository, patientRepository, protector,
+                audit, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static Caller nurseOf(String... departments) {
@@ -222,17 +232,31 @@ class BedBoardServiceImplTest {
     }
 
     @Test
-    @DisplayName("The detail of a bed of the caller's department carries the readings and the days in hospital")
+    @DisplayName("The detail of a bed of the caller's department carries the readings, days in hospital, masked PII and BHYT")
     void detailOfABed() {
         when(bedRepository.findBedRow("Bed-302A", "UNDER_TREATMENT"))
                 .thenReturn(Optional.of(occupied("Bed-302A", "BA-1")));
         when(bedRepository.findLatestReadings(List.of("BA-1"))).thenReturn(sixNormal("BA-1"));
+        when(patientRepository.findById("BN-26-0901")).thenReturn(Optional.of(Patient.builder()
+                .patientId("BN-26-0901")
+                .fullName("Nguyễn Văn An")
+                .citizenId(protector.encrypt("079085000123"))
+                .phoneNumber(protector.encrypt("0901234567"))
+                .healthInsuranceNumber(protector.encrypt("DN4791234567890"))
+                .emergencyContactName("Nguyễn Thị Bình")
+                .emergencyContactPhone(protector.encrypt("0912345999"))
+                .build()));
 
         BedDetailResponse detail = service.getBed(nurseOf("DEP_INPATIENT"), "Bed-302A");
 
         assertThat(detail.cardStatus()).isEqualTo(BedCardStatus.STABLE);
         assertThat(detail.daysInHospital()).isEqualTo(3L);
         assertThat(detail.readings()).hasSize(6);
+        assertThat(detail.citizenIdMasked()).isEqualTo("079xxxxxx123");
+        assertThat(detail.phoneNumberMasked()).isEqualTo("090xxxx567");
+        assertThat(detail.healthInsuranceNumber()).isEqualTo("DN4791234567890");
+        assertThat(detail.emergencyContactName()).isEqualTo("Nguyễn Thị Bình");
+        assertThat(detail.emergencyContactPhoneMasked()).isEqualTo("091xxxx999");
         verify(audit).record(eq("usr_nurse"), eq(AuditConstants.ACTION_VIEW), eq(AuditConstants.ENTITY_BED_BOARD),
                 eq("Bed-302A"), anyString());
     }

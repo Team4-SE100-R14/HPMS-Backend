@@ -15,6 +15,9 @@ import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.pii.PiiBlindIndex;
+import com.hpms.service.security.pii.PiiProtector;
+import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,6 +61,7 @@ class EncounterExaminationServiceImplTest {
     @Mock private PlatformTransactionManager transactionManager;
 
     private EncounterExaminationServiceImpl service;
+    private PiiProtector protector;
     private ClinicalEncounter encounter;
     private Icd10Diagnosis j06;
     private Icd10Diagnosis j18;
@@ -65,8 +69,16 @@ class EncounterExaminationServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        byte[] key = new byte[32];
+        protector = new PiiProtector(new AesGcmPiiCipher(key), new PiiBlindIndex(key));
         Patient patient = Patient.builder().patientId("BN-26-0001").fullName("Nguyễn Văn An")
-                .dateOfBirth(LocalDate.of(1985, 8, 15)).gender("MALE").build();
+                .dateOfBirth(LocalDate.of(1985, 8, 15)).gender("MALE")
+                .citizenId(protector.encrypt("079085000123"))
+                .phoneNumber(protector.encrypt("0901234567"))
+                .healthInsuranceNumber(protector.encrypt("DN4791234567890"))
+                .emergencyContactName("Nguyễn Thị Bình")
+                .emergencyContactPhone(protector.encrypt("0912345999"))
+                .build();
         MedicalStaff doctor = MedicalStaff.builder().staffId("NV-26-0002").fullName("Phan Huỳnh Hùng").build();
         encounter = ClinicalEncounter.builder().encounterId(ENCOUNTER).patient(patient).doctor(doctor)
                 .department(Department.builder().departmentCode("DEP_OUTPATIENT").build())
@@ -88,7 +100,7 @@ class EncounterExaminationServiceImplTest {
                 .thenAnswer(call -> new SimpleTransactionStatus());
 
         service = new EncounterExaminationServiceImpl(encounterRepository, icd10Repository,
-                new EncounterAccessPolicy(medicalStaffRepository, encounterRepository), audit,
+                new EncounterAccessPolicy(medicalStaffRepository, encounterRepository), audit, protector,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -122,6 +134,11 @@ class EncounterExaminationServiceImplTest {
         assertThat(response.patient().fullName()).isEqualTo("Nguyễn Văn An");
         assertThat(response.patient().age()).isEqualTo(41);
         assertThat(response.patient().gender()).isEqualTo("MALE");
+        assertThat(response.patient().citizenIdMasked()).isEqualTo("079xxxxxx123");
+        assertThat(response.patient().phoneNumberMasked()).isEqualTo("090xxxx567");
+        assertThat(response.patient().healthInsuranceNumber()).isEqualTo("DN4791234567890");
+        assertThat(response.patient().emergencyContactName()).isEqualTo("Nguyễn Thị Bình");
+        assertThat(response.patient().emergencyContactPhoneMasked()).isEqualTo("091xxxx999");
         assertThat(response.queueNumber()).isEqualTo(3);
         assertThat(response.departmentCode()).isEqualTo("DEP_OUTPATIENT");
         assertThat(response.startedAt()).isEqualTo(STARTED);
@@ -161,9 +178,25 @@ class EncounterExaminationServiceImplTest {
         ExaminationResponse signed = service.read(caller, ENCOUNTER);
         assertThat(signed.status()).isEqualTo("COMPLETED");
         encounter.setClosureNote("AUTO_LOCKED_24H_INACTIVITY");
-        assertThat(ExaminationResponse.from(encounter, false, LocalDate.of(2026, 12, 16), null).status())
+        assertThat(ExaminationResponse.from(encounter, false, LocalDate.of(2026, 12, 16), null,
+                "079xxxxxx123", "090xxxx567", "DN4791234567890", "Nguyễn Thị Bình", "091xxxx999").status())
                 .isEqualTo("AUTO_LOCKED");
         assertThat(signed.editable()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Optional citizenId and healthInsuranceNumber stay null when unset; unreadable BHYT ciphertext fails closed")
+    void optionalIdentityFieldsAndCorruptInsurance() {
+        encounter.getPatient().setCitizenId(null);
+        encounter.getPatient().setHealthInsuranceNumber(null);
+
+        ExaminationResponse response = service.read(caller, ENCOUNTER);
+        assertThat(response.patient().citizenIdMasked()).isNull();
+        assertThat(response.patient().phoneNumberMasked()).isEqualTo("090xxxx567");
+        assertThat(response.patient().healthInsuranceNumber()).isNull();
+
+        encounter.getPatient().setHealthInsuranceNumber("not-a-valid-ciphertext");
+        assertReadRefusedWith("PAT_008");
     }
 
     @Test

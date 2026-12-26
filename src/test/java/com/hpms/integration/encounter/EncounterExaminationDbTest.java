@@ -16,7 +16,9 @@ import com.hpms.service.encounter.EncounterAccessPolicy;
 import com.hpms.service.encounter.impl.EncounterExaminationServiceImpl;
 import com.hpms.service.encounter.impl.EncounterSignOffServiceImpl;
 import com.hpms.service.security.audit.AccountAuditRecorder;
+import com.hpms.service.security.pii.PiiBlindIndex;
 import com.hpms.service.security.pii.PiiCipher;
+import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.service.security.pii.impl.AesGcmPiiCipher;
 import com.hpms.support.TestContainers;
 import jakarta.persistence.EntityManager;
@@ -98,7 +100,10 @@ class EncounterExaminationDbTest {
         Mockito.when(accounts.findStaffIdByAccountId("usr_doctor")).thenReturn(Optional.of("NV-A"));
         EncounterAccessPolicy policy = new EncounterAccessPolicy(accounts, encounters);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        examination = new EncounterExaminationServiceImpl(encounters, icd10, policy, audit, clock, transactionManager);
+        byte[] key = new byte[32];
+        PiiProtector protector = new PiiProtector(new AesGcmPiiCipher(key), new PiiBlindIndex(key));
+        examination = new EncounterExaminationServiceImpl(encounters, icd10, policy, audit, protector, clock,
+                transactionManager);
         signOff = new EncounterSignOffServiceImpl(encounters, orders, prescriptions, transfers, staff, policy, audit,
                 clock, transactionManager);
 
@@ -107,10 +112,11 @@ class EncounterExaminationDbTest {
         jdbc.update("INSERT INTO medical_staff (staff_id, full_name, date_of_birth, gender, phone_number, address, "
                 + "role, department_code) VALUES ('NV-A', 'Bác sĩ A', DATE '1980-01-01', 'MALE', '0900000001', "
                 + "'Hà Nội', 'DOCTOR', 'DEP_T')");
-        jdbc.update("INSERT INTO patient (patient_id, full_name, date_of_birth, gender, phone_number, "
-                + "phone_number_hash, emergency_contact_name, emergency_contact_phone) "
-                + "VALUES ('BN-1', 'Nguyễn Văn An', DATE '1985-08-15', 'MALE', '0900000000', 'hash-1', 'Người thân', "
-                + "'0900000009')");
+        jdbc.update("INSERT INTO patient (patient_id, full_name, date_of_birth, gender, citizen_id, phone_number, "
+                + "phone_number_hash, health_insurance_number, emergency_contact_name, emergency_contact_phone) "
+                + "VALUES ('BN-1', 'Nguyễn Văn An', DATE '1985-08-15', 'MALE', ?, ?, 'hash-1', ?, 'Người thân', ?)",
+                protector.encrypt("079085000123"), protector.encrypt("0901234567"),
+                protector.encrypt("DN4791234567890"), protector.encrypt("0900000009"));
         jdbc.update("INSERT INTO health_record (record_id, patient_id) VALUES ('rec-1', 'BN-1')");
         jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi, disease_name_en, is_active) VALUES "
                 + "('J06', 'Nhiễm trùng đường hô hấp trên cấp', 'Acute upper respiratory infections', TRUE), "
@@ -164,6 +170,11 @@ class EncounterExaminationDbTest {
         assertThat(draft.chiefComplaint()).isEqualTo("Sốt cao liên tục 3 ngày");
         assertThat(draft.patient().fullName()).isEqualTo("Nguyễn Văn An");
         assertThat(draft.patient().age()).isEqualTo(41);
+        assertThat(draft.patient().citizenIdMasked()).isEqualTo("079xxxxxx123");
+        assertThat(draft.patient().phoneNumberMasked()).isEqualTo("090xxxx567");
+        assertThat(draft.patient().healthInsuranceNumber()).isEqualTo("DN4791234567890");
+        assertThat(draft.patient().emergencyContactName()).isEqualTo("Người thân");
+        assertThat(draft.patient().emergencyContactPhoneMasked()).isEqualTo("090xxxx009");
         assertThat(draft.queueNumber()).isEqualTo(3);
         assertThat(draft.editable()).isTrue();
     }
