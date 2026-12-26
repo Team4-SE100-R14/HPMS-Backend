@@ -64,19 +64,32 @@ public class ParaclinicalWorkController {
     @GetMapping("/worklist")
     @PreAuthorize(ParaclinicalConstants.TECHNICIAN_ONLY)
     public ResponseEntity<BaseResponse<List<WorklistItemResponse>>> worklist(
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) ParaclinicalServiceType type,
             @RequestParam(required = false) ParaclinicalStatus status,
+            @RequestParam(defaultValue = "false") boolean mine,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + ParaclinicalConstants.WORKLIST_DEFAULT_PAGE_SIZE) int size) {
         if (page < 0 || size < 1 || size > ParaclinicalConstants.WORKLIST_MAX_PAGE_SIZE) {
             throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                     "Trang phải từ 0 và kích thước trang từ 1 đến " + ParaclinicalConstants.WORKLIST_MAX_PAGE_SIZE);
         }
-        Page<WorklistItemResponse> result = workflowService.worklist(type, status, PageRequest.of(page, size));
+        Page<WorklistItemResponse> result = mine
+                ? workflowService.myWorklist(type, status, jwt.getSubject(), PageRequest.of(page, size))
+                : workflowService.worklist(type, status, PageRequest.of(page, size));
         PaginationMeta meta = PaginationMeta.of(result.getNumber(), result.getSize(), result.getTotalElements(),
                 result.getTotalPages(), result.hasNext(), result.hasPrevious());
         return NoStoreResponses.of(ResponseEntity.ok())
                 .body(BaseResponse.okPaged("Danh sách công việc cận lâm sàng", result.getContent(), meta));
+    }
+
+    @GetMapping("/details/{detailId}")
+    @PreAuthorize(ParaclinicalConstants.TECHNICIAN_ONLY)
+    public ResponseEntity<BaseResponse<ParaclinicalDetailUpdateResponse>> getDetail(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String detailId) {
+        ParaclinicalDetailUpdateResponse detail = workflowService.getDetail(detailId, jwt.getSubject());
+        return NoStoreResponses.of(ResponseEntity.ok())
+                .body(BaseResponse.ok("Chi tiết dịch vụ cận lâm sàng", detail));
     }
 
     @PostMapping("/details/{detailId}/accept")

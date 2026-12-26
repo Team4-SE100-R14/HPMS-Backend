@@ -32,6 +32,28 @@ public interface ParaclinicalOrderDetailRepository extends JpaRepository<Paracli
     Page<ParaclinicalOrderDetail> findWorklist(@Param("type") String type,
                                                @Param("statuses") Collection<String> statuses, Pageable pageable);
 
+    /**
+     * Service lines handled by a specific technician (most recently completed/updated first), used for the
+     * technician's personal work history view.
+     */
+    @Query(value = "select d from ParaclinicalOrderDetail d join fetch d.service join fetch d.order o "
+            + "join fetch o.encounter e join fetch e.patient left join fetch o.orderedBy left join fetch d.technician t "
+            + "where t.staffId = :technicianId "
+            + "and (cast(:type as string) is null or d.serviceType = :type) and d.detailStatus in :statuses "
+            + "order by coalesce(d.completedTime, d.startedTime, o.orderDateTime) desc, d.detailId desc",
+            countQuery = "select count(d) from ParaclinicalOrderDetail d "
+                    + "where d.technician.staffId = :technicianId "
+                    + "and (cast(:type as string) is null or d.serviceType = :type) and d.detailStatus in :statuses")
+    Page<ParaclinicalOrderDetail> findTechnicianHistory(@Param("technicianId") String technicianId,
+                                                        @Param("type") String type,
+                                                        @Param("statuses") Collection<String> statuses,
+                                                        Pageable pageable);
+
+    /** One service line with its service catalog, order, and assigned technician for read-only inspection. */
+    @Query("select d from ParaclinicalOrderDetail d join fetch d.service join fetch d.order "
+            + "left join fetch d.technician where d.detailId = :detailId")
+    Optional<ParaclinicalOrderDetail> findDetailWithOrderById(@Param("detailId") String detailId);
+
     /** Just the statuses of an order's service lines, to work out the status of the order. */
     @Query("select d.detailStatus from ParaclinicalOrderDetail d where d.order.orderId = :orderId")
     List<String> findStatusesByOrderId(@Param("orderId") String orderId);
