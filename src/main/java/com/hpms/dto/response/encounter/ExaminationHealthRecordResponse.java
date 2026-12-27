@@ -18,6 +18,8 @@ public record ExaminationHealthRecordResponse(
         String healthRecordId,
         String healthRecordStatus,
         String healthRecordLockReason,
+        String bloodType,
+        String rhFactor,
         List<Allergy> allergies,
         List<MedicalHistoryItem> medicalHistory
 ) {
@@ -28,7 +30,20 @@ public record ExaminationHealthRecordResponse(
             List<Allergy> allergies,
             List<MedicalHistoryItem> medicalHistory
     ) {
-        this(encounterId, patientId, healthRecordId, "ACTIVE", null, allergies, medicalHistory);
+        this(encounterId, patientId, healthRecordId, "ACTIVE", null, null, null, allergies, medicalHistory);
+    }
+
+    public ExaminationHealthRecordResponse(
+            String encounterId,
+            String patientId,
+            String healthRecordId,
+            String healthRecordStatus,
+            String healthRecordLockReason,
+            List<Allergy> allergies,
+            List<MedicalHistoryItem> medicalHistory
+    ) {
+        this(encounterId, patientId, healthRecordId, healthRecordStatus, healthRecordLockReason,
+                null, null, allergies, medicalHistory);
     }
 
     /** An allergy that still applies; {@code severity} is MILD, MODERATE, SEVERE or ANAPHYLAXIS. */

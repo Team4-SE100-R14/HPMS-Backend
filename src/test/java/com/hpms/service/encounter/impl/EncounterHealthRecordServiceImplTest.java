@@ -3,7 +3,9 @@ package com.hpms.service.encounter.impl;
 import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
 import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
+import com.hpms.dto.request.encounter.UpdateBloodProfileRequest;
 import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
+import com.hpms.dto.response.encounter.BloodProfileResponse;
 import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
 import com.hpms.dto.response.encounter.MedicalHistoryEntryResponse;
@@ -630,5 +632,49 @@ class EncounterHealthRecordServiceImplTest {
         assertRefused(() -> service.deactivateAllergy(caller, ENCOUNTER, "DU-26-0001",
                 new DeactivateAllergyRequest("Nhầm")), "ENC_012");
         verify(allergyRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("The examining doctor can update ABO blood type and Rh factor, audited on health_record")
+    void updatesBloodProfile() {
+        when(healthRecordRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        BloodProfileResponse updated = service.updateBloodProfile(caller, ENCOUNTER,
+                new UpdateBloodProfileRequest("O", "Rh+"));
+
+        assertThat(updated.healthRecordId()).isEqualTo(RECORD);
+        assertThat(updated.bloodType()).isEqualTo("O");
+        assertThat(updated.rhFactor()).isEqualTo("Rh+");
+        assertThat(record.getBloodType()).isEqualTo("O");
+        assertThat(record.getRhFactor()).isEqualTo("Rh+");
+        assertThat(record.getUpdatedAt()).isEqualTo(NOW);
+
+        ArgumentCaptor<String> diff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq("usr_doctor"), eq("UPDATE"), eq("health_record"), eq(RECORD), diff.capture());
+        assertThat(diff.getValue()).contains("bloodType").contains("\"O\"").contains("rhFactor").contains("\"Rh+\"");
+
+        ExaminationHealthRecordResponse read = service.read(caller, ENCOUNTER);
+        assertThat(read.bloodType()).isEqualTo("O");
+        assertThat(read.rhFactor()).isEqualTo("Rh+");
+    }
+
+    @Test
+    @DisplayName("Invalid blood values, a locked health record, or another doctor are refused when updating blood profile")
+    void refusesInvalidOrLockedBloodProfileUpdate() {
+        assertRefused(() -> service.updateBloodProfile(caller, ENCOUNTER,
+                new UpdateBloodProfileRequest("X", "Rh+")), "SYS_006");
+        assertRefused(() -> service.updateBloodProfile(caller, ENCOUNTER,
+                new UpdateBloodProfileRequest("A", "POSITIVE")), "SYS_006");
+
+        record.setStatus("LOCKED");
+        assertRefused(() -> service.updateBloodProfile(caller, ENCOUNTER,
+                new UpdateBloodProfileRequest("AB", "Rh-")), "ENC_012");
+
+        record.setStatus("ACTIVE");
+        encounter.setDoctor(MedicalStaff.builder().staffId("NV-26-0009").build());
+        assertRefused(() -> service.updateBloodProfile(caller, ENCOUNTER,
+                new UpdateBloodProfileRequest("B", "Rh-")), "CLI_004");
+
+        verify(healthRecordRepository, never()).save(any());
     }
 }

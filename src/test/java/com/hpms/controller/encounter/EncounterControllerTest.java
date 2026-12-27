@@ -6,7 +6,9 @@ import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
 import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.SignOffRequest;
 import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
+import com.hpms.dto.request.encounter.UpdateBloodProfileRequest;
 import com.hpms.dto.response.encounter.AddendumResponse;
+import com.hpms.dto.response.encounter.BloodProfileResponse;
 import com.hpms.dto.response.encounter.CalledEncounterResponse;
 import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
@@ -770,5 +772,37 @@ class EncounterControllerTest {
         mockMvc.perform(get("/api/v1/encounters/mine")).andExpect(status().isUnauthorized());
 
         verifyNoInteractions(myEncounterService);
+    }
+
+    @Test
+    @DisplayName("A doctor can update ABO blood type and Rh factor; invalid enums return 400 without calling service")
+    void updateBloodProfile() throws Exception {
+        when(healthRecordService.updateBloodProfile(any(), eq(ENCOUNTER),
+                eq(new UpdateBloodProfileRequest("AB", "Rh-"))))
+                .thenReturn(new BloodProfileResponse("HSSK-26-0001", "AB", "Rh-"));
+
+        mockMvc.perform(patch("/api/v1/encounters/" + ENCOUNTER + "/health-record/blood-profile")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bloodType\":\"AB\",\"rhFactor\":\"Rh-\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.healthRecordId").value("HSSK-26-0001"))
+                .andExpect(jsonPath("$.data.bloodType").value("AB"))
+                .andExpect(jsonPath("$.data.rhFactor").value("Rh-"));
+
+        mockMvc.perform(patch("/api/v1/encounters/" + ENCOUNTER + "/health-record/blood-profile")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bloodType\":\"INVALID\",\"rhFactor\":\"Rh+\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("SYS_002"));
+
+        mockMvc.perform(patch("/api/v1/encounters/" + ENCOUNTER + "/health-record/blood-profile")
+                        .with(TestTokens.access(Role.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bloodType\":\"A\",\"rhFactor\":\"POS\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("SYS_002"));
     }
 }

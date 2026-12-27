@@ -327,8 +327,10 @@ public class PatientPortalServiceImpl implements PatientPortalService {
     }
 
     private PatientProfileResponse buildProfileResponse(Patient patient) {
-        String healthRecordId = healthRecordRepository.findByPatient_PatientId(patient.getPatientId())
-                .map(HealthRecord::getRecordId).orElse(null);
+        HealthRecord record = healthRecordRepository.findByPatient_PatientId(patient.getPatientId()).orElse(null);
+        String healthRecordId = record == null ? null : record.getRecordId();
+        String bloodType = record == null ? null : record.getBloodType();
+        String rhFactor = record == null ? null : record.getRhFactor();
         List<PatientProfileResponse.Allergy> allergies = allergyRepository
                 .findActiveByPatientId(patient.getPatientId()).stream().map(PatientPortalServiceImpl::toAllergy)
                 .toList();
@@ -343,7 +345,8 @@ public class PatientPortalServiceImpl implements PatientPortalService {
                 new PatientProfileResponse.EmergencyContact(patient.getEmergencyContactName(),
                         protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone())),
                 decryptStoredValue(patient.getHealthInsuranceNumber(), patient.getPatientId()),
-                patient.getRegistrationDate(), allergies, medicalHistory, presignAvatarUrl(patient));
+                patient.getRegistrationDate(), allergies, medicalHistory, presignAvatarUrl(patient),
+                bloodType, rhFactor);
     }
 
     private String presignAvatarUrl(Patient patient) {

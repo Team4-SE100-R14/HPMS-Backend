@@ -24,7 +24,9 @@ public record PatientProfileResponse(
         LocalDate registrationDate,
         List<Allergy> allergies,
         List<MedicalHistoryItem> medicalHistory,
-        String avatarUrl
+        String avatarUrl,
+        String bloodType,
+        String rhFactor
 ) {
 
     public PatientProfileResponse(
@@ -43,7 +45,28 @@ public record PatientProfileResponse(
             List<MedicalHistoryItem> medicalHistory
     ) {
         this(patientCode, healthRecordId, fullName, dateOfBirth, gender, address, citizenIdMasked, phoneNumberMasked,
-                emergencyContact, healthInsuranceNumber, registrationDate, allergies, medicalHistory, null);
+                emergencyContact, healthInsuranceNumber, registrationDate, allergies, medicalHistory, null, null, null);
+    }
+
+    public PatientProfileResponse(
+            String patientCode,
+            String healthRecordId,
+            String fullName,
+            LocalDate dateOfBirth,
+            String gender,
+            String address,
+            String citizenIdMasked,
+            String phoneNumberMasked,
+            EmergencyContact emergencyContact,
+            String healthInsuranceNumber,
+            LocalDate registrationDate,
+            List<Allergy> allergies,
+            List<MedicalHistoryItem> medicalHistory,
+            String avatarUrl
+    ) {
+        this(patientCode, healthRecordId, fullName, dateOfBirth, gender, address, citizenIdMasked, phoneNumberMasked,
+                emergencyContact, healthInsuranceNumber, registrationDate, allergies, medicalHistory, avatarUrl,
+                null, null);
     }
 
     public record EmergencyContact(String name, String phoneMasked) {

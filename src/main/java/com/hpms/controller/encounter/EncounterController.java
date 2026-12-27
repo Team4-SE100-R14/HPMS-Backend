@@ -11,10 +11,12 @@ import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
 import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
 import com.hpms.dto.request.encounter.SignOffRequest;
+import com.hpms.dto.request.encounter.UpdateBloodProfileRequest;
 import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
 import com.hpms.dto.response.common.BaseResponse;
 import com.hpms.dto.response.common.PaginationMeta;
 import com.hpms.dto.response.encounter.AddendumResponse;
+import com.hpms.dto.response.encounter.BloodProfileResponse;
 import com.hpms.dto.response.encounter.CalledEncounterResponse;
 import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
@@ -218,6 +220,15 @@ public class EncounterController {
         MedicalHistoryEntryResponse updated = healthRecordService.updateMedicalHistory(caller, encounterId,
                 historyId, request);
         return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Đã cập nhật tiền sử bệnh lý", updated));
+    }
+
+    /** Updates the ABO blood type and Rh factor on the patient's lifetime health record. */
+    @PatchMapping("/{encounterId}/health-record/blood-profile")
+    public ResponseEntity<BaseResponse<BloodProfileResponse>> updateBloodProfile(
+            Caller caller, @PathVariable String encounterId,
+            @Valid @RequestBody UpdateBloodProfileRequest request) {
+        BloodProfileResponse updated = healthRecordService.updateBloodProfile(caller, encounterId, request);
+        return noStore(ResponseEntity.ok()).body(BaseResponse.ok("Đã cập nhật nhóm máu và yếu tố Rh", updated));
     }
 
     @PostMapping("/{encounterId}/sign-off")
