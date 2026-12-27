@@ -33,6 +33,15 @@ public class HealthRecord {
     @Column(name = "status", nullable = false, length = 30)
     private String status = "ACTIVE";
 
+    @Column(name = "lock_reason", length = 500)
+    private String lockReason;
+
+    @Column(name = "locked_at")
+    private Instant lockedAt;
+
+    @Column(name = "locked_by", length = 50)
+    private String lockedBy;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -40,4 +49,8 @@ public class HealthRecord {
     @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
+
+    public boolean isLocked() {
+        return "LOCKED".equals(this.status);
+    }
 }

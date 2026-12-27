@@ -25,4 +25,6 @@ public interface PatientAccountAdminService {
     PatientTemporaryPasswordResponse resetPassword(String patientCode, String actorUserId);
 
     void resetMfa(String patientCode, String reason, String actorUserId);
+
+    PatientAccountAdminResponse lockHealthRecord(String patientCode, String reason, String actorUserId);
 }

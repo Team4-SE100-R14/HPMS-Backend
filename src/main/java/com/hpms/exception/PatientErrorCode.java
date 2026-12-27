@@ -31,7 +31,11 @@ public enum PatientErrorCode implements BaseErrorCode {
     PORTAL_ENCOUNTER_NOT_FOUND("PAT_015",
             "Không tìm thấy lượt khám đã hoàn tất này trong hồ sơ của bạn.", HttpStatus.NOT_FOUND),
     PORTAL_RESULT_NOT_FOUND("PAT_016",
-            "Không tìm thấy kết quả cận lâm sàng này trong hồ sơ của bạn.", HttpStatus.NOT_FOUND);
+            "Không tìm thấy kết quả cận lâm sàng này trong hồ sơ của bạn.", HttpStatus.NOT_FOUND),
+    HEALTH_RECORD_ALREADY_LOCKED("PAT_017",
+            "Hồ sơ sức khỏe của bệnh nhân đã bị khóa trước đó.", HttpStatus.CONFLICT),
+    HEALTH_RECORD_NOT_FOUND("PAT_018",
+            "Không tìm thấy hồ sơ sức khỏe của bệnh nhân.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;
