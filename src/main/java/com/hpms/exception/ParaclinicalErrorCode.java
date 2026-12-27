@@ -45,7 +45,11 @@ public enum ParaclinicalErrorCode implements BaseErrorCode {
     IDEMPOTENCY_KEY_REUSED("CLS_022",
             "Khóa Idempotency-Key này đã được dùng cho một yêu cầu chỉ định khác", HttpStatus.UNPROCESSABLE_ENTITY),
     ORDER_NOT_COMPLETED("CLS_023",
-            "Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả", HttpStatus.CONFLICT);
+            "Phiếu chỉ định chưa có đủ kết quả nên chưa thể xác nhận đã xem kết quả", HttpStatus.CONFLICT),
+    SERVICE_CODE_ALREADY_EXISTS("CLS_024",
+            "Mã dịch vụ cận lâm sàng đã tồn tại", HttpStatus.CONFLICT),
+    SERVICE_NOT_FOUND("CLS_025",
+            "Không tìm thấy dịch vụ cận lâm sàng", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;

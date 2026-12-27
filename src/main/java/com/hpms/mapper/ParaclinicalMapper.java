@@ -1,5 +1,6 @@
 package com.hpms.mapper;
 
+import com.hpms.dto.response.paraclinical.AdminParaclinicalServiceResponse;
 import com.hpms.dto.response.paraclinical.MediaAttachmentResponse;
 import com.hpms.dto.response.paraclinical.ParaclinicalDetailResponse;
 import com.hpms.dto.response.paraclinical.ParaclinicalOrderResponse;
@@ -30,6 +31,16 @@ public final class ParaclinicalMapper {
                 service.getServiceType(),
                 service.getDescription(),
                 Boolean.TRUE.equals(service.getRequiresMediaAttachment()));
+    }
+
+    public static AdminParaclinicalServiceResponse toAdminService(ParaclinicalService service) {
+        return new AdminParaclinicalServiceResponse(
+                service.getServiceCode(),
+                service.getServiceName(),
+                service.getServiceType(),
+                service.getDescription(),
+                Boolean.TRUE.equals(service.getRequiresMediaAttachment()),
+                Boolean.TRUE.equals(service.getIsActive()));
     }
 
     public static ParaclinicalOrderResponse toOrder(ParaclinicalOrder order, List<ParaclinicalOrderDetail> details,

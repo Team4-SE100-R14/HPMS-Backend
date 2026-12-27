@@ -31,8 +31,7 @@ Per the **Hospital & Patient Management System (HPMS) SRS (Page 5)**:
 | `DEP_EMERGENCY` | Emergency Department (*Khoa Cấp cứu*) | `EMERGENCY` | Triage intake, acute stabilization, urgent queue routing |
 | `DEP_OUTPATIENT` | Outpatient Clinic (*Phòng khám Ngoại trú*) | `OUTPATIENT` | Ambulatory consultations, ICD-10 coding, CPOE e-prescribing |
 | `DEP_INPATIENT` | General Inpatient Ward (*Khoa Nội trú*) | `INPATIENT` | Bed allocation, daily medical rounds, bedside vitals monitoring |
-| `DEP_LABORATORY` | Laboratory Department (*Khoa Xét nghiệm*) | `PARACLINICAL` | Hematology, biochemistry, paraclinical order fulfillment |
-| `DEP_RADIOLOGY` | Radiology Department (*Khoa Chẩn đoán hình ảnh*) | `PARACLINICAL` | X-Ray, CT/MRI key images, diagnostic radiology reports |
+| `DEP_PARACLINICAL` | Paraclinical Department (*Khoa Cận lâm sàng*) | `PARACLINICAL` | Unified laboratory (`LABORATORY`) and diagnostic imaging (`IMAGING`) services |
 
 ---
 
@@ -46,7 +45,7 @@ All seeded accounts share the default development password: **`Password@123`**
 | **ADMIN** | `admin` | System Administrator | `medical_staff` (`NV-26-0001`) | Facility-wide (Unrestricted audit/admin clearance) |
 | **DOCTOR** | `doctor_john` | Dr. Johnathan Doe, MD | `medical_staff` (`NV-26-0002`) | `DEP_OUTPATIENT` (Outpatient Clinic) |
 | **NURSE** | `nurse_mary` | Mary Smith, BSN RN | `medical_staff` (`NV-26-0003`) | `DEP_EMERGENCY` (Emergency Department) |
-| **PARACLINICAL_TECHNICIAN** | `tech_alex` | Alexander Chen, MLS | `medical_staff` (`NV-26-0004`) | `DEP_LABORATORY` (Laboratory Department) |
+| **PARACLINICAL_TECHNICIAN** | `tech_alex` | Alexander Chen, MLS | `medical_staff` (`NV-26-0004`) | `DEP_PARACLINICAL` (Khoa Cận lâm sàng) |
 | **RECEPTIONIST** | `receptionist_emma` | Emma Watson | `medical_staff` (`NV-26-0005`) | `DEP_OUTPATIENT` (Front Desk / Intake) |
 | **PATIENT** | `patient_david` | David Miller | `patient` (`BN-26-0001`) + `health_record` (`HSSK-26-0001`) | N/A (Outpatient portal user) |
 

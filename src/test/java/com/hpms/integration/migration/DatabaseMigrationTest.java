@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 52;
+    private static final int MIGRATION_COUNT = 53;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -195,7 +195,7 @@ class DatabaseMigrationTest {
 
             var rsDept = stmt.executeQuery("SELECT COUNT(*) FROM department");
             rsDept.next();
-            assertThat(rsDept.getInt(1)).isEqualTo(5);
+            assertThat(rsDept.getInt(1)).isEqualTo(4);
 
             var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_account");
             rs.next();
