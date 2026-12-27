@@ -73,6 +73,7 @@ public final class AuditConstants {
     public static final String ENTITY_VITAL_SIGNS = "vital_signs_record";
     public static final String ENTITY_VITAL_EVALUATION = "vital_signs_evaluation";
     public static final String ENTITY_MEDICAL_ALERT = "medical_alert";
+    public static final String ENTITY_MONITORING_CONFIG = "monitoring_config";
 
     // data_entity: paraclinical orders and results
     public static final String ENTITY_PARACLINICAL_ORDER = "paraclinical_order";
