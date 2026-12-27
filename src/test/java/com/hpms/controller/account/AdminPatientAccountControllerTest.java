@@ -89,11 +89,28 @@ class AdminPatientAccountControllerTest {
                 .andExpect(status().isOk());
         verify(service).resetMfa("BN-26-0001", "Mất điện thoại", TestTokens.USER_ID);
 
-        for (String action : new String[] {"/lock", "/reset-mfa"}) {
+        for (String action : new String[] {"/lock", "/reset-mfa", "/health-record/lock"}) {
             mockMvc.perform(post(BASE + action).with(TestTokens.access(Role.ADMIN))
                             .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"\"}"))
                     .andExpect(status().isBadRequest());
         }
+    }
+
+    @Test
+    @DisplayName("Locking a health record returns updated patient state and enforces ADMIN-only access")
+    void lockHealthRecord() throws Exception {
+        PatientAccountAdminResponse locked = new PatientAccountAdminResponse("BN-26-0001", "Nguyễn Văn A",
+                "ACTIVE", true, 8, false, null, null, "090xxxx567", "079xxxxxx123",
+                "HSSK-26-0001", "LOCKED", "Đóng hồ sơ lưu trữ", null);
+        when(service.lockHealthRecord("BN-26-0001", "Đóng hồ sơ lưu trữ", TestTokens.USER_ID)).thenReturn(locked);
+
+        mockMvc.perform(post(BASE + "/health-record/lock").with(TestTokens.access(Role.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Đóng hồ sơ lưu trữ\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.healthRecordId").value("HSSK-26-0001"))
+                .andExpect(jsonPath("$.data.healthRecordStatus").value("LOCKED"))
+                .andExpect(jsonPath("$.data.healthRecordLockReason").value("Đóng hồ sơ lưu trữ"));
+        verify(service).lockHealthRecord("BN-26-0001", "Đóng hồ sơ lưu trữ", TestTokens.USER_ID);
     }
 
     @Test

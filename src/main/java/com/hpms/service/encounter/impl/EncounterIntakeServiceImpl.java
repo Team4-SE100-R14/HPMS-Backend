@@ -3,6 +3,7 @@ package com.hpms.service.encounter.impl;
 import com.hpms.constant.AccountConstants;
 import com.hpms.constant.AuditConstants;
 import com.hpms.constant.EncounterConstants;
+import com.hpms.constant.InpatientConstants;
 import com.hpms.dto.request.encounter.CreateEncounterRequest;
 import com.hpms.dto.response.encounter.EncounterQueuedResponse;
 import com.hpms.dto.response.encounter.QueueItemResponse;
@@ -122,6 +123,9 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                 .orElseThrow(() -> new AppException(PatientErrorCode.PATIENT_NOT_FOUND));
         HealthRecord healthRecord = healthRecordRepository.findByPatient_PatientId(patient.getPatientId())
                 .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING));
+        if (InpatientConstants.LOCKED_HEALTH_RECORD_STATUS.equals(healthRecord.getStatus())) {
+            throw new AppException(EncounterErrorCode.HEALTH_RECORD_LOCKED);
+        }
         if (hasActiveEncounter(patient.getPatientId())) {
             throw new AppException(EncounterErrorCode.OPEN_ENCOUNTER_EXISTS);
         }

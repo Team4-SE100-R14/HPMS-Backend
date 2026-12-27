@@ -201,6 +201,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                                                                       String staffId, String allergyId,
                                                                       DeactivateAllergyRequest request) {
         ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
+        requireOpenRecord(encounter.getPatient().getPatientId());
         DrugAllergyHistory allergy = allergyRepository
                 .findByAllergyIdAndPatient_PatientIdAndIsActiveTrue(allergyId, encounter.getPatient().getPatientId())
                 .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_ENTRY_NOT_FOUND));
@@ -288,6 +289,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
         String allergyId = codeGenerator.next(PatientConstants.ALLERGY_CODE_PREFIX);
         ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
         Patient patient = encounter.getPatient();
+        requireOpenRecord(patient.getPatientId());
         Instant now = clock.instant();
         LocalDate recordedDate = request.recordedDate() == null ? hospitalDateOf(now) : request.recordedDate();
         requirePossibleDate(recordedDate, patient, now, "Ngày ghi nhận dị ứng");
@@ -492,7 +494,7 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                         .put("medicalHistoryCount", String.valueOf(history.size()))
                         .build());
         return RecordReadResult.found(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
-                allergies, history));
+                record.getStatus(), record.getLockReason(), allergies, history));
     }
 
     /**

@@ -614,4 +614,21 @@ class EncounterHealthRecordServiceImplTest {
         assertRefused(() -> service.deactivateAllergy(caller, ENCOUNTER, "DU-26-0001",
                 new DeactivateAllergyRequest("Nhầm")), "CLI_004");
     }
+
+    @Test
+    @DisplayName("Recording or deactivating an allergy is refused when the health record is LOCKED, while read still works")
+    void lockedHealthRecordBlocksAllergyMutationsButAllowsRead() {
+        record.setStatus("LOCKED");
+        record.setLockReason("Hồ sơ đóng lưu trữ");
+
+        ExaminationHealthRecordResponse read = service.read(caller, ENCOUNTER);
+        assertThat(read.healthRecordStatus()).isEqualTo("LOCKED");
+        assertThat(read.healthRecordLockReason()).isEqualTo("Hồ sơ đóng lưu trữ");
+
+        assertRefused(() -> service.recordAllergy(caller, ENCOUNTER,
+                new RecordAllergyRequest("Penicillin", AllergySeverity.SEVERE, "Khó thở", null)), "ENC_012");
+        assertRefused(() -> service.deactivateAllergy(caller, ENCOUNTER, "DU-26-0001",
+                new DeactivateAllergyRequest("Nhầm")), "ENC_012");
+        verify(allergyRepository, never()).save(any());
+    }
 }

@@ -104,4 +104,13 @@ public class AdminPatientAccountController {
         return ResponseEntity.ok(BaseResponse.ok(
                 "Đã đặt lại xác thực 2 bước. Bệnh nhân sẽ đăng ký lại ở lần đăng nhập tiếp theo"));
     }
+
+    @PostMapping("/{patientCode}/health-record/lock")
+    public ResponseEntity<BaseResponse<PatientAccountAdminResponse>> lockHealthRecord(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String patientCode,
+            @Valid @RequestBody AccountReasonRequest request) {
+        PatientAccountAdminResponse response = patientAccountAdminService.lockHealthRecord(
+                patientCode, request.reason(), jwt.getSubject());
+        return ResponseEntity.ok(BaseResponse.ok("Đã khoá hồ sơ sức khỏe của bệnh nhân", response));
+    }
 }

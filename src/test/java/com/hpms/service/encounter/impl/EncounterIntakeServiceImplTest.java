@@ -321,4 +321,20 @@ class EncounterIntakeServiceImplTest {
         verify(encounterRepository).saveAndFlush(any());
         verify(audit).record(anyString(), anyString(), anyString(), contains("PK-26-0001"), anyString());
     }
+
+    @Test
+    @DisplayName("Intake is refused with ENC_012 when the patient's lifetime health record is LOCKED")
+    void refusedWhenHealthRecordIsLocked() {
+        HealthRecord lockedRecord = HealthRecord.builder()
+                .recordId("HSSK-26-0001")
+                .status("LOCKED")
+                .lockReason("Hồ sơ đã đóng")
+                .build();
+        when(healthRecordRepository.findByPatient_PatientId("BN-26-0001")).thenReturn(Optional.of(lockedRecord));
+
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_012");
+
+        verify(encounterRepository, never()).saveAndFlush(any());
+        verify(notifier, never()).notifyEncounterQueued(any());
+    }
 }
