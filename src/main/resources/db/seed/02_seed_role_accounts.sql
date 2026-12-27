@@ -52,7 +52,7 @@ INSERT INTO medical_staff (
     staff_id, account_id, full_name, date_of_birth, gender, citizen_id, phone_number, address, role, department_code
 )
 SELECT 'NV-26-0004', 'usr_technician_001', 'Alexander Chen, MLS', DATE '1993-03-25', 'MALE', '001093000004', '0904000004',
-       '12 Lab Tech Road, District 3, HCMC', 'PARACLINICAL_TECHNICIAN', 'DEP_LABORATORY'
+       '12 Lab Tech Road, District 3, HCMC', 'PARACLINICAL_TECHNICIAN', 'DEP_PARACLINICAL'
 WHERE NOT EXISTS (SELECT 1 FROM medical_staff WHERE staff_id = 'NV-26-0004' OR account_id = 'usr_technician_001');
 
 -- Normalize legacy migration-seeded receptionist ID (stf_receptionist_001 -> NV-26-0005) only when unreferenced
@@ -91,7 +91,7 @@ SELECT 'stf_dept_002', 'DEP_EMERGENCY', staff_id FROM medical_staff WHERE accoun
 ON CONFLICT DO NOTHING;
 
 INSERT INTO staff_department (id, department_code, staff_id)
-SELECT 'stf_dept_003', 'DEP_LABORATORY', staff_id FROM medical_staff WHERE account_id = 'usr_technician_001'
+SELECT 'stf_dept_003', 'DEP_PARACLINICAL', staff_id FROM medical_staff WHERE account_id = 'usr_technician_001'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO staff_department (id, department_code, staff_id)

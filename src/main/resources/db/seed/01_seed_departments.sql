@@ -1,13 +1,13 @@
 -- ==============================================================================
 -- HPMS Seed Data: 01_seed_departments.sql
--- Description: The 5 representative hospital departments defined in the HPMS SRS
--- Scope: Emergency, Outpatient Clinic, General Inpatient Ward, Laboratory, Radiology
+-- Description: Representative hospital departments aligned with UC v1.2
+-- Scope: Emergency, Outpatient Clinic, General Inpatient Ward, Unified Paraclinical (CLS)
 -- ==============================================================================
 
 INSERT INTO department (department_code, department_name, department_type, has_beds, is_active)
 VALUES
-    ('DEP_EMERGENCY',   'Emergency Department',         'EMERGENCY',    FALSE, TRUE),
-    ('DEP_OUTPATIENT',  'Outpatient Clinic',            'OUTPATIENT',   FALSE, TRUE),
-    ('DEP_INPATIENT',   'General Inpatient Ward',       'INPATIENT',    TRUE,  TRUE),
-    ('DEP_LABORATORY',  'Laboratory Department',        'PARACLINICAL', FALSE, TRUE),
-    ('DEP_RADIOLOGY',   'Radiology Department',         'PARACLINICAL', FALSE, TRUE);
+    ('DEP_EMERGENCY',    'Khoa Cấp cứu',         'EMERGENCY',    FALSE, TRUE),
+    ('DEP_OUTPATIENT',   'Phòng khám Ngoại trú', 'OUTPATIENT',   FALSE, TRUE),
+    ('DEP_INPATIENT',    'Khoa Nội trú',         'INPATIENT',    TRUE,  TRUE),
+    ('DEP_PARACLINICAL', 'Khoa Cận lâm sàng',    'PARACLINICAL', FALSE, TRUE)
+ON CONFLICT (department_code) DO NOTHING;
