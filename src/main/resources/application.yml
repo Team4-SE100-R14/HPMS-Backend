@@ -111,8 +111,8 @@ hpms:
   rxcheck:
     base-url: ${RXCHECK_BASE_URL:https://api.rxcheck.dev}
     api-key: ${RXCHECK_API_KEY:}
-    connect-timeout-ms: ${RXCHECK_CONNECT_TIMEOUT_MS:2000}
-    read-timeout-ms: ${RXCHECK_READ_TIMEOUT_MS:2000}
+    connect-timeout-ms: ${RXCHECK_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${RXCHECK_READ_TIMEOUT_MS:5000}
     # Circuit breaker: this many failures in a row stop all calls for the open duration, then one probe is let out.
     failure-threshold: ${RXCHECK_FAILURE_THRESHOLD:5}
     open-duration: ${RXCHECK_OPEN_DURATION:30s}
