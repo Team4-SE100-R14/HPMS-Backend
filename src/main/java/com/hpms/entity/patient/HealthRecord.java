@@ -42,6 +42,12 @@ public class HealthRecord {
     @Column(name = "locked_by", length = 50)
     private String lockedBy;
 
+    @Column(name = "blood_type", length = 5)
+    private String bloodType;
+
+    @Column(name = "rh_factor", length = 5)
+    private String rhFactor;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

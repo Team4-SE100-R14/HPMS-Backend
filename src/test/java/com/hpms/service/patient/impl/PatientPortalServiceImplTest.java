@@ -354,4 +354,21 @@ class PatientPortalServiceImplTest {
         assertRefusedWith(() -> service.initAvatarUpload("usr_patient", null,
                 new AvatarUploadInitRequest("application/pdf", 1024L)), "SYS_006");
     }
+
+    @Test
+    @DisplayName("Patient profile exposes read-only bloodType and rhFactor from the lifetime health record")
+    void profileIncludesBloodTypeAndRhFactor() {
+        when(healthRecordRepository.findByPatient_PatientId("BN-26-0001"))
+                .thenReturn(Optional.of(HealthRecord.builder()
+                        .recordId("HSSK-26-0001")
+                        .patient(patient)
+                        .bloodType("O")
+                        .rhFactor("Rh+")
+                        .build()));
+
+        PatientProfileResponse profile = service.profile("usr_patient", null);
+
+        assertThat(profile.bloodType()).isEqualTo("O");
+        assertThat(profile.rhFactor()).isEqualTo("Rh+");
+    }
 }

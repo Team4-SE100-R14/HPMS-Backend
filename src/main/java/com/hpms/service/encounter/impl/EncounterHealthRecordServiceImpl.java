@@ -8,7 +8,9 @@ import com.hpms.constant.PiiConstants;
 import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
 import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
+import com.hpms.dto.request.encounter.UpdateBloodProfileRequest;
 import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
+import com.hpms.dto.response.encounter.BloodProfileResponse;
 import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
 import com.hpms.dto.response.encounter.MedicalHistoryEntryResponse;
@@ -59,6 +61,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Lets the doctor who is examining a visit read the health record of its patient and keep it up to date. The visit decides
@@ -75,6 +78,8 @@ import java.util.Objects;
 public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordService {
 
     private static final Logger log = LoggerFactory.getLogger(EncounterHealthRecordServiceImpl.class);
+    private static final Set<String> VALID_BLOOD_TYPES = Set.of("A", "B", "AB", "O");
+    private static final Set<String> VALID_RH_FACTORS = Set.of("Rh+", "Rh-");
 
     private final ClinicalEncounterRepository encounterRepository;
     private final HealthRecordRepository healthRecordRepository;
@@ -194,6 +199,62 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                     refusal);
             throw refusal;
         }
+    }
+
+    @Override
+    public BloodProfileResponse updateBloodProfile(Caller caller, String encounterId,
+                                                   UpdateBloodProfileRequest request) {
+        try {
+            String staffId = staffIdOf(caller);
+            String patientWithoutRecord = transaction.execute(
+                    status -> findPatientWithoutRecord(encounterId, staffId));
+            if (patientWithoutRecord != null) {
+                createMissingRecord(patientWithoutRecord, caller.userId());
+            }
+            return transaction.execute(
+                    status -> updateBloodProfileInTransaction(caller, encounterId, staffId, request));
+        } catch (AppException refusal) {
+            recordRefusal(caller, AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_HEALTH_RECORD, encounterId,
+                    refusal);
+            throw refusal;
+        }
+    }
+
+    private BloodProfileResponse updateBloodProfileInTransaction(Caller caller, String encounterId, String staffId,
+                                                                 UpdateBloodProfileRequest request) {
+        ClinicalEncounter encounter = lockExaminedEncounter(encounterId, staffId);
+        HealthRecord record = requireOpenRecord(encounter.getPatient().getPatientId());
+
+        String nextBloodType = request.bloodType();
+        String nextRhFactor = request.rhFactor();
+        if (nextBloodType != null && !VALID_BLOOD_TYPES.contains(nextBloodType)) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Nhóm máu chỉ nhận một trong các giá trị: A, B, AB, O");
+        }
+        if (nextRhFactor != null && !VALID_RH_FACTORS.contains(nextRhFactor)) {
+            throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                    "Yếu tố Rh chỉ nhận giá trị: Rh+ hoặc Rh-");
+        }
+
+        AuditJson changes = AuditJson.object().put("encounterId", encounterId);
+        boolean changed = false;
+        if (!Objects.equals(nextBloodType, record.getBloodType())) {
+            changes.change("bloodType", record.getBloodType(), nextBloodType);
+            record.setBloodType(nextBloodType);
+            changed = true;
+        }
+        if (!Objects.equals(nextRhFactor, record.getRhFactor())) {
+            changes.change("rhFactor", record.getRhFactor(), nextRhFactor);
+            record.setRhFactor(nextRhFactor);
+            changed = true;
+        }
+        if (changed) {
+            record.setUpdatedAt(clock.instant());
+            healthRecordRepository.save(record);
+            audit.record(caller.userId(), AuditConstants.ACTION_UPDATE, AuditConstants.ENTITY_HEALTH_RECORD,
+                    record.getRecordId(), changes.build());
+        }
+        return new BloodProfileResponse(record.getRecordId(), record.getBloodType(), record.getRhFactor());
     }
 
     /** Keeps the entry but stops it from applying, and makes the safety check of the visit's draft outdated. */
@@ -494,7 +555,8 @@ public class EncounterHealthRecordServiceImpl implements EncounterHealthRecordSe
                         .put("medicalHistoryCount", String.valueOf(history.size()))
                         .build());
         return RecordReadResult.found(new ExaminationHealthRecordResponse(encounterId, patientId, record.getRecordId(),
-                record.getStatus(), record.getLockReason(), allergies, history));
+                record.getStatus(), record.getLockReason(), record.getBloodType(), record.getRhFactor(),
+                allergies, history));
     }
 
     /**

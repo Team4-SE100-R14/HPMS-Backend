@@ -3,7 +3,9 @@ package com.hpms.service.encounter;
 import com.hpms.dto.request.encounter.DeactivateAllergyRequest;
 import com.hpms.dto.request.encounter.RecordAllergyRequest;
 import com.hpms.dto.request.encounter.RecordMedicalHistoryRequest;
+import com.hpms.dto.request.encounter.UpdateBloodProfileRequest;
 import com.hpms.dto.request.encounter.UpdateMedicalHistoryRequest;
+import com.hpms.dto.response.encounter.BloodProfileResponse;
 import com.hpms.dto.response.encounter.DeactivatedAllergyResponse;
 import com.hpms.dto.response.encounter.ExaminationHealthRecordResponse;
 import com.hpms.dto.response.encounter.MedicalHistoryEntryResponse;
@@ -60,4 +62,12 @@ public interface EncounterHealthRecordService {
      */
     MedicalHistoryEntryResponse updateMedicalHistory(Caller caller, String encounterId, String historyId,
                                                      UpdateMedicalHistoryRequest request);
+
+    /**
+     * Updates the ABO blood type and Rh factor on the patient's lifetime health record.
+     *
+     * @throws com.hpms.exception.AppException when the caller may not examine the visit, values are invalid, or
+     *         the health record is locked
+     */
+    BloodProfileResponse updateBloodProfile(Caller caller, String encounterId, UpdateBloodProfileRequest request);
 }
