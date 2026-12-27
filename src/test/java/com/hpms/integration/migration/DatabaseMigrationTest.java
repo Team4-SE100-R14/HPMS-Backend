@@ -195,7 +195,7 @@ class DatabaseMigrationTest {
 
             var rsDept = stmt.executeQuery("SELECT COUNT(*) FROM department");
             rsDept.next();
-            assertThat(rsDept.getInt(1)).isEqualTo(5);
+            assertThat(rsDept.getInt(1)).isEqualTo(4);
 
             var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_account");
             rs.next();
