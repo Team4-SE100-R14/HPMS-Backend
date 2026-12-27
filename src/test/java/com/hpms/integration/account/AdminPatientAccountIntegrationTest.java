@@ -286,7 +286,8 @@ class AdminPatientAccountIntegrationTest extends AbstractIntegrationTest {
                         })
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"patientCode\":\"" + record.code() + "\",\"citizenId\":\"" + record.citizenId()
-                                + "\",\"dateOfBirth\":\"" + DATE_OF_BIRTH + "\",\"password\":\"" + PASSWORD + "\"}"))
+                                + "\",\"dateOfBirth\":\"" + DATE_OF_BIRTH + "\",\"password\":\"" + PASSWORD
+                                + "\",\"healthDataConsent\":true}"))
                 .andExpect(status().isCreated());
         return record.code();
     }

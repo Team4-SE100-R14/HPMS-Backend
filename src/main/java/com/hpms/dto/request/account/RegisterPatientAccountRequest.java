@@ -1,6 +1,7 @@
 package com.hpms.dto.request.account;
 
 import com.hpms.validation.StrongPassword;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Past;
@@ -28,7 +29,11 @@ public record RegisterPatientAccountRequest(
 
         @NotBlank(message = "Mật khẩu không được để trống")
         @StrongPassword
-        String password
+        String password,
+
+        @NotNull(message = "Bạn cần đồng ý điều khoản lưu trữ và xử lý dữ liệu sức khỏe để đăng ký")
+        @AssertTrue(message = "Bạn cần đồng ý điều khoản lưu trữ và xử lý dữ liệu sức khỏe để đăng ký")
+        Boolean healthDataConsent
 ) {
 
     /** Keeps the identity number and the password out of accidental logging. */

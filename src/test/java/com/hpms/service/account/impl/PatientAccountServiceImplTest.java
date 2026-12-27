@@ -77,7 +77,7 @@ class PatientAccountServiceImplTest {
     }
 
     private static RegisterPatientAccountRequest request(String code, String citizenId, LocalDate dob) {
-        return new RegisterPatientAccountRequest(code, citizenId, dob, PASSWORD);
+        return new RegisterPatientAccountRequest(code, citizenId, dob, PASSWORD, true);
     }
 
     private static void assertRejected(Runnable call) {
@@ -109,7 +109,12 @@ class PatientAccountServiceImplTest {
 
         assertThat(patient.getUser()).isSameAs(account);
         verify(patientRepository).save(patient);
-        verify(audit).record(eq(account.getUserId()), eq("ADD"), eq("patient_account"), eq(CODE), anyString());
+        ArgumentCaptor<String> auditDiff = ArgumentCaptor.forClass(String.class);
+        verify(audit).record(eq(account.getUserId()), eq("ADD"), eq("patient_account"), eq(CODE), auditDiff.capture());
+        assertThat(auditDiff.getValue())
+                .contains("\"healthDataConsent\":\"true\"")
+                .doesNotContain(CITIZEN_ID)
+                .doesNotContain(PASSWORD);
     }
 
     @Test

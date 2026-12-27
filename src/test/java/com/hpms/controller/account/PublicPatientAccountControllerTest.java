@@ -31,7 +31,7 @@ class PublicPatientAccountControllerTest {
 
     private static final String URL = "/api/v1/public/patient-accounts";
     private static final String BODY = "{\"patientCode\":\"BN-26-0001\",\"citizenId\":\"079090000123\","
-            + "\"dateOfBirth\":\"1990-05-17\",\"password\":\"Patient#Pass123\"}";
+            + "\"dateOfBirth\":\"1990-05-17\",\"password\":\"Patient#Pass123\",\"healthDataConsent\":true}";
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PatientAccountService patientAccountService;
@@ -58,7 +58,7 @@ class PublicPatientAccountControllerTest {
 
         verify(patientAccountService).register(
                 new RegisterPatientAccountRequest("BN-26-0001", "079090000123", LocalDate.of(1990, 5, 17),
-                        "Patient#Pass123"), "203.0.113.9");
+                        "Patient#Pass123", true), "203.0.113.9");
     }
 
     @Test
@@ -69,7 +69,9 @@ class PublicPatientAccountControllerTest {
                 BODY.replace("Patient#Pass123", "weak"),
                 BODY.replace("079090000123", "123"),
                 BODY.replace("1990-05-17", "2999-01-01"),
-                BODY.replace("BN-26-0001", "")
+                BODY.replace("BN-26-0001", ""),
+                BODY.replace("\"healthDataConsent\":true", "\"healthDataConsent\":false"),
+                BODY.replace(",\"healthDataConsent\":true", "")
         };
         for (String body : bodies) {
             register(body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("SYS_002"));
