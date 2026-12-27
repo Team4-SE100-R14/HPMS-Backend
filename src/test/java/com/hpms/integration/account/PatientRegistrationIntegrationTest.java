@@ -70,7 +70,7 @@ class PatientRegistrationIntegrationTest extends AbstractIntegrationTest {
                     assertThat(entry.getActionType()).isEqualTo("ADD");
                     assertThat(entry.getDataEntity()).isEqualTo("patient_account");
                     assertThat(entry.getOutcome()).isEqualTo("SUCCESS");
-                    assertThat(entry.getChangeDiff())
+                    assertThat(entry.getChangeDiff().replace(" ", ""))
                             .contains("\"healthDataConsent\":\"true\"")
                             .doesNotContain(PASSWORD, record.citizenId());
                 });
