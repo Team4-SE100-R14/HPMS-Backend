@@ -70,7 +70,9 @@ class PatientRegistrationIntegrationTest extends AbstractIntegrationTest {
                     assertThat(entry.getActionType()).isEqualTo("ADD");
                     assertThat(entry.getDataEntity()).isEqualTo("patient_account");
                     assertThat(entry.getOutcome()).isEqualTo("SUCCESS");
-                    assertThat(entry.getChangeDiff()).doesNotContain(PASSWORD, record.citizenId());
+                    assertThat(entry.getChangeDiff())
+                            .contains("\"healthDataConsent\":\"true\"")
+                            .doesNotContain(PASSWORD, record.citizenId());
                 });
 
         // The new login works: the patient code is the username, and MFA enrolment comes next
@@ -125,6 +127,19 @@ class PatientRegistrationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/v1/public/patient-accounts").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/public/patient-accounts").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"patientCode\":\"" + record.code() + "\",\"citizenId\":\"" + record.citizenId()
+                                + "\",\"dateOfBirth\":\"" + DATE_OF_BIRTH + "\",\"password\":\"" + PASSWORD
+                                + "\",\"healthDataConsent\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("SYS_002"))
+                .andExpect(jsonPath("$.data.healthDataConsent").exists());
+        mockMvc.perform(post("/api/v1/public/patient-accounts").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"patientCode\":\"" + record.code() + "\",\"citizenId\":\"" + record.citizenId()
+                                + "\",\"dateOfBirth\":\"" + DATE_OF_BIRTH + "\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("SYS_002"))
+                .andExpect(jsonPath("$.data.healthDataConsent").exists());
 
         assertThat(userRepository.findByUsername(record.code())).isEmpty();
     }
@@ -189,7 +204,7 @@ class PatientRegistrationIntegrationTest extends AbstractIntegrationTest {
                 })
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"patientCode\":\"" + code + "\",\"citizenId\":\"" + citizenId + "\",\"dateOfBirth\":\""
-                        + dateOfBirth + "\",\"password\":\"" + password + "\"}"));
+                        + dateOfBirth + "\",\"password\":\"" + password + "\",\"healthDataConsent\":true}"));
     }
 
     private static String body(ResultActions result) throws Exception {

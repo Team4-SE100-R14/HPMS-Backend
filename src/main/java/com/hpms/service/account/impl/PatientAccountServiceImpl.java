@@ -96,7 +96,11 @@ public class PatientAccountServiceImpl implements PatientAccountService {
         patientRepository.save(patient);
 
         audit.record(account.getUserId(), AuditConstants.ACTION_ADD, AuditConstants.ENTITY_PATIENT_ACCOUNT,
-                patient.getPatientId(), AuditJson.object().put("channel", "self-registration").build());
+                patient.getPatientId(),
+                AuditJson.object()
+                        .put("channel", "self-registration")
+                        .put("healthDataConsent", "true")
+                        .build());
         log.info("Patient account created for patient code: {}", patient.getPatientId());
         return new PatientAccountResponse(patient.getPatientId(), account.getUsername());
     }
