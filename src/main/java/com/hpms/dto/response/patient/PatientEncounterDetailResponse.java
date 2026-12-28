@@ -20,11 +20,32 @@ public record PatientEncounterDetailResponse(
         String status,
         Doctor doctor,
         DiagnosisResponse diagnosis,
+        List<DiagnosisResponse> secondaryDiagnoses,
         String conclusion,
         String doctorInstructions,
         List<Prescription> prescriptions,
         List<ParaclinicalResult> paraclinicalResults
 ) {
+
+    public PatientEncounterDetailResponse {
+        secondaryDiagnoses = secondaryDiagnoses == null ? List.of() : List.copyOf(secondaryDiagnoses);
+    }
+
+    public PatientEncounterDetailResponse(
+            String encounterId,
+            LocalDate examDate,
+            Instant completedAt,
+            String status,
+            Doctor doctor,
+            DiagnosisResponse diagnosis,
+            String conclusion,
+            String doctorInstructions,
+            List<Prescription> prescriptions,
+            List<ParaclinicalResult> paraclinicalResults
+    ) {
+        this(encounterId, examDate, completedAt, status, doctor, diagnosis, List.of(),
+                conclusion, doctorInstructions, prescriptions, paraclinicalResults);
+    }
 
     public record Doctor(String fullName, String departmentName) {
     }

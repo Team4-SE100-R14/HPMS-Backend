@@ -19,10 +19,29 @@ public record TransferClinicalSummary(
         String chiefComplaint,
         String clinicalSymptoms,
         Diagnosis diagnosis,
+        List<Diagnosis> secondaryDiagnoses,
         List<ServiceResult> results,
         List<PendingService> pendingServices,
         List<MedicationLine> medications
 ) {
+
+    public TransferClinicalSummary {
+        secondaryDiagnoses = secondaryDiagnoses == null ? List.of() : List.copyOf(secondaryDiagnoses);
+    }
+
+    public TransferClinicalSummary(
+            String departmentName,
+            Instant treatmentFrom,
+            String chiefComplaint,
+            String clinicalSymptoms,
+            Diagnosis diagnosis,
+            List<ServiceResult> results,
+            List<PendingService> pendingServices,
+            List<MedicationLine> medications
+    ) {
+        this(departmentName, treatmentFrom, chiefComplaint, clinicalSymptoms, diagnosis, List.of(),
+                results, pendingServices, medications);
+    }
 
     /** The final diagnosis, or the preliminary one while there is no final one. */
     public record Diagnosis(String icd10Code, String diseaseName) {

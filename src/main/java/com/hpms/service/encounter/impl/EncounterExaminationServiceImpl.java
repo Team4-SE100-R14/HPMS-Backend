@@ -8,8 +8,10 @@ import com.hpms.constant.PiiConstants;
 import com.hpms.dto.request.encounter.SaveExaminationRequest;
 import com.hpms.dto.response.encounter.ExaminationResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.EncounterDiagnosis;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.patient.Patient;
+import com.hpms.enums.EncounterDiagnosisStage;
 import com.hpms.enums.EncounterStatus;
 import com.hpms.enums.PiiField;
 import com.hpms.exception.AppException;
@@ -19,6 +21,7 @@ import com.hpms.exception.PatientErrorCode;
 import com.hpms.exception.PiiDecryptionException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.EncounterDiagnosisRepository;
 import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
@@ -28,6 +31,7 @@ import com.hpms.service.security.pii.PiiProtector;
 import com.hpms.util.AuditJson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,8 +39,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Clinical examination documentation service (UC-EXAM-02 - Medical Notes & Diagnoses):
@@ -59,6 +67,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
     private static final String CARD_EXAMINATION = "examination";
 
     private final ClinicalEncounterRepository encounterRepository;
+    private final EncounterDiagnosisRepository encounterDiagnosisRepository;
     private final Icd10DiagnosisRepository icd10Repository;
     private final EncounterAccessPolicy accessPolicy;
     private final AccountAuditRecorder audit;
@@ -66,7 +75,9 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
     private final Clock clock;
     private final TransactionTemplate transaction;
 
+    @Autowired
     public EncounterExaminationServiceImpl(ClinicalEncounterRepository encounterRepository,
+                                           EncounterDiagnosisRepository encounterDiagnosisRepository,
                                            Icd10DiagnosisRepository icd10Repository,
                                            EncounterAccessPolicy accessPolicy,
                                            AccountAuditRecorder audit,
@@ -74,6 +85,7 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                                            Clock clock,
                                            PlatformTransactionManager transactionManager) {
         this.encounterRepository = encounterRepository;
+        this.encounterDiagnosisRepository = encounterDiagnosisRepository;
         this.icd10Repository = icd10Repository;
         this.accessPolicy = accessPolicy;
         this.audit = audit;
@@ -135,9 +147,11 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
         ExaminationDraftCommand draftCommand = ExaminationDraftCommand.from(request);
         Icd10Diagnosis preliminary = resolveCode(draftCommand.preliminaryCode());
         Icd10Diagnosis finalDiagnosis = resolveCode(draftCommand.finalCode());
+        List<Icd10Diagnosis> secondaryPreliminary = resolveCodes(draftCommand.secondaryPreliminaryCodes());
+        List<Icd10Diagnosis> secondaryFinal = resolveCodes(draftCommand.secondaryFinalCodes());
         try {
             return transaction.execute(status -> saveInTransaction(caller, encounterId, staffId, draftCommand,
-                    preliminary, finalDiagnosis));
+                    preliminary, finalDiagnosis, secondaryPreliminary, secondaryFinal));
         } catch (AppException refusal) {
             recordRefusal(caller, AuditConstants.ACTION_UPDATE, encounterId, refusal);
             throw refusal;
@@ -146,10 +160,15 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
 
     private ExaminationResponse saveInTransaction(Caller caller, String encounterId, String staffId,
                                                   ExaminationDraftCommand draftCommand,
-                                                  Icd10Diagnosis preliminary, Icd10Diagnosis finalDiagnosis) {
+                                                  Icd10Diagnosis preliminary, Icd10Diagnosis finalDiagnosis,
+                                                  List<Icd10Diagnosis> secondaryPreliminary,
+                                                  List<Icd10Diagnosis> secondaryFinal) {
         ClinicalEncounter encounter = encounterRepository.findByIdForUpdate(encounterId)
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.ENCOUNTER_NOT_FOUND));
         validateCanWriteExamination(staffId, encounter);
+
+        List<EncounterDiagnosis> existingDiagnoses =
+                encounterDiagnosisRepository.findByEncounterIdWithDiagnosis(encounterId);
 
         AuditJson changes = AuditJson.object();
         boolean changed = false;
@@ -167,21 +186,52 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
             encounter.setClinicalSymptoms(draftCommand.symptomsOrNull());
             changed = true;
         }
+
+        boolean preliminaryPrimaryChanged = false;
         if (draftCommand.preliminaryCode() != null
                 && !Objects.equals(codeOf(preliminary), codeOf(encounter.getPreliminaryDiagnosis()))) {
             changes.change("preliminaryIcd10Code", orEmpty(codeOf(encounter.getPreliminaryDiagnosis())),
                     orEmpty(codeOf(preliminary)));
             encounter.setPreliminaryDiagnosis(preliminary == null ? null
                     : icd10Repository.getReferenceById(preliminary.getIcd10Code()));
+            preliminaryPrimaryChanged = true;
             changed = true;
         }
+        boolean finalPrimaryChanged = false;
         if (draftCommand.finalCode() != null
                 && !Objects.equals(codeOf(finalDiagnosis), codeOf(encounter.getFinalDiagnosis()))) {
             changes.change("finalIcd10Code", orEmpty(codeOf(encounter.getFinalDiagnosis())),
                     orEmpty(codeOf(finalDiagnosis)));
             encounter.setFinalDiagnosis(finalDiagnosis == null ? null
                     : icd10Repository.getReferenceById(finalDiagnosis.getIcd10Code()));
+            finalPrimaryChanged = true;
             changed = true;
+        }
+
+        if (preliminaryPrimaryChanged || draftCommand.secondaryPreliminaryCodes() != null) {
+            boolean stageChanged = syncDiagnosisStage(
+                    encounterId,
+                    EncounterDiagnosisStage.PRELIMINARY,
+                    codeOf(encounter.getPreliminaryDiagnosis()),
+                    draftCommand.preliminaryCode() != null,
+                    secondaryPreliminary,
+                    existingDiagnoses,
+                    "secondaryPreliminaryIcd10Codes",
+                    changes);
+            changed = changed || stageChanged;
+        }
+
+        if (finalPrimaryChanged || draftCommand.secondaryFinalCodes() != null) {
+            boolean stageChanged = syncDiagnosisStage(
+                    encounterId,
+                    EncounterDiagnosisStage.FINAL,
+                    codeOf(encounter.getFinalDiagnosis()),
+                    draftCommand.finalCode() != null,
+                    secondaryFinal,
+                    existingDiagnoses,
+                    "secondaryFinalIcd10Codes",
+                    changes);
+            changed = changed || stageChanged;
         }
 
         if (changed) {
@@ -193,6 +243,80 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
         LocalDate hospitalToday = clock.instant().atZone(AccountConstants.HOSPITAL_ZONE).toLocalDate();
         boolean editable = accessPolicy.mayWriteExamination(staffId, encounter);
         return toExaminationResponse(encounter, editable, hospitalToday, clock.instant());
+    }
+
+    /**
+     * Synchronizes {@code encounter_diagnosis} rows for one stage (PRELIMINARY or FINAL).
+     * Returns {@code true} if the secondary code list changed (primary change is tracked by the caller).
+     */
+    private boolean syncDiagnosisStage(String encounterId,
+                                       EncounterDiagnosisStage stage,
+                                       String effectivePrimaryCode,
+                                       boolean primaryWasSent,
+                                       List<Icd10Diagnosis> requestedSecondaries,
+                                       List<EncounterDiagnosis> existingAll,
+                                       String auditFieldName,
+                                       AuditJson changes) {
+        List<String> previousSecondaryCodes = existingAll.stream()
+                .filter(d -> stage.name().equals(d.getDiagnosisStage()) && !Boolean.TRUE.equals(d.getIsPrimary()))
+                .map(EncounterDiagnosis::getIcd10Code)
+                .toList();
+
+        List<String> nextSecondaryCodes;
+        if (requestedSecondaries != null) {
+            // Secondary list was explicitly sent: deduplicate against effective primary
+            nextSecondaryCodes = requestedSecondaries.stream()
+                    .map(Icd10Diagnosis::getIcd10Code)
+                    .filter(code -> !code.equals(effectivePrimaryCode))
+                    .toList();
+            if (effectivePrimaryCode == null && !nextSecondaryCodes.isEmpty()) {
+                throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                        "Cần chọn chẩn đoán chính trước khi thêm chẩn đoán kèm theo");
+            }
+        } else if (primaryWasSent && effectivePrimaryCode == null) {
+            // Primary was explicitly cleared without specifying secondaries -> clear stage cleanly
+            nextSecondaryCodes = List.of();
+        } else {
+            // Preserve existing secondaries (minus the new primary if a secondary was promoted)
+            nextSecondaryCodes = previousSecondaryCodes.stream()
+                    .filter(code -> !code.equals(effectivePrimaryCode))
+                    .toList();
+        }
+
+        encounterDiagnosisRepository.deleteByEncounterIdAndStage(encounterId, stage.name());
+
+        List<EncounterDiagnosis> toSave = new ArrayList<>();
+        if (effectivePrimaryCode != null) {
+            toSave.add(EncounterDiagnosis.builder()
+                    .encounterId(encounterId)
+                    .diagnosisStage(stage.name())
+                    .icd10Code(effectivePrimaryCode)
+                    .isPrimary(true)
+                    .displayOrder(0)
+                    .diagnosis(icd10Repository.getReferenceById(effectivePrimaryCode))
+                    .build());
+        }
+        for (int i = 0; i < nextSecondaryCodes.size(); i++) {
+            String code = nextSecondaryCodes.get(i);
+            toSave.add(EncounterDiagnosis.builder()
+                    .encounterId(encounterId)
+                    .diagnosisStage(stage.name())
+                    .icd10Code(code)
+                    .isPrimary(false)
+                    .displayOrder(i + 1)
+                    .diagnosis(icd10Repository.getReferenceById(code))
+                    .build());
+        }
+        if (!toSave.isEmpty()) {
+            encounterDiagnosisRepository.saveAllAndFlush(toSave);
+        }
+
+        if (!previousSecondaryCodes.equals(nextSecondaryCodes)) {
+            changes.change(auditFieldName, String.join(",", previousSecondaryCodes),
+                    String.join(",", nextSecondaryCodes));
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -221,11 +345,15 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
      * Sanitized and trimmed examination update command payload.
      */
     private record ExaminationDraftCommand(String chiefComplaint, String symptoms,
-                                           String preliminaryCode, String finalCode) {
+                                           String preliminaryCode, String finalCode,
+                                           List<String> secondaryPreliminaryCodes,
+                                           List<String> secondaryFinalCodes) {
 
         static ExaminationDraftCommand from(SaveExaminationRequest request) {
             if (request == null || (request.chiefComplaint() == null && request.clinicalSymptoms() == null
-                    && request.preliminaryIcd10Code() == null && request.finalIcd10Code() == null)) {
+                    && request.preliminaryIcd10Code() == null && request.finalIcd10Code() == null
+                    && request.secondaryPreliminaryIcd10Codes() == null
+                    && request.secondaryFinalIcd10Codes() == null)) {
                 throw new AppException(SystemErrorCode.INVALID_PARAMETER,
                         "Cần gửi ít nhất một trường: lý do khám, triệu chứng hoặc mã chẩn đoán");
             }
@@ -244,7 +372,9 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
             }
             return new ExaminationDraftCommand(chiefComplaint, symptoms,
                     normalizedCode(request.preliminaryIcd10Code()),
-                    normalizedCode(request.finalIcd10Code()));
+                    normalizedCode(request.finalIcd10Code()),
+                    normalizedCodeList(request.secondaryPreliminaryIcd10Codes()),
+                    normalizedCodeList(request.secondaryFinalIcd10Codes()));
         }
 
         private static String normalizedCode(String code) {
@@ -253,6 +383,27 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
             }
             String stripped = code.strip();
             return stripped.isEmpty() ? "" : stripped.toUpperCase(Locale.ROOT);
+        }
+
+        private static List<String> normalizedCodeList(List<String> rawCodes) {
+            if (rawCodes == null) {
+                return null;
+            }
+            Set<String> unique = new LinkedHashSet<>();
+            for (String raw : rawCodes) {
+                if (raw == null) {
+                    continue;
+                }
+                String stripped = raw.strip();
+                if (!stripped.isEmpty()) {
+                    unique.add(stripped.toUpperCase(Locale.ROOT));
+                }
+            }
+            if (unique.size() > ClinicalConstants.MAX_SECONDARY_DIAGNOSES) {
+                throw new AppException(SystemErrorCode.INVALID_PARAMETER,
+                        "Tối đa " + ClinicalConstants.MAX_SECONDARY_DIAGNOSES + " chẩn đoán kèm theo");
+            }
+            return List.copyOf(unique);
         }
 
         String symptomsOrNull() {
@@ -273,6 +424,17 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                 .orElseThrow(() -> new AppException(ClinicalErrorCode.INVALID_ICD10_CODE));
     }
 
+    private List<Icd10Diagnosis> resolveCodes(List<String> codes) {
+        if (codes == null) {
+            return null;
+        }
+        List<Icd10Diagnosis> resolved = new ArrayList<>(codes.size());
+        for (String code : codes) {
+            resolved.add(resolveCode(code));
+        }
+        return resolved;
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
@@ -288,9 +450,26 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
         String emergencyContactName = patient == null ? null : patient.getEmergencyContactName();
         String emergencyContactPhoneMasked = patient == null ? null
                 : protector.maskedView(PiiField.EMERGENCY_CONTACT_PHONE, patient.getEmergencyContactPhone());
+
+        List<EncounterDiagnosis> allDiagnoses =
+                encounterDiagnosisRepository.findByEncounterIdWithDiagnosis(encounter.getEncounterId());
+        List<ExaminationResponse.Diagnosis> secondaryPreliminary = allDiagnoses.stream()
+                .filter(d -> EncounterDiagnosisStage.PRELIMINARY.name().equals(d.getDiagnosisStage())
+                        && !Boolean.TRUE.equals(d.getIsPrimary()))
+                .map(d -> ExaminationResponse.Diagnosis.from(d.getDiagnosis()))
+                .filter(Objects::nonNull)
+                .toList();
+        List<ExaminationResponse.Diagnosis> secondaryFinal = allDiagnoses.stream()
+                .filter(d -> EncounterDiagnosisStage.FINAL.name().equals(d.getDiagnosisStage())
+                        && !Boolean.TRUE.equals(d.getIsPrimary()))
+                .map(d -> ExaminationResponse.Diagnosis.from(d.getDiagnosis()))
+                .filter(Objects::nonNull)
+                .toList();
+
         return ExaminationResponse.from(encounter, editable, hospitalToday, savedAt,
                 citizenIdMasked, phoneNumberMasked, healthInsuranceNumber,
-                emergencyContactName, emergencyContactPhoneMasked);
+                emergencyContactName, emergencyContactPhoneMasked,
+                secondaryPreliminary, secondaryFinal);
     }
 
     private String revealInsuranceNumber(Patient patient) {

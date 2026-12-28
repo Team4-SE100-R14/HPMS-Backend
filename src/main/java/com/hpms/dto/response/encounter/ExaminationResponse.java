@@ -8,6 +8,7 @@ import com.hpms.enums.EncounterStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.List;
 
 /**
  * An examination as the doctor's screen shows it: who the patient is, the visit, and what has been saved so far.
@@ -34,8 +35,36 @@ public record ExaminationResponse(
         String clinicalSymptoms,
         Diagnosis preliminaryDiagnosis,
         Diagnosis finalDiagnosis,
+        List<Diagnosis> secondaryPreliminaryDiagnoses,
+        List<Diagnosis> secondaryFinalDiagnoses,
         @JsonInclude(JsonInclude.Include.NON_NULL) Instant savedAt
 ) {
+
+    public ExaminationResponse {
+        secondaryPreliminaryDiagnoses = secondaryPreliminaryDiagnoses == null
+                ? List.of() : List.copyOf(secondaryPreliminaryDiagnoses);
+        secondaryFinalDiagnoses = secondaryFinalDiagnoses == null
+                ? List.of() : List.copyOf(secondaryFinalDiagnoses);
+    }
+
+    public ExaminationResponse(
+            String encounterId,
+            String status,
+            boolean editable,
+            Patient patient,
+            Integer queueNumber,
+            String departmentCode,
+            Instant startedAt,
+            String chiefComplaint,
+            String clinicalSymptoms,
+            Diagnosis preliminaryDiagnosis,
+            Diagnosis finalDiagnosis,
+            Instant savedAt
+    ) {
+        this(encounterId, status, editable, patient, queueNumber, departmentCode, startedAt,
+                chiefComplaint, clinicalSymptoms, preliminaryDiagnosis, finalDiagnosis,
+                List.of(), List.of(), savedAt);
+    }
 
     /** Maps from a ClinicalEncounter entity to the ExaminationResponse DTO projection. */
     public static ExaminationResponse from(ClinicalEncounter encounter, boolean editable,
@@ -43,6 +72,19 @@ public record ExaminationResponse(
                                            String citizenIdMasked, String phoneNumberMasked,
                                            String healthInsuranceNumber, String emergencyContactName,
                                            String emergencyContactPhoneMasked) {
+        return from(encounter, editable, hospitalToday, savedAt, citizenIdMasked, phoneNumberMasked,
+                healthInsuranceNumber, emergencyContactName, emergencyContactPhoneMasked,
+                List.of(), List.of());
+    }
+
+    /** Maps from a ClinicalEncounter entity plus its secondary diagnoses to the ExaminationResponse DTO. */
+    public static ExaminationResponse from(ClinicalEncounter encounter, boolean editable,
+                                           LocalDate hospitalToday, Instant savedAt,
+                                           String citizenIdMasked, String phoneNumberMasked,
+                                           String healthInsuranceNumber, String emergencyContactName,
+                                           String emergencyContactPhoneMasked,
+                                           List<Diagnosis> secondaryPreliminaryDiagnoses,
+                                           List<Diagnosis> secondaryFinalDiagnoses) {
         return new ExaminationResponse(
                 encounter.getEncounterId(),
                 EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()),
@@ -56,6 +98,8 @@ public record ExaminationResponse(
                 encounter.getClinicalSymptoms(),
                 Diagnosis.from(encounter.getPreliminaryDiagnosis()),
                 Diagnosis.from(encounter.getFinalDiagnosis()),
+                secondaryPreliminaryDiagnoses,
+                secondaryFinalDiagnoses,
                 savedAt
         );
     }

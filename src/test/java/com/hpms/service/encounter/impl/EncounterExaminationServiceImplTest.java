@@ -5,12 +5,15 @@ import com.hpms.dto.response.encounter.ExaminationResponse;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.EncounterDiagnosis;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.patient.Patient;
+import com.hpms.enums.EncounterDiagnosisStage;
 import com.hpms.exception.AppException;
 import com.hpms.exception.ClinicalErrorCode;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.EncounterDiagnosisRepository;
 import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.service.encounter.Caller;
 import com.hpms.service.encounter.EncounterAccessPolicy;
@@ -34,6 +37,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -55,6 +59,7 @@ class EncounterExaminationServiceImplTest {
     private static final String ENCOUNTER = "PK-26-0128";
 
     @Mock private ClinicalEncounterRepository encounterRepository;
+    @Mock private EncounterDiagnosisRepository encounterDiagnosisRepository;
     @Mock private Icd10DiagnosisRepository icd10Repository;
     @Mock private MedicalStaffRepository medicalStaffRepository;
     @Mock private AccountAuditRecorder audit;
@@ -96,10 +101,11 @@ class EncounterExaminationServiceImplTest {
         when(icd10Repository.findById("J18")).thenReturn(Optional.of(j18));
         when(icd10Repository.getReferenceById("J06")).thenReturn(j06);
         when(icd10Repository.getReferenceById("J18")).thenReturn(j18);
+        when(encounterDiagnosisRepository.findByEncounterIdWithDiagnosis(ENCOUNTER)).thenReturn(List.of());
         when(transactionManager.getTransaction(org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(call -> new SimpleTransactionStatus());
 
-        service = new EncounterExaminationServiceImpl(encounterRepository, icd10Repository,
+        service = new EncounterExaminationServiceImpl(encounterRepository, encounterDiagnosisRepository, icd10Repository,
                 new EncounterAccessPolicy(medicalStaffRepository, encounterRepository), audit, protector,
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
@@ -448,5 +454,53 @@ class EncounterExaminationServiceImplTest {
                 diff.capture());
         assertThat(diff.getValue()).contains("CLI_002");
         verify(audit, never()).record(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Saves primary and multiple secondary ICD-10 diagnoses for both PRELIMINARY and FINAL stages")
+    void savesMultipleDiagnosesForBothStages() {
+        Icd10Diagnosis i10 = Icd10Diagnosis.builder().icd10Code("I10").diseaseNameVi("Tăng huyết áp vô căn")
+                .isActive(true).build();
+        Icd10Diagnosis e11 = Icd10Diagnosis.builder().icd10Code("E11").diseaseNameVi("Đái tháo đường typ 2")
+                .isActive(true).build();
+        when(icd10Repository.findById("I10")).thenReturn(Optional.of(i10));
+        when(icd10Repository.findById("E11")).thenReturn(Optional.of(e11));
+
+        when(encounterDiagnosisRepository.findByEncounterIdWithDiagnosis(ENCOUNTER))
+                .thenReturn(List.of())
+                .thenReturn(List.of(
+                        EncounterDiagnosis.builder().encounterId(ENCOUNTER)
+                                .diagnosisStage(EncounterDiagnosisStage.PRELIMINARY.name())
+                                .icd10Code("J06").isPrimary(true).displayOrder(0).diagnosis(j06).build(),
+                        EncounterDiagnosis.builder().encounterId(ENCOUNTER)
+                                .diagnosisStage(EncounterDiagnosisStage.PRELIMINARY.name())
+                                .icd10Code("I10").isPrimary(false).displayOrder(1).diagnosis(i10).build(),
+                        EncounterDiagnosis.builder().encounterId(ENCOUNTER)
+                                .diagnosisStage(EncounterDiagnosisStage.FINAL.name())
+                                .icd10Code("J18").isPrimary(true).displayOrder(0).diagnosis(j18).build(),
+                        EncounterDiagnosis.builder().encounterId(ENCOUNTER)
+                                .diagnosisStage(EncounterDiagnosisStage.FINAL.name())
+                                .icd10Code("I10").isPrimary(false).displayOrder(1).diagnosis(i10).build(),
+                        EncounterDiagnosis.builder().encounterId(ENCOUNTER)
+                                .diagnosisStage(EncounterDiagnosisStage.FINAL.name())
+                                .icd10Code("E11").isPrimary(false).displayOrder(2).diagnosis(e11).build()
+                ));
+
+        SaveExaminationRequest req = new SaveExaminationRequest(
+                null, null, "J06", "J18", List.of("i10", "J06"), List.of("I10", "e11", "I10"));
+        ExaminationResponse saved = service.save(caller, ENCOUNTER, req);
+
+        assertThat(saved.preliminaryDiagnosis().icd10Code()).isEqualTo("J06");
+        assertThat(saved.secondaryPreliminaryDiagnoses())
+                .extracting(ExaminationResponse.Diagnosis::icd10Code)
+                .containsExactly("I10");
+        assertThat(saved.finalDiagnosis().icd10Code()).isEqualTo("J18");
+        assertThat(saved.secondaryFinalDiagnoses())
+                .extracting(ExaminationResponse.Diagnosis::icd10Code)
+                .containsExactly("I10", "E11");
+
+        // Rejects secondary diagnoses when no primary diagnosis is selected for that stage
+        assertSaveRefusedWith("SYS_006", new SaveExaminationRequest(
+                null, null, "", null, List.of("I10"), null));
     }
 }

@@ -7,6 +7,7 @@ import com.hpms.dto.response.patient.DiagnosisResponse;
 import com.hpms.dto.response.patient.PatientEncounterDetailResponse;
 import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.EncounterDiagnosis;
 import com.hpms.entity.consultation.Icd10Diagnosis;
 import com.hpms.entity.paraclinical.MediaAttachment;
 import com.hpms.entity.paraclinical.ParaclinicalOrderDetail;
@@ -14,11 +15,13 @@ import com.hpms.entity.patient.Patient;
 import com.hpms.entity.prescription.Medication;
 import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
+import com.hpms.enums.EncounterDiagnosisStage;
 import com.hpms.enums.EncounterStatus;
 import com.hpms.enums.ParaclinicalStatus;
 import com.hpms.exception.AppException;
 import com.hpms.exception.PatientErrorCode;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.EncounterDiagnosisRepository;
 import com.hpms.repository.consultation.PatientEncounterRow;
 import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
@@ -51,6 +54,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
 
     private final PortalPatientResolver patients;
     private final ClinicalEncounterRepository encounterRepository;
+    private final EncounterDiagnosisRepository encounterDiagnosisRepository;
     private final PrescriptionRepository prescriptionRepository;
     private final PrescriptionDetailRepository prescriptionDetailRepository;
     private final ParaclinicalOrderDetailRepository resultRepository;
@@ -59,6 +63,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
 
     public PatientEncounterPortalServiceImpl(PortalPatientResolver patients,
                                              ClinicalEncounterRepository encounterRepository,
+                                             EncounterDiagnosisRepository encounterDiagnosisRepository,
                                              PrescriptionRepository prescriptionRepository,
                                              PrescriptionDetailRepository prescriptionDetailRepository,
                                              ParaclinicalOrderDetailRepository resultRepository,
@@ -66,6 +71,7 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
                                              AccountAuditRecorder audit) {
         this.patients = patients;
         this.encounterRepository = encounterRepository;
+        this.encounterDiagnosisRepository = encounterDiagnosisRepository;
         this.prescriptionRepository = prescriptionRepository;
         this.prescriptionDetailRepository = prescriptionDetailRepository;
         this.resultRepository = resultRepository;
@@ -120,11 +126,21 @@ public class PatientEncounterPortalServiceImpl implements PatientEncounterPortal
         Map<String, List<PrescriptionDetail>> medicinesByPrescription = medicinesByPrescriptionId(prescriptions);
         List<PatientEncounterDetailResponse.ParaclinicalResult> results = completedResultsOf(encounterId);
 
+        List<DiagnosisResponse> secondaryDiagnoses = encounterDiagnosisRepository
+                .findByEncounterIdAndStageWithDiagnosis(encounterId, EncounterDiagnosisStage.FINAL.name()).stream()
+                .filter(d -> !Boolean.TRUE.equals(d.getIsPrimary()))
+                .map(EncounterDiagnosis::getDiagnosis)
+                .map(PatientEncounterPortalServiceImpl::diagnosisOf)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+
         PatientEncounterDetailResponse response = new PatientEncounterDetailResponse(
                 encounter.getEncounterId(),
                 hospitalDayOf(encounter.getStartedAt() != null ? encounter.getStartedAt() : encounter.getExamDateTime()),
                 encounter.getCompletionTime(),
-                EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()), doctorOf(encounter), diagnosisOf(encounter.getFinalDiagnosis()),
+                EncounterStatus.reportedStatus(encounter.getStatus(), encounter.getClosureNote()), doctorOf(encounter),
+                diagnosisOf(encounter.getFinalDiagnosis()),
+                secondaryDiagnoses,
                 encounter.getTreatmentConclusion(), joinedInstructionsOf(prescriptions),
                 prescriptions.stream().map(prescription -> toPrescription(prescription,
                         medicinesByPrescription.getOrDefault(prescription.getPrescriptionId(), List.of()))).toList(),
