@@ -44,8 +44,8 @@ class PatientIntakeControllerTest {
             "Nguyễn Văn A", LocalDate.of(1990, 5, 17), "MALE", "079xxxxxx123", "090xxxx567", "Lê Thị B",
             "091xxxx999", LocalDate.of(2026, 11, 12));
     private static final String REGISTRATION = "{\"fullName\":\"Nguyễn Văn A\",\"dateOfBirth\":\"1990-05-17\","
-            + "\"gender\":\"MALE\",\"phoneNumber\":\"0905000567\",\"emergencyContactName\":\"Lê Thị B\","
-            + "\"emergencyContactPhone\":\"0915000999\"}";
+            + "\"gender\":\"MALE\",\"phoneNumber\":\"0905000567\",\"citizenId\":\"079090000123\","
+            + "\"emergencyContactName\":\"Lê Thị B\",\"emergencyContactPhone\":\"0915000999\"}";
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PatientSearchService searchService;
@@ -160,10 +160,11 @@ class PatientIntakeControllerTest {
         String[] bodies = {
                 "{}",
                 REGISTRATION.replace("\"emergencyContactName\":\"Lê Thị B\",", ""),
+                REGISTRATION.replace("\"citizenId\":\"079090000123\",", ""),
                 REGISTRATION.replace("MALE", "ROBOT"),
                 REGISTRATION.replace("0905000567", "12345"),
                 REGISTRATION.replace("1990-05-17", "2999-01-01"),
-                REGISTRATION.replace("}", ",\"citizenId\":\"123\"}"),
+                REGISTRATION.replace("079090000123", "123"),
                 REGISTRATION.replace("}", ",\"healthInsuranceNumber\":\"x\"}")
         };
         for (String body : bodies) {

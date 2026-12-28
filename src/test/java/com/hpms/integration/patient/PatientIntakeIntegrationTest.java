@@ -107,17 +107,17 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Optional details may be left out")
+    @DisplayName("Optional details (health insurance and address) may be left out while CCCD is persisted")
     void optionalDetailsMayBeOmitted() throws Exception {
-        String body = json(name, BORN.toString(), "FEMALE", phone, "Trần Thị B", emergencyPhone, null, null, null);
+        String body = json(name, BORN.toString(), "FEMALE", phone, "Trần Thị B", emergencyPhone, citizenId, null, null);
 
         register(token("RECEPTIONIST"), body).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.patient.citizenIdMasked").doesNotExist());
+                .andExpect(jsonPath("$.data.patient.citizenIdMasked").value(masked(citizenId)));
 
         Patient saved = patientRepository.findAll().stream()
                 .filter(p -> name.equals(p.getFullName())).findFirst().orElseThrow();
         assertThat(saved.getAddress()).isNull();
-        assertThat(saved.getCitizenIdHash()).isNull();
+        assertThat(saved.getCitizenIdHash()).isEqualTo(protector.searchHash(PiiField.CITIZEN_ID, citizenId));
         assertThat(saved.getHealthInsuranceNumberHash()).isNull();
     }
 
@@ -152,10 +152,10 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
     void duplicateInsuranceIsRefused() throws Exception {
         String token = token("RECEPTIONIST");
         String insurance = "DN" + digits(12);
-        register(token, json(name, BORN.toString(), "MALE", phone, "Lê C", emergencyPhone, null, insurance, "1 A St"))
+        register(token, json(name, BORN.toString(), "MALE", phone, "Lê C", emergencyPhone, citizenId, insurance, "1 A St"))
                 .andExpect(status().isCreated());
 
-        register(token, json(name, BORN.toString(), "MALE", "093" + digits(7), "Lê C", emergencyPhone, null,
+        register(token, json(name, BORN.toString(), "MALE", "093" + digits(7), "Lê C", emergencyPhone, "079" + digits(9),
                 insurance.toLowerCase(), null))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("PAT_009"));
     }
@@ -167,17 +167,20 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
         long patients = patientRepository.count();
 
         // no emergency contact
-        register(token, json(name, BORN.toString(), "MALE", phone, null, null, null, null, null))
+        register(token, json(name, BORN.toString(), "MALE", phone, null, null, citizenId, null, null))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("SYS_002"));
+        // missing CCCD
+        register(token, json(name, BORN.toString(), "MALE", phone, "Lê C", emergencyPhone, null, null, null))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("SYS_002"));
         // CCCD with 11 digits
         register(token, registration("07909500012", phone)).andExpect(status().isBadRequest());
         // born in the future
         register(token, json(name, LocalDate.now().plusDays(1).toString(), "MALE", phone, "Lê C", emergencyPhone,
-                null, null, null)).andExpect(status().isBadRequest());
+                citizenId, null, null)).andExpect(status().isBadRequest());
         // unknown gender, bad phone
-        register(token, json(name, BORN.toString(), "ROBOT", phone, "Lê C", emergencyPhone, null, null, null))
+        register(token, json(name, BORN.toString(), "ROBOT", phone, "Lê C", emergencyPhone, citizenId, null, null))
                 .andExpect(status().isBadRequest());
-        register(token, json(name, BORN.toString(), "MALE", "12345", "Lê C", emergencyPhone, null, null, null))
+        register(token, json(name, BORN.toString(), "MALE", "12345", "Lê C", emergencyPhone, citizenId, null, null))
                 .andExpect(status().isBadRequest());
         register(token, "{}").andExpect(status().isBadRequest());
 
