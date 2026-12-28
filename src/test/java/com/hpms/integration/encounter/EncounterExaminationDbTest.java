@@ -7,6 +7,7 @@ import com.hpms.dto.response.encounter.ExaminationResponse;
 import com.hpms.exception.AppException;
 import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.EncounterDiagnosisRepository;
 import com.hpms.repository.consultation.Icd10DiagnosisRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderRepository;
 import com.hpms.repository.prescription.PrescriptionRepository;
@@ -41,6 +42,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -79,6 +81,7 @@ class EncounterExaminationDbTest {
     private final Caller caller = new Caller("usr_doctor", "DOCTOR", Set.of("DEP_T"));
 
     @Autowired private ClinicalEncounterRepository encounters;
+    @Autowired private EncounterDiagnosisRepository encounterDiagnoses;
     @Autowired private Icd10DiagnosisRepository icd10;
     @Autowired private MedicalStaffRepository staff;
     @Autowired private ParaclinicalOrderRepository orders;
@@ -102,8 +105,8 @@ class EncounterExaminationDbTest {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         byte[] key = new byte[32];
         PiiProtector protector = new PiiProtector(new AesGcmPiiCipher(key), new PiiBlindIndex(key));
-        examination = new EncounterExaminationServiceImpl(encounters, icd10, policy, audit, protector, clock,
-                transactionManager);
+        examination = new EncounterExaminationServiceImpl(encounters, encounterDiagnoses, icd10, policy, audit,
+                protector, clock, transactionManager);
         signOff = new EncounterSignOffServiceImpl(encounters, orders, prescriptions, transfers, staff, policy, audit,
                 clock, transactionManager);
 
@@ -256,5 +259,36 @@ class EncounterExaminationDbTest {
 
         Mockito.verify(audit, Mockito.times(1)).record(Mockito.eq("usr_doctor"), Mockito.eq("UPDATE"),
                 Mockito.eq("clinical_encounter"), Mockito.eq(ENCOUNTER), anyString());
+    }
+
+    @Test
+    @DisplayName("Persists multiple ICD-10 diagnoses per stage and locks encounter_diagnosis rows on sign-off")
+    void multipleDiagnosesPersistAndLockOnSignOff() {
+        jdbc.update("INSERT INTO icd10_diagnosis (icd10_code, disease_name_vi, disease_name_en, is_active) VALUES "
+                + "('I10', 'Bệnh tăng huyết áp vô căn', 'Essential hypertension', TRUE), "
+                + "('E11', 'Đái tháo đường typ 2', 'Type 2 diabetes mellitus', TRUE)");
+
+        SaveExaminationRequest multi = new SaveExaminationRequest(
+                null, "Sốt cao, ho nhiều có đờm", "J06", "J18",
+                List.of("I10"), List.of("I10", "E11"));
+        ExaminationResponse saved = examination.save(caller, ENCOUNTER, multi);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(saved.preliminaryDiagnosis().icd10Code()).isEqualTo("J06");
+        assertThat(saved.secondaryPreliminaryDiagnoses())
+                .extracting(ExaminationResponse.Diagnosis::icd10Code).containsExactly("I10");
+        assertThat(saved.finalDiagnosis().icd10Code()).isEqualTo("J18");
+        assertThat(saved.secondaryFinalDiagnoses())
+                .extracting(ExaminationResponse.Diagnosis::icd10Code).containsExactly("I10", "E11");
+
+        signOff.signOff(ENCOUNTER, new SignOffRequest("Viêm phổi kèm tăng huyết áp và đái tháo đường"), "usr_doctor");
+        entityManager.flush();
+
+        // Immutability trigger blocks direct mutation of encounter_diagnosis after sign-off
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO encounter_diagnosis (encounter_id, diagnosis_stage, icd10_code, is_primary, display_order) "
+                        + "VALUES (?, 'FINAL', 'J06', FALSE, 3)", ENCOUNTER))
+                .isInstanceOf(Exception.class);
     }
 }

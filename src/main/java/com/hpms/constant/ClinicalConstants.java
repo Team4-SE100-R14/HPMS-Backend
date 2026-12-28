@@ -45,6 +45,9 @@ public final class ClinicalConstants {
     /** Longest treatment conclusion accepted at sign-off. */
     public static final int CONCLUSION_MAX = 2000;
 
+    /** Maximum secondary/comorbid ICD-10 diagnoses per stage (PRELIMINARY or FINAL). */
+    public static final int MAX_SECONDARY_DIAGNOSES = 10;
+
     /** {@code prescription.status} of a prescription still being edited; it blocks the sign-off. */
     public static final String PRESCRIPTION_DRAFT = PrescriptionStatus.DRAFT.name();
 

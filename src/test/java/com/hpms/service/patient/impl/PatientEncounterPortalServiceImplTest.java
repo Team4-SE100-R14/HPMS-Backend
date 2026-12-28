@@ -5,7 +5,9 @@ import com.hpms.dto.response.patient.PatientEncounterSummaryResponse;
 import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.consultation.EncounterDiagnosis;
 import com.hpms.entity.consultation.Icd10Diagnosis;
+import com.hpms.enums.EncounterDiagnosisStage;
 import com.hpms.entity.paraclinical.MediaAttachment;
 import com.hpms.entity.paraclinical.ParaclinicalOrderDetail;
 import com.hpms.entity.paraclinical.ParaclinicalService;
@@ -15,6 +17,7 @@ import com.hpms.entity.prescription.Prescription;
 import com.hpms.entity.prescription.PrescriptionDetail;
 import com.hpms.exception.AppException;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.consultation.EncounterDiagnosisRepository;
 import com.hpms.repository.consultation.PatientEncounterRow;
 import com.hpms.repository.paraclinical.MediaAttachmentRepository;
 import com.hpms.repository.paraclinical.ParaclinicalOrderDetailRepository;
@@ -60,6 +63,7 @@ class PatientEncounterPortalServiceImplTest {
 
     @Mock private PatientRepository patientRepository;
     @Mock private ClinicalEncounterRepository encounterRepository;
+    @Mock private EncounterDiagnosisRepository encounterDiagnosisRepository;
     @Mock private PrescriptionRepository prescriptionRepository;
     @Mock private PrescriptionDetailRepository prescriptionDetailRepository;
     @Mock private ParaclinicalOrderDetailRepository resultRepository;
@@ -86,9 +90,12 @@ class PatientEncounterPortalServiceImplTest {
                 .treatmentConclusion("Bệnh nhân tuân thủ phác đồ thuốc, tái khám sau 30 ngày.").build();
         when(encounterRepository.findWithDoctorAndDiagnosisById(ENCOUNTER)).thenReturn(Optional.of(encounter));
 
+        when(encounterDiagnosisRepository.findByEncounterIdAndStageWithDiagnosis(
+                ENCOUNTER, EncounterDiagnosisStage.FINAL.name())).thenReturn(List.of());
+
         service = new PatientEncounterPortalServiceImpl(new PortalPatientResolver(patientRepository, audit),
-                encounterRepository, prescriptionRepository, prescriptionDetailRepository, resultRepository,
-                attachmentRepository, audit);
+                encounterRepository, encounterDiagnosisRepository, prescriptionRepository,
+                prescriptionDetailRepository, resultRepository, attachmentRepository, audit);
     }
 
     private static void assertRefusedWith(Runnable call, String code) {
