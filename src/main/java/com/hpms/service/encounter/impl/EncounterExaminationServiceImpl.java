@@ -293,19 +293,22 @@ public class EncounterExaminationServiceImpl implements EncounterExaminationServ
                     .icd10Code(effectivePrimaryCode)
                     .isPrimary(true)
                     .displayOrder(0)
+                    .diagnosis(icd10Repository.getReferenceById(effectivePrimaryCode))
                     .build());
         }
         for (int i = 0; i < nextSecondaryCodes.size(); i++) {
+            String code = nextSecondaryCodes.get(i);
             toSave.add(EncounterDiagnosis.builder()
                     .encounterId(encounterId)
                     .diagnosisStage(stage.name())
-                    .icd10Code(nextSecondaryCodes.get(i))
+                    .icd10Code(code)
                     .isPrimary(false)
                     .displayOrder(i + 1)
+                    .diagnosis(icd10Repository.getReferenceById(code))
                     .build());
         }
         if (!toSave.isEmpty()) {
-            encounterDiagnosisRepository.saveAll(toSave);
+            encounterDiagnosisRepository.saveAllAndFlush(toSave);
         }
 
         if (!previousSecondaryCodes.equals(nextSecondaryCodes)) {
