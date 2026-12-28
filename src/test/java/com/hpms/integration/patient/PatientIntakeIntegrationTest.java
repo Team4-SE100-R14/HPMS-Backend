@@ -261,6 +261,7 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
         for (String criteria : new String[] {
                 "{\"citizenId\":\"" + citizenId + "\"}",
                 "{\"phoneNumber\":\"" + phone + "\"}",
+                "{\"fullName\":\"" + name.toUpperCase() + "\"}",
                 "{\"fullName\":\"" + name.toUpperCase() + "\",\"dateOfBirth\":\"" + BORN + "\"}"}) {
             String found = search(token, criteria)
                     .andExpect(status().isOk())
@@ -323,7 +324,7 @@ class PatientIntakeIntegrationTest extends AbstractIntegrationTest {
         for (String criteria : new String[] {
                 "{}",
                 "{\"citizenId\":\"" + citizenId + "\",\"phoneNumber\":\"" + phone + "\"}",
-                "{\"fullName\":\"" + name + "\"}",
+                "{\"fullName\":\"A\"}",
                 "{\"dateOfBirth\":\"" + BORN + "\"}",
                 "{\"citizenId\":\"" + citizenId + "\",\"fullName\":\"" + name + "\",\"dateOfBirth\":\"" + BORN + "\"}"}) {
             search(token, criteria).andExpect(status().isBadRequest())

@@ -71,6 +71,7 @@ public class PatientSearchServiceImpl implements PatientSearchService {
                     protector.searchHash(PiiField.CITIZEN_ID, citizenId), LIMIT);
             case PHONE_NUMBER -> patientRepository.searchByPhoneNumberHash(
                     protector.searchHash(PiiField.PHONE_NUMBER, phoneNumber), LIMIT);
+            case NAME -> patientRepository.searchByName(likePattern(fullName), LIMIT);
             case NAME_AND_BIRTH_DATE -> patientRepository.searchByNameAndBirthDate(
                     likePattern(fullName), dateOfBirth, LIMIT);
             case INVALID -> throw new IllegalStateException("Handled above");
@@ -130,10 +131,14 @@ public class PatientSearchServiceImpl implements PatientSearchService {
         if (phoneNumber != null) {
             return PatientSearchCriterion.PHONE_NUMBER;
         }
-        // A name needs the date of birth and the other way round
-        return fullName != null && dateOfBirth != null
-                ? PatientSearchCriterion.NAME_AND_BIRTH_DATE
-                : PatientSearchCriterion.INVALID;
+        // Date of birth narrows a name lookup; a name alone requires at least 2 characters.
+        if (fullName != null && dateOfBirth != null) {
+            return PatientSearchCriterion.NAME_AND_BIRTH_DATE;
+        }
+        if (fullName != null && fullName.length() >= 2) {
+            return PatientSearchCriterion.NAME;
+        }
+        return PatientSearchCriterion.INVALID;
     }
 
     /** The name in its accent-free search form as a {@code LIKE} pattern, with typed wildcards made literal. */

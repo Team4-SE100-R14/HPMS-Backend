@@ -13,7 +13,7 @@ public enum PatientErrorCode implements BaseErrorCode {
     INSURANCE_NUMBER_ALREADY_EXISTS("PAT_009",
             "Số thẻ BHYT đã được sử dụng cho bệnh nhân khác", HttpStatus.CONFLICT),
     SEARCH_CRITERIA_INVALID("PAT_010",
-            "Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên kèm ngày sinh",
+            "Chỉ tìm theo một trong các tiêu chí: số CCCD, số điện thoại, hoặc họ tên (tối thiểu 2 ký tự, có thể kèm ngày sinh)",
             HttpStatus.BAD_REQUEST),
     REGISTRATION_BUSY("PAT_011",
             "Hệ thống đang bận do nhiều lượt đăng ký cùng lúc. Vui lòng thử lại sau ít phút.",
