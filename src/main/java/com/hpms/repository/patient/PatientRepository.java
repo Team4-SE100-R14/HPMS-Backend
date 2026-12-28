@@ -41,6 +41,13 @@ public interface PatientRepository extends JpaRepository<Patient, String>, JpaSp
     List<PatientSearchRow> searchByPhoneNumberHash(@Param("hash") String hash, Pageable limit);
 
     /**
+     * Lookup by a name fragment alone, ignoring case and tone marks. {@code namePattern} is a {@code LIKE} pattern
+     * over {@code VietnameseText.toSearchForm}, whose wildcards typed by the user were escaped with {@code !}.
+     */
+    @Query(SEARCH_SELECT + "where p.fullNameSearch like :namePattern escape '!' order by p.fullName, p.patientId")
+    List<PatientSearchRow> searchByName(@Param("namePattern") String namePattern, Pageable limit);
+
+    /**
      * Lookup by exact date of birth and a name fragment, ignoring case and tone marks. {@code namePattern} is a
      * {@code LIKE} pattern over {@code VietnameseText.toSearchForm}, whose wildcards typed by the user were
      * escaped with {@code !}.
