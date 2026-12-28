@@ -22,13 +22,13 @@ ON CONFLICT DO NOTHING;
 
 -- Two patients (SRS format BN-YY-xxxx)
 INSERT INTO patient (
-    patient_id, full_name, date_of_birth, gender, phone_number, address,
+    patient_id, full_name, date_of_birth, gender, citizen_id, phone_number, address,
     emergency_contact_name, emergency_contact_phone, registration_date
 )
 VALUES
-    ('BN-26-9001', 'Tran Van B', '1968-02-11', 'MALE', '0911000001', '8 Le Loi, District 1, HCMC',
+    ('BN-26-9001', 'Tran Van B', '1968-02-11', 'MALE', '079068009001', '0911000001', '8 Le Loi, District 1, HCMC',
      'Tran Thi C (Spouse)', '0911000101', CURRENT_DATE),
-    ('BN-26-9002', 'Nguyen Thi D', '1975-09-30', 'FEMALE', '0911000002', '21 Hai Ba Trung, District 3, HCMC',
+    ('BN-26-9002', 'Nguyen Thi D', '1975-09-30', 'FEMALE', '079175009002', '0911000002', '21 Hai Ba Trung, District 3, HCMC',
      'Nguyen Van E (Son)', '0911000102', CURRENT_DATE)
 ON CONFLICT DO NOTHING;
 

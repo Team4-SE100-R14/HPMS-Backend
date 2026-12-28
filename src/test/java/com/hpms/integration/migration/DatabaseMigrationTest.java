@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class DatabaseMigrationTest {
 
-    private static final int MIGRATION_COUNT = 54;
+    private static final int MIGRATION_COUNT = 55;
 
     /** Creates an empty database in the shared container and returns its JDBC URL. */
     private static String newDatabase() throws SQLException {
@@ -250,6 +250,39 @@ class DatabaseMigrationTest {
                     "INSERT INTO bed (bed_id, room_number, department_code, bed_status) "
                             + "VALUES ('B4', '101', 'DEP_TEST', 'PENDING_DISINFECTION')"))
                     .isInstanceOf(SQLException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("Should backfill missing patient citizen_id values with unique 12-digit CCCDs while preserving existing ones")
+    void shouldBackfillMissingPatientCitizenId() throws Exception {
+        String url = newDatabase();
+        Flyway.configure().dataSource(url, TestContainers.postgres().getUsername(), TestContainers.postgres().getPassword())
+                .locations("classpath:db/migration").target("20261228213000").load().migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            stmt.execute("INSERT INTO patient (patient_id, full_name, date_of_birth, gender, citizen_id, phone_number, "
+                    + "emergency_contact_name, emergency_contact_phone) VALUES "
+                    + "('BN-26-8001', 'Has Cccd', DATE '1990-01-01', 'MALE', '079090000001', '0901000001', 'A', '0911000001'), "
+                    + "('BN-26-8002', 'Missing One', DATE '1972-05-10', 'MALE', NULL, '0901000002', 'B', '0911000002'), "
+                    + "('BN-26-8003', 'Missing Two', DATE '2003-08-20', 'FEMALE', '   ', '0901000003', 'C', '0911000003')");
+        }
+
+        flyway(url).migrate();
+
+        try (Connection conn = connect(url); Statement stmt = conn.createStatement()) {
+            var rs = stmt.executeQuery("SELECT patient_id, citizen_id FROM patient ORDER BY patient_id");
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString(1)).isEqualTo("BN-26-8001");
+            assertThat(rs.getString(2)).isEqualTo("079090000001");
+
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString(1)).isEqualTo("BN-26-8002");
+            assertThat(rs.getString(2)).isEqualTo("079072900001");
+
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString(1)).isEqualTo("BN-26-8003");
+            assertThat(rs.getString(2)).isEqualTo("079303900002");
         }
     }
 }

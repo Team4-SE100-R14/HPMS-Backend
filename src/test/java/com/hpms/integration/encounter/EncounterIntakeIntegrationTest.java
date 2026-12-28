@@ -307,8 +307,9 @@ class EncounterIntakeIntegrationTest extends AbstractIntegrationTest {
     /** Registers a patient the way the front desk does, with a phone number no other test patient has. */
     private String newPatient() {
         String phone = "09" + String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000));
+        String citizenId = "079" + String.format("%09d", ThreadLocalRandom.current().nextInt(1_000_000_000));
         return registrationService.register(new RegisterPatientRequest("Nguyễn Văn An", LocalDate.of(1990, 5, 17),
-                "MALE", phone, "Lê Thị B", "0915000999", null, null, null), receptionistAccount.getUserId())
+                "MALE", phone, "Lê Thị B", "0915000999", citizenId, null, null), receptionistAccount.getUserId())
                 .patient().patientId();
     }
 

@@ -39,7 +39,8 @@ public record RegisterPatientRequest(
                 message = "Số điện thoại người liên hệ khẩn cấp phải gồm 10 chữ số và bắt đầu bằng 0")
         String emergencyContactPhone,
 
-        @Pattern(regexp = "^(\\d{12})?$", message = "Số CCCD phải bao gồm đúng 12 chữ số")
+        @NotBlank(message = "Số CCCD không được để trống")
+        @Pattern(regexp = "^\\d{12}$", message = "Số CCCD phải bao gồm đúng 12 chữ số")
         String citizenId,
 
         @Pattern(regexp = "^([A-Za-z0-9]{10,20})?$", message = "Số thẻ BHYT gồm 10 đến 20 chữ cái hoặc chữ số")
