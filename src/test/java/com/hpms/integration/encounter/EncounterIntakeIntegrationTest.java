@@ -2,13 +2,19 @@ package com.hpms.integration.encounter;
 
 import com.hpms.dto.request.patient.RegisterPatientRequest;
 import com.hpms.entity.auth.Department;
+import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.entity.consultation.ClinicalEncounter;
+import com.hpms.entity.inpatient.InpatientRecord;
+import com.hpms.entity.patient.HealthRecord;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.repository.analytics.SystemAuditLogRepository;
 import com.hpms.repository.auth.DepartmentRepository;
+import com.hpms.repository.auth.MedicalStaffRepository;
 import com.hpms.repository.auth.UserAccountRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
+import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.service.patient.PatientRegistrationService;
 import com.hpms.service.security.token.JwtTokenService;
 import com.jayway.jsonpath.JsonPath;
@@ -20,6 +26,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -48,7 +55,10 @@ class EncounterIntakeIntegrationTest extends AbstractIntegrationTest {
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private UserAccountRepository userRepository;
     @Autowired private DepartmentRepository departmentRepository;
+    @Autowired private MedicalStaffRepository staffRepository;
     @Autowired private ClinicalEncounterRepository encounterRepository;
+    @Autowired private HealthRecordRepository healthRecordRepository;
+    @Autowired private InpatientRecordRepository inpatientRepository;
     @Autowired private SystemAuditLogRepository auditLogRepository;
     @Autowired private PatientRegistrationService registrationService;
     @Autowired private StringRedisTemplate redis;
@@ -132,6 +142,53 @@ class EncounterIntakeIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("ENC_001"));
 
         assertThat(encounterRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("A patient with an active inpatient admission is refused with ENC_014 until discharged")
+    void activeInpatientIsRefusedUntilDischarged() throws Exception {
+        Department ward = departmentRepository.save(Department.builder()
+                .departmentCode("DEP_INPATIENT").departmentName("Khoa Nội tổng hợp")
+                .departmentType("INPATIENT").hasBeds(true).build());
+        MedicalStaff doctor = staffRepository.save(MedicalStaff.builder()
+                .staffId("NV-26-7777").fullName("BS. Nội trú").dateOfBirth(LocalDate.of(1985, 1, 1))
+                .gender("MALE").phoneNumber("0909777777").address("1 Ward St").role("DOCTOR").build());
+
+        for (String openStatus : List.of("INITIALIZED", "UNDER_TREATMENT")) {
+            String patientId = newPatient();
+            HealthRecord record = healthRecordRepository.findByPatient_PatientId(patientId).orElseThrow();
+            Instant now = Instant.now();
+            inpatientRepository.saveAndFlush(InpatientRecord.builder()
+                    .inpatientId("BA-26-" + openStatus.length() + ThreadLocalRandom.current().nextInt(100, 999))
+                    .healthRecord(record)
+                    .admittingDepartment(ward)
+                    .admissionDiagnosis("Viêm phổi")
+                    .status(openStatus)
+                    .admissionDateTime("UNDER_TREATMENT".equals(openStatus) ? now : null)
+                    .attendingDoctor(doctor)
+                    .build());
+
+            register(receptionist, patientId, "Khám lại ngoài viện", "NON_EMERGENCY")
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.errorCode").value("ENC_014"));
+        }
+
+        String dischargedPatientId = newPatient();
+        HealthRecord dischargedRecord = healthRecordRepository.findByPatient_PatientId(dischargedPatientId).orElseThrow();
+        Instant dischargedAt = Instant.now();
+        inpatientRepository.saveAndFlush(InpatientRecord.builder()
+                .inpatientId("BA-26-9" + ThreadLocalRandom.current().nextInt(100, 999))
+                .healthRecord(dischargedRecord)
+                .admittingDepartment(ward)
+                .admissionDiagnosis("Viêm phổi")
+                .status("DISCHARGED")
+                .admissionDateTime(dischargedAt.minusSeconds(3600))
+                .dischargeDateTime(dischargedAt)
+                .attendingDoctor(doctor)
+                .build());
+
+        register(receptionist, dischargedPatientId, "Tái khám sau xuất viện", "NON_EMERGENCY")
+                .andExpect(status().isCreated());
     }
 
     @Test
