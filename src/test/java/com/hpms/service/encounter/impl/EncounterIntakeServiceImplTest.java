@@ -11,6 +11,7 @@ import com.hpms.exception.AppException;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.QueueCounterRepository;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
@@ -62,6 +63,7 @@ class EncounterIntakeServiceImplTest {
     @Mock private HealthRecordRepository healthRecordRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private ClinicalEncounterRepository encounterRepository;
+    @Mock private InpatientRecordRepository inpatientRepository;
     @Mock private CodeGenerator codeGenerator;
     @Mock private QueueCounterRepository queueNumbers;
     @Mock private AccountAuditRecorder audit;
@@ -82,12 +84,13 @@ class EncounterIntakeServiceImplTest {
         when(departmentRepository.findById("DEP_OUTPATIENT")).thenReturn(Optional.of(department("DEP_OUTPATIENT",
                 "Khoa Khám ngoại trú")));
         when(encounterRepository.existsByPatient_PatientIdAndStatusIn(anyString(), anyCollection())).thenReturn(false);
+        when(inpatientRepository.existsByHealthRecordAndStatusIn(anyString(), anyCollection())).thenReturn(false);
         when(codeGenerator.next("PK")).thenReturn("PK-26-0001");
         when(queueNumbers.nextQueueNumber(anyString(), any(LocalDate.class))).thenReturn(7);
         when(encounterRepository.saveAndFlush(any(ClinicalEncounter.class))).thenAnswer(call -> call.getArgument(0));
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         service = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository, departmentRepository,
-                encounterRepository, codeGenerator, queueNumbers, audit, notifier,
+                encounterRepository, inpatientRepository, codeGenerator, queueNumbers, audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), new ReceptionGate(5, Duration.ofSeconds(5)), transactionManager);
     }
 
@@ -111,7 +114,7 @@ class EncounterIntakeServiceImplTest {
     void refusedWhenNoTurnComes() {
         ReceptionGate fullGate = new ReceptionGate(1, Duration.ofMillis(50));
         EncounterIntakeServiceImpl waiting = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository,
-                departmentRepository, encounterRepository, codeGenerator, queueNumbers, audit, notifier,
+                departmentRepository, encounterRepository, inpatientRepository, codeGenerator, queueNumbers, audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), fullGate, transactionManager);
 
         // the only turn is taken here, so the reception inside has to wait for it and gives up
@@ -131,7 +134,7 @@ class EncounterIntakeServiceImplTest {
     void turnIsGivenBack() {
         ReceptionGate oneAtATime = new ReceptionGate(1, Duration.ofMillis(200));
         EncounterIntakeServiceImpl single = new EncounterIntakeServiceImpl(patientRepository, healthRecordRepository,
-                departmentRepository, encounterRepository, codeGenerator, queueNumbers, audit, notifier,
+                departmentRepository, encounterRepository, inpatientRepository, codeGenerator, queueNumbers, audit, notifier,
                 Clock.fixed(NOW, ZoneOffset.UTC), oneAtATime, transactionManager);
         when(patientRepository.findById("BN-26-0404")).thenReturn(Optional.empty());
 
@@ -333,6 +336,18 @@ class EncounterIntakeServiceImplTest {
         when(healthRecordRepository.findByPatient_PatientId("BN-26-0001")).thenReturn(Optional.of(lockedRecord));
 
         assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_012");
+
+        verify(encounterRepository, never()).saveAndFlush(any());
+        verify(notifier, never()).notifyEncounterQueued(any());
+    }
+
+    @Test
+    @DisplayName("Intake is refused with ENC_014 when the patient has an active inpatient admission")
+    void refusedWhenActiveInpatientExists() {
+        when(inpatientRepository.existsByHealthRecordAndStatusIn(eq("HSSK-26-0001"), anyCollection()))
+                .thenReturn(true);
+
+        assertRefusedWith(() -> service.receiveIntoQueue(request("NON_EMERGENCY"), "usr_receptionist"), "ENC_014");
 
         verify(encounterRepository, never()).saveAndFlush(any());
         verify(notifier, never()).notifyEncounterQueued(any());

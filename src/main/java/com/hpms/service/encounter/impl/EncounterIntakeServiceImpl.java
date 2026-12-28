@@ -19,6 +19,7 @@ import com.hpms.exception.PatientErrorCode;
 import com.hpms.repository.auth.DepartmentRepository;
 import com.hpms.repository.consultation.ClinicalEncounterRepository;
 import com.hpms.repository.consultation.QueueCounterRepository;
+import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.patient.HealthRecordRepository;
 import com.hpms.repository.patient.PatientRepository;
 import com.hpms.service.account.CodeGenerator;
@@ -55,6 +56,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
     private final HealthRecordRepository healthRecordRepository;
     private final DepartmentRepository departmentRepository;
     private final ClinicalEncounterRepository encounterRepository;
+    private final InpatientRecordRepository inpatientRepository;
     private final CodeGenerator codeGenerator;
     private final QueueCounterRepository queueNumbers;
     private final AccountAuditRecorder audit;
@@ -67,6 +69,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                                       HealthRecordRepository healthRecordRepository,
                                       DepartmentRepository departmentRepository,
                                       ClinicalEncounterRepository encounterRepository,
+                                      InpatientRecordRepository inpatientRepository,
                                       CodeGenerator codeGenerator,
                                       QueueCounterRepository queueNumbers,
                                       AccountAuditRecorder audit,
@@ -78,6 +81,7 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
         this.healthRecordRepository = healthRecordRepository;
         this.departmentRepository = departmentRepository;
         this.encounterRepository = encounterRepository;
+        this.inpatientRepository = inpatientRepository;
         this.codeGenerator = codeGenerator;
         this.queueNumbers = queueNumbers;
         this.audit = audit;
@@ -125,6 +129,10 @@ public class EncounterIntakeServiceImpl implements EncounterIntakeService {
                 .orElseThrow(() -> new AppException(EncounterErrorCode.HEALTH_RECORD_MISSING));
         if (InpatientConstants.LOCKED_HEALTH_RECORD_STATUS.equals(healthRecord.getStatus())) {
             throw new AppException(EncounterErrorCode.HEALTH_RECORD_LOCKED);
+        }
+        if (inpatientRepository.existsByHealthRecordAndStatusIn(
+                healthRecord.getRecordId(), InpatientConstants.OPEN_STATUSES)) {
+            throw new AppException(EncounterErrorCode.ACTIVE_INPATIENT_EXISTS);
         }
         if (hasActiveEncounter(patient.getPatientId())) {
             throw new AppException(EncounterErrorCode.OPEN_ENCOUNTER_EXISTS);

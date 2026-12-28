@@ -38,7 +38,10 @@ public enum EncounterErrorCode implements BaseErrorCode {
             "Hồ sơ sức khỏe của bệnh nhân đã bị khóa nên không thể tiếp nhận lượt khám mới hoặc thay đổi dữ liệu y khoa.",
             HttpStatus.CONFLICT),
     HEALTH_RECORD_ENTRY_NOT_FOUND("ENC_013",
-            "Không tìm thấy mục này trong hồ sơ của bệnh nhân, hoặc mục đã ngưng áp dụng.", HttpStatus.NOT_FOUND);
+            "Không tìm thấy mục này trong hồ sơ của bệnh nhân, hoặc mục đã ngưng áp dụng.", HttpStatus.NOT_FOUND),
+    ACTIVE_INPATIENT_EXISTS("ENC_014",
+            "Bệnh nhân đang có bệnh án nội trú hoạt động. Không thể tiếp nhận khám ngoại trú trước khi xuất viện.",
+            HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;
