@@ -4,6 +4,7 @@ import com.hpms.constant.AuditConstants;
 import com.hpms.constant.MonitoringConstants;
 import com.hpms.dto.request.monitoring.RecordVitalsRequest;
 import com.hpms.dto.response.monitoring.AdmittedPatientResponse;
+import com.hpms.dto.response.monitoring.AlertEvent;
 import com.hpms.dto.response.monitoring.InpatientVitalsContextResponse;
 import com.hpms.dto.response.monitoring.InpatientVitalsContextResponse.ParameterLimit;
 import com.hpms.dto.response.monitoring.VitalSignsResponse;
@@ -12,11 +13,16 @@ import com.hpms.entity.inpatient.InpatientRecord;
 import com.hpms.entity.monitoring.VitalSignsRecord;
 import com.hpms.enums.InpatientStatus;
 import com.hpms.enums.VitalCompleteness;
+import com.hpms.enums.VitalLevel;
+import com.hpms.enums.VitalParameter;
 import com.hpms.exception.AppException;
 import com.hpms.exception.SystemErrorCode;
 import com.hpms.exception.VitalSignErrorCode;
+import com.hpms.mapper.BedMapper;
 import com.hpms.mapper.VitalSignsMapper;
 import com.hpms.repository.auth.MedicalStaffRepository;
+import com.hpms.repository.inpatient.BedReadingRow;
+import com.hpms.repository.inpatient.BedRepository;
 import com.hpms.repository.inpatient.InpatientRecordRepository;
 import com.hpms.repository.monitoring.VitalSignsRecordRepository;
 import com.hpms.service.account.CodeGenerator;
@@ -32,11 +38,17 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Stores bedside sheets. A sheet is only ever added: the checks that do not need the database run first, then the
@@ -61,6 +73,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
                     String.valueOf(MonitoringConstants.SPO2_MAX)));
 
     private final InpatientRecordRepository inpatientRepository;
+    private final BedRepository bedRepository;
     private final VitalSignsRecordRepository vitalsRepository;
     private final MedicalStaffRepository staffRepository;
     private final CodeGenerator codeGenerator;
@@ -69,6 +82,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
     private final Clock clock;
 
     public VitalSignsServiceImpl(InpatientRecordRepository inpatientRepository,
+                                 BedRepository bedRepository,
                                  VitalSignsRecordRepository vitalsRepository,
                                  MedicalStaffRepository staffRepository,
                                  CodeGenerator codeGenerator,
@@ -76,6 +90,7 @@ public class VitalSignsServiceImpl implements VitalSignsService {
                                  ApplicationEventPublisher events,
                                  Clock clock) {
         this.inpatientRepository = inpatientRepository;
+        this.bedRepository = bedRepository;
         this.vitalsRepository = vitalsRepository;
         this.staffRepository = staffRepository;
         this.codeGenerator = codeGenerator;
@@ -90,16 +105,29 @@ public class VitalSignsServiceImpl implements VitalSignsService {
         if (departmentCodes == null || departmentCodes.isEmpty()) {
             return List.of();
         }
-        return inpatientRepository.findByStatusInDepartments(InpatientStatus.UNDER_TREATMENT.name(), departmentCodes)
-                .stream()
-                .map(record -> new AdmittedPatientResponse(
-                        record.getInpatientId(),
-                        record.getHealthRecord().getPatient().getPatientId(),
-                        record.getHealthRecord().getPatient().getFullName(),
-                        WardScope.codeOf(record),
-                        record.getCurrentBed() == null ? null : record.getCurrentBed().getRoomNumber(),
-                        record.getCurrentBed() == null ? null : record.getCurrentBed().getBedId(),
-                        record.getAdmissionDateTime()))
+        List<InpatientRecord> records = inpatientRepository.findByStatusInDepartments(
+                InpatientStatus.UNDER_TREATMENT.name(), departmentCodes);
+        if (records.isEmpty()) {
+            return List.of();
+        }
+        List<String> inpatientIds = records.stream().map(InpatientRecord::getInpatientId).toList();
+        Map<String, List<BedReadingRow>> readingsByInpatient = BedMapper.groupByInpatient(
+                bedRepository.findLatestReadings(inpatientIds));
+        return records.stream()
+                .map(record -> {
+                    List<BedReadingRow> rows = readingsByInpatient.getOrDefault(record.getInpatientId(), List.of());
+                    Instant latestMeasuredAt = rows.isEmpty() ? null : rows.get(0).measuredAt();
+                    return new AdmittedPatientResponse(
+                            record.getInpatientId(),
+                            record.getHealthRecord().getPatient().getPatientId(),
+                            record.getHealthRecord().getPatient().getFullName(),
+                            WardScope.codeOf(record),
+                            record.getCurrentBed() == null ? null : record.getCurrentBed().getRoomNumber(),
+                            record.getCurrentBed() == null ? null : record.getCurrentBed().getBedId(),
+                            record.getAdmissionDateTime(),
+                            latestMeasuredAt,
+                            toParameters(rows));
+                })
                 .toList();
     }
 
@@ -113,6 +141,9 @@ public class VitalSignsServiceImpl implements VitalSignsService {
         Bed bed = record.getCurrentBed();
         VitalSignsResponse latest = vitalsRepository.findValidByInpatient(inpatientId, PageRequest.of(0, 1)).stream()
                 .findFirst().map(VitalSignsMapper::toResponse).orElse(null);
+        List<AlertEvent.Parameter> latestReadings = latest == null
+                ? List.of()
+                : toParameters(bedRepository.findLatestReadings(List.of(inpatientId)));
         return new InpatientVitalsContextResponse(
                 record.getInpatientId(),
                 record.getHealthRecord().getPatient().getPatientId(),
@@ -122,7 +153,27 @@ public class VitalSignsServiceImpl implements VitalSignsService {
                 bed == null ? null : bed.getBedId(),
                 record.getAdmissionDateTime(),
                 LIMITS,
-                latest);
+                latest,
+                latestReadings);
+    }
+
+    private static List<AlertEvent.Parameter> toParameters(List<BedReadingRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, BedReadingRow> byParam = rows.stream()
+                .collect(Collectors.toMap(BedReadingRow::parameterName, Function.identity(), (first, second) -> first));
+        return Arrays.stream(VitalParameter.values())
+                .map(parameter -> {
+                    BedReadingRow row = byParam.get(parameter.name());
+                    if (row == null || row.measuredValue() == null) {
+                        return new AlertEvent.Parameter(parameter.name(), null, VitalLevel.MISSING.name());
+                    }
+                    int scale = parameter == VitalParameter.TEMPERATURE ? 1 : 0;
+                    String formatted = row.measuredValue().setScale(scale, RoundingMode.HALF_UP).toPlainString();
+                    return new AlertEvent.Parameter(parameter.name(), formatted, row.thresholdLevel());
+                })
+                .toList();
     }
 
     @Override
