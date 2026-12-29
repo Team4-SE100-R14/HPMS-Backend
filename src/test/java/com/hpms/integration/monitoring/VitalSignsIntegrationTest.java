@@ -5,6 +5,7 @@ import com.hpms.support.MonitoringConfigFixture;
 import com.hpms.entity.analytics.SystemAuditLog;
 import com.hpms.integration.AbstractIntegrationTest;
 import com.hpms.repository.analytics.SystemAuditLogRepository;
+import com.hpms.service.monitoring.MonitoringConfigProvider;
 import com.hpms.service.security.token.JwtTokenService;
 import com.hpms.support.InpatientFixture;
 import com.hpms.support.InpatientFixture.Admission;
@@ -48,6 +49,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     @Autowired private JwtTokenService jwtTokenService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SystemAuditLogRepository auditLogRepository;
+    @Autowired private MonitoringConfigProvider monitoringConfig;
 
     private InpatientFixture fixture;
 
@@ -55,6 +57,7 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
     void setUp() {
         fixture = new InpatientFixture(jdbc);
         MonitoringConfigFixture.seed(jdbc);
+        monitoringConfig.refresh();
     }
 
     private record Caller(String userId, String staffId, String token) {
@@ -239,10 +242,36 @@ class VitalSignsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data[0].inpatientId").value(underTreatment.inpatientId()));
         mockMvc.perform(get("/api/v1/monitoring/inpatients")
                         .header("Authorization", "Bearer " + caller("NURSE", "DEP_OTHER").token()))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(0));
         mockMvc.perform(get("/api/v1/monitoring/inpatients")
                         .header("Authorization", "Bearer " + caller("NURSE").token()))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("GET /monitoring/inpatients returns the latest evaluated vital readings on load and clears RED once normal vitals are evaluated")
+    void admittedPatientsIncludesLatestEvaluatedReadings() throws Exception {
+        Admission admission = fixture.admit("UNDER_TREATMENT");
+        Caller nurse = caller("NURSE", InpatientFixture.WARD);
+
+        String redBody = sheet(admission.inpatientId(), minutesAgo(5),
+                ",\"pulseRate\":88,\"temperature\":37.0,\"systolicBp\":120,\"diastolicBp\":80,\"respiratoryRate\":16,\"spo2\":88");
+        save(nurse, redBody).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/monitoring/inpatients")
+                        .header("Authorization", "Bearer " + nurse.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].latestMeasuredAt").isNotEmpty())
+                .andExpect(jsonPath("$.data[0].latestReadings[?(@.parameter=='SPO2')].level").value(contains("RED")));
+
+        save(nurse, sheet(admission.inpatientId(), minutesAgo(1), ALL_SIX)).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/monitoring/inpatients")
+                        .header("Authorization", "Bearer " + nurse.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].latestReadings[?(@.parameter=='SPO2')].level").value(contains("NORMAL")));
     }
 
     @Test
