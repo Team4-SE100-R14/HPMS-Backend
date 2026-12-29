@@ -12,6 +12,7 @@ import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.StaffDepartment;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.enums.AccountStatus;
+import com.hpms.enums.DepartmentType;
 import com.hpms.enums.PiiField;
 import com.hpms.enums.Role;
 import com.hpms.exception.AccountErrorCode;
@@ -113,6 +114,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
             throw new AppException(AccountErrorCode.ROLE_NOT_ALLOWED);
         }
         Map<String, Department> departments = requireDepartments(request.departmentCodes());
+        requireRoleDepartmentCompatibility(request.role(), departments.values());
         List<String> departmentCodes = new ArrayList<>(departments.keySet());
 
         ProtectedPii phone = protector.protect(PiiField.PHONE_NUMBER, request.phoneNumber());
@@ -249,6 +251,7 @@ public class StaffAccountServiceImpl implements StaffAccountService {
         }
         if (request.departmentCodes() != null) {
             Map<String, Department> departments = requireDepartments(request.departmentCodes());
+            requireRoleDepartmentCompatibility(staff.getRole(), departments.values());
             List<String> before = departmentCodesOf(List.of(staffId)).getOrDefault(staffId, List.of());
             List<String> after = new ArrayList<>(departments.keySet());
             if (!new LinkedHashSet<>(before).equals(new LinkedHashSet<>(after))) {
@@ -339,6 +342,32 @@ public class StaffAccountServiceImpl implements StaffAccountService {
             ordered.put(code, department);
         }
         return ordered;
+    }
+
+    /**
+     * Enforces separation of duties between clinical staff and paraclinical technicians:
+     * technicians belong strictly to PARACLINICAL departments, while clinical/front-desk roles cannot be assigned there.
+     */
+    private static void requireRoleDepartmentCompatibility(String role, Collection<Department> departments) {
+        if (Role.PARACLINICAL_TECHNICIAN.name().equals(role)) {
+            boolean hasNonParaclinical = departments.stream()
+                    .anyMatch(dept -> !DepartmentType.PARACLINICAL.name().equals(dept.getDepartmentType()));
+            if (hasNonParaclinical) {
+                throw new AppException(AccountErrorCode.DEPARTMENT_ROLE_MISMATCH,
+                        "Kỹ thuật viên cận lâm sàng chỉ được phân công vào khoa Cận lâm sàng.");
+            }
+            return;
+        }
+        if (Role.DOCTOR.name().equals(role)
+                || Role.NURSE.name().equals(role)
+                || Role.RECEPTIONIST.name().equals(role)) {
+            boolean hasParaclinical = departments.stream()
+                    .anyMatch(dept -> DepartmentType.PARACLINICAL.name().equals(dept.getDepartmentType()));
+            if (hasParaclinical) {
+                throw new AppException(AccountErrorCode.DEPARTMENT_ROLE_MISMATCH,
+                        "Bác sĩ, Điều dưỡng và Nhân viên tiếp đón không được phân công vào khoa Cận lâm sàng.");
+            }
+        }
     }
 
     private void assignDepartments(MedicalStaff staff, Collection<Department> departments) {

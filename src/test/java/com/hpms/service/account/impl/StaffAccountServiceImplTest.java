@@ -1,6 +1,8 @@
 package com.hpms.service.account.impl;
 
+import com.hpms.dto.request.account.CreateStaffAccountRequest;
 import com.hpms.dto.request.account.UpdateStaffAccountRequest;
+import com.hpms.entity.auth.Department;
 import com.hpms.entity.auth.MedicalStaff;
 import com.hpms.entity.auth.UserAccount;
 import com.hpms.exception.AppException;
@@ -128,5 +130,34 @@ class StaffAccountServiceImplTest {
         assertThatThrownBy(() -> service.update(STAFF_ID, request, ACTOR))
                 .isInstanceOf(AppException.class)
                 .hasMessageContaining("Số điện thoại hoặc số CCCD");
+    }
+
+    @Test
+    @DisplayName("Assigning a DOCTOR to a PARACLINICAL department is rejected with ACC_016")
+    void rejectsDoctorAssignedToParaclinicalDepartment() {
+        Department cls = Department.builder().departmentCode("DEP_PARACLINICAL")
+                .departmentName("Khoa Cận lâm sàng").departmentType("PARACLINICAL").isActive(true).build();
+        when(departmentRepository.findAllById(any())).thenReturn(List.of(cls));
+
+        UpdateStaffAccountRequest request = new UpdateStaffAccountRequest(
+                null, null, null, null, null, null, List.of("DEP_PARACLINICAL"));
+
+        assertThatThrownBy(() -> service.update(STAFF_ID, request, ACTOR))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ACC_016"));
+    }
+
+    @Test
+    @DisplayName("Creating a PARACLINICAL_TECHNICIAN in a clinical department is rejected with ACC_016")
+    void rejectsTechnicianCreatedInClinicalDepartment() {
+        Department inpatient = Department.builder().departmentCode("DEP_INPATIENT")
+                .departmentName("Khoa Nội").departmentType("INPATIENT").isActive(true).build();
+        when(departmentRepository.findAllById(any())).thenReturn(List.of(inpatient));
+
+        CreateStaffAccountRequest request = new CreateStaffAccountRequest(
+                "KTV Test", LocalDate.of(1993, 3, 25), "MALE", "0901234567", null,
+                "123 Đường A", "PARACLINICAL_TECHNICIAN", List.of("DEP_INPATIENT"));
+
+        assertThatThrownBy(() -> service.create(request, ACTOR))
+                .isInstanceOfSatisfying(AppException.class, e -> assertThat(e.getCode()).isEqualTo("ACC_016"));
     }
 }
