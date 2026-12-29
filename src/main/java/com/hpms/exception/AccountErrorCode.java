@@ -27,7 +27,9 @@ public enum AccountErrorCode implements BaseErrorCode {
     TOO_MANY_ATTEMPTS("ACC_013", "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.", HttpStatus.TOO_MANY_REQUESTS),
     RATE_LIMITER_UNAVAILABLE("ACC_014",
             "Hệ thống tạm thời không thể xử lý yêu cầu này. Vui lòng thử lại sau.", HttpStatus.SERVICE_UNAVAILABLE),
-    PATIENT_HAS_NO_ACCOUNT("ACC_015", "Bệnh nhân chưa có tài khoản đăng nhập", HttpStatus.CONFLICT);
+    PATIENT_HAS_NO_ACCOUNT("ACC_015", "Bệnh nhân chưa có tài khoản đăng nhập", HttpStatus.CONFLICT),
+    DEPARTMENT_ROLE_MISMATCH("ACC_016", "Khoa/phòng được chọn không phù hợp với vai trò nhân viên",
+            HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String message;

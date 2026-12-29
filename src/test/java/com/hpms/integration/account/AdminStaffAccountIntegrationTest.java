@@ -203,7 +203,7 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
         String phone = phone();
         String doctor = staffIdOf(create(admin, body("Đặng Văn Hùng", phone, citizenId(), "DOCTOR", department)));
         String nurse = staffIdOf(create(admin, body("Bùi Thị Lan", phone(), null, "NURSE", department)));
-        String technician = staffIdOf(create(admin, body("Lý Văn Minh", phone(), null, "PARACLINICAL_TECHNICIAN", department)));
+        String receptionist = staffIdOf(create(admin, body("Lý Văn Minh", phone(), null, "RECEPTIONIST", department)));
         lock(admin, nurse, "Nghỉ việc theo quyết định số 12").andExpect(status().isOk());
 
         String inDepartment = "/api/v1/admin/staff-accounts?departmentCode=" + department;
@@ -211,7 +211,7 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.pagination.totalElements").value(3))
                 .andReturn().getResponse().getContentAsString();
         assertThat(all).doesNotContain(phone);
-        assertThat((List<String>) JsonPath.read(all, "$.data[*].staffId")).containsExactlyInAnyOrder(doctor, nurse, technician);
+        assertThat((List<String>) JsonPath.read(all, "$.data[*].staffId")).containsExactlyInAnyOrder(doctor, nurse, receptionist);
 
         list(admin, inDepartment + "&role=DOCTOR").andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].staffId").value(doctor));
@@ -220,7 +220,7 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data[0].status").value("LOCKED"));
         list(admin, inDepartment + "&status=ACTIVE").andExpect(jsonPath("$.data.length()").value(2));
         list(admin, inDepartment + "&q=hùng").andExpect(jsonPath("$.data.length()").value(1));
-        list(admin, inDepartment + "&q=" + technician).andExpect(jsonPath("$.data.length()").value(1));
+        list(admin, inDepartment + "&q=" + receptionist).andExpect(jsonPath("$.data.length()").value(1));
         list(admin, inDepartment + "&q=" + phone).andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].staffId").value(doctor));
         list(admin, inDepartment + "&q=%25").andExpect(jsonPath("$.data.length()").value(0));
@@ -229,6 +229,44 @@ class AdminStaffAccountIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.pagination.hasNext").value(true));
         list(admin, inDepartment + "&size=2&page=1").andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.pagination.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("Create and update reject mismatched role/department assignments (PARACLINICAL vs clinical roles) with ACC_016")
+    void rejectsRoleDepartmentMismatch() throws Exception {
+        Admin admin = admin();
+        String clinicalDept = department();
+        String clsDept = "DEP_CLS_" + UUID.randomUUID().toString().substring(0, 8);
+        departmentRepository.save(Department.builder().departmentCode(clsDept).departmentName("Khoa Cận lâm sàng")
+                .departmentType("PARACLINICAL").build());
+
+        // Clinical/front-desk roles cannot be assigned to PARACLINICAL
+        for (String role : List.of("DOCTOR", "NURSE", "RECEPTIONIST")) {
+            create(admin, body("Nhân Viên Test", phone(), null, role, clsDept))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("ACC_016"));
+        }
+
+        // PARACLINICAL_TECHNICIAN cannot be assigned to clinical departments, but can be assigned to PARACLINICAL
+        create(admin, body("KTV Sai Khoa", phone(), null, "PARACLINICAL_TECHNICIAN", clinicalDept))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("ACC_016"));
+
+        String doctorId = staffIdOf(create(admin, body("BS Hợp Lệ", phone(), null, "DOCTOR", clinicalDept)));
+        String techId = staffIdOf(create(admin, body("KTV Hợp Lệ", phone(), null, "PARACLINICAL_TECHNICIAN", clsDept)));
+
+        // Updating departments to mismatched types is also refused with ACC_016
+        mockMvc.perform(withBearer(patch("/api/v1/admin/staff-accounts/" + doctorId), admin.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"departmentCodes\":[\"" + clinicalDept + "\",\"" + clsDept + "\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("ACC_016"));
+
+        mockMvc.perform(withBearer(patch("/api/v1/admin/staff-accounts/" + techId), admin.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"departmentCodes\":[\"" + clinicalDept + "\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("ACC_016"));
     }
 
     @Test
