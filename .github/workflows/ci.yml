@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "test/**"
   pull_request:
     branches:
       - main
@@ -31,8 +32,65 @@ jobs:
       - name: Compile domain entities and source classes
         run: ./mvnw clean compile
 
-      - name: Run unit & integration tests
+      - name: Run unit & integration tests with JaCoCo
         run: ./mvnw test
+
+      - name: Summarize JaCoCo coverage
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import csv, os, pathlib
+          from collections import defaultdict
+
+          csv_path = pathlib.Path("target/site/jacoco/jacoco.csv")
+          if not csv_path.exists():
+              print("JaCoCo CSV report not found.")
+              raise SystemExit(0)
+
+          pkg = defaultdict(lambda: [0, 0, 0, 0])
+          low_classes = []
+          tot_lm = tot_lc = tot_bm = tot_bc = 0
+
+          with csv_path.open(encoding="utf-8") as f:
+              for r in csv.DictReader(f):
+                  lm, lc = int(r["LINE_MISSED"]), int(r["LINE_COVERED"])
+                  bm, bc = int(r["BRANCH_MISSED"]), int(r["BRANCH_COVERED"])
+                  tot_lm += lm; tot_lc += lc; tot_bm += bm; tot_bc += bc
+                  p = pkg[r["PACKAGE"]]
+                  p[0] += lm; p[1] += lc; p[2] += bm; p[3] += bc
+                  if lm >= 15:
+                      low_classes.append((lm, lc, f"{r['PACKAGE']}.{r['CLASS']}"))
+
+          line_pct = 100.0 * tot_lc / (tot_lm + tot_lc) if (tot_lm + tot_lc) else 100.0
+          branch_pct = 100.0 * tot_bc / (tot_bm + tot_bc) if (tot_bm + tot_bc) else 100.0
+          lines = [
+              "## Backend JaCoCo Coverage Summary",
+              f"- **Total Lines:** **{line_pct:.2f}%** (`{tot_lc}/{tot_lm + tot_lc}`, missed `{tot_lm}`)",
+              f"- **Total Branches:** **{branch_pct:.2f}%** (`{tot_bc}/{tot_bm + tot_bc}`, missed `{tot_bm}`)",
+              "",
+              "### Top Missed Classes (>= 15 missed lines)",
+              "| Missed Lines | Line % | Class |",
+              "|---:|---:|---|",
+          ]
+          for lm, lc, name in sorted(low_classes, reverse=True)[:25]:
+              pct = 100.0 * lc / (lm + lc) if (lm + lc) else 100.0
+              lines.append(f"| {lm} | {pct:.1f}% | `{name}` |")
+
+          out = "\n".join(lines) + "\n"
+          print(out)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as sf:
+                  sf.write(out)
+          PY
+
+      - name: Upload JaCoCo report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jacoco-report
+          path: target/site/jacoco/
+          if-no-files-found: ignore
 
       - name: Verify production JAR packaging
         run: ./mvnw package -DskipTests
